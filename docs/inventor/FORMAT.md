@@ -1234,6 +1234,34 @@ nothing but these three kinds.
   of a flange beside an earlier bend (`Gabinete.ipt`), the reliefs' own sizes
   (`BatteryBox.ipt`), a cut across the unfolded bend (`Sheet Metal Creation.ipt`).
 
+**Sheet metal fold** (class `e8ff374c`, `Fold`): a sheet bent at a drawn line, 15 properties, one
+layout in 2014 to 2026. Newer releases have one more word `ffffffff` in the nodes.
+
+| Property | Meaning |
+|---|---|
+| 0 `06262cc1` | u16 5, u16 where the line lies in the bend: 0 its middle, 1 its start |
+| 1 `90874d28` | the side it folds to: 1 out of the face the line lies on, 0 into the sheet's other side |
+| 2 `90874d28` | the part that stays: with n the way out of that face and d the line's direction, 1 the side of n × d, 0 the other |
+| 3, 4, 10 `90874d26` | angle (radians), inner bend radius, thickness (cm) |
+| 5 `833d1b91` | header B, a list `30000002` with one `8ef06c89`: the line, its start and its vector the 6 f64 before the last byte (cm) |
+| 7 | the body: `90874d47`, or a list `d5daaa83` |
+| 6 `96058864`, 13 `265034e9`, 14 `90b64134` | not read |
+| 8, 12 `90874d28` | always 0, always 1 |
+| 9, 11 | empty |
+
+- The sketch the line is drawn in is found by the line's ends. The feature's first reference,
+  `2b48a42b`, names the sketch it used up.
+- **Both flags count from the face, not from the sketch's normal.** The two differ where the sketch
+  looks into the sheet: `New front.ipt` (six folds), `V5 Shooter Frame Channel P5.ipt` and `V5
+  Shooter Frame Side Connector P1.ipt` are exact only by the face; in `overlapStrip1.ipt` normal
+  and face agree.
+- Value 1 is the start of the bend: `RT 01.01.02.ipt`, the box of the stored step after its first
+  fold is met to 0.001 mm, 3.5 mm off with the end. Another value is in `V5 Shooter Frame
+  Channel Bracket (Guide…`, presumably the end.
+- The length a bend takes is that of K 0.44 in the twelve parts that rebuild exact.
+- Two folds at one line (`RT 01.01.02.ipt`, `472-2912_FORM.ipt`): the second line lies on the bend
+  of the first. Open: `angleBracketB.ipt`, a file whose features name no body.
+
 **Spur gear** (labelled `Spur Gear…`, `Engrenagem reta…`, `Stirnzahnrad…`, `Przekładnia walcowa…`;
 classes `5925d773`, `67896236`, `066ba17b`): the teeth made by Inventor's gear generator, a
 feature with no sketch and no reference to a face it made. 42 of them in 41 parts (2015 to

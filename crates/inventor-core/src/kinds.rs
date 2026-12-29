@@ -8,6 +8,7 @@ pub fn is_surface(class: &str) -> bool {
 }
 
 const PLATE: &str = "sheet metal plate";
+const FOLD: &str = "fold";
 const BEND: &str = "sheet metal bend";
 const CORNER: &str = "sheet metal corner";
 
@@ -20,7 +21,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("aaf21093", "flat pattern"),
     ("1a406611", "unfold"),
     ("e9a3cc35", "refold"),
-    ("e8ff374c", "fold"),
+    ("e8ff374c", FOLD),
     ("852f6bb0", "hem"),
     ("9fc54604", "rip"),
     ("63ce09fa", "contour roll"),
@@ -141,6 +142,11 @@ pub fn is_spur_gear(class: &str) -> bool {
 /// Whether the class is that of the generator of keyways in shafts.
 pub fn is_shaft_keyway(class: &str) -> bool {
     look(CLASSES, class) == Some(SHAFT_KEYWAY)
+}
+
+/// Whether the class is that of a sheet metal fold.
+pub fn is_fold(class: &str) -> bool {
+    look(CLASSES, class) == Some(FOLD)
 }
 
 /// Whether the class is that of a sheet metal plate.

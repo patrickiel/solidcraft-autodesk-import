@@ -177,6 +177,10 @@ pub const BEND_TIE: &str = "265034e9";
 pub const CORNER_TIE: &str = "299b2dce";
 /// One set of edges a flange stands on; the node at `CORNER_TIE` lists them.
 pub const FLANGE_EDGES: &str = "fa7c9c79";
+/// The line a sheet metal fold bends at.
+pub const FOLD_LINES: &str = "833d1b91";
+/// Where the bend of a fold lies about its line.
+pub const FOLD_POSITION: &str = "06262cc1";
 pub const PLATE_SIDE: &str = "5e50b969";
 pub const SPLIT_BODY: &str = "d5daaa83";
 /// A Sculpt (FORMAT.md "Sculpt"): the list of its surfaces, one of them with its side, and
@@ -493,6 +497,10 @@ pub enum Body {
     /// The sets of edges of a sheet metal flange.
     FlangeSets {
         sets: Vec<u32>,
+    },
+    /// The lines `8ef06c89` a sheet metal fold bends at.
+    FoldLines {
+        lines: Vec<u32>,
     },
     /// One set: its edges are the items of `edges`.
     FlangeSet {
@@ -1169,7 +1177,8 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         }
         OPERATION | EXTENT | REVOLVE_SIDE | REVOLVE_SETTING | CHAMFER_KIND | HOLE_KIND
         | SHELL_SIDE | SWEEP_KIND | SWEEP_ORIENTATION | SWEEP_SETTING | SPLIT_KIND | SPLIT_TOOL
-        | LOFT_CONDITION | LOFT_KIND | COIL_KIND | SCULPT_SIDE | PLATE_SIDE => {
+        | LOFT_CONDITION | LOFT_KIND | COIL_KIND | SCULPT_SIDE | PLATE_SIDE
+        | FOLD_POSITION => {
             r.head_b()?;
             r.c.u16()?;
             Body::Enum {
@@ -1361,6 +1370,10 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         CORNER_TIE => {
             r.head_b()?;
             Body::FlangeSets { sets: r.refs(2)? }
+        }
+        FOLD_LINES => {
+            r.head_b()?;
+            Body::FoldLines { lines: r.refs(2)? }
         }
         FLANGE_EDGES => {
             r.head_b()?;
@@ -1974,7 +1987,9 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 83] = [
+        const KNOWN: [&str; 85] = [
+            FOLD_LINES,
+            FOLD_POSITION,
             CORNER_TIE,
             FLANGE_EDGES,
             FLANGE,
@@ -2652,6 +2667,29 @@ mod tests {
         assert_eq!(read(FLANGE_EDGES, set), Body::FlangeSet { edges: 193 });
         assert!(crate::kinds::is_bend_or_corner("f258f74c"));
         assert!(!crate::kinds::is_bend_or_corner("c65f5855"));
+    }
+
+    /// `New frame.ipt` (2020) and `V5 Shooter Frame Side Connector P1.ipt` (2014): the line a
+    /// fold bends at, and that it is the middle of the bend; `RT 01.01.02.ipt`: its start.
+    #[test]
+    fn a_sheet_metal_fold() {
+        let read = |year: u32, kind: &str, data: &str| {
+            let raw = [node(kind, data)];
+            let layout = Layout::for_year(year);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{:?}", m.failed);
+            m.get(1).map(|r| r.body.clone()).unwrap()
+        };
+        let lines = "000000001c2900000000000000000300008088020000ffffffff02000030010000000100000000000000\
+                     69010080";
+        assert_eq!(read(2020, FOLD_LINES, lines), Body::FoldLines { lines: vec![361] });
+        let lines = "00000000df1d000000000000000003000080b501000002000030010000000100000000000000c5000080";
+        assert_eq!(read(2014, FOLD_LINES, lines), Body::FoldLines { lines: vec![197] });
+        let middle = "000000006229000000000002020003000080a6020000ffffffff05000000";
+        assert_eq!(read(2020, FOLD_POSITION, middle), Body::Enum { value: 0 });
+        let start = "00000000095b000000000002020003000080ce010000ffffffff05000100";
+        assert_eq!(read(2020, FOLD_POSITION, start), Body::Enum { value: 1 });
+        assert!(crate::kinds::is_fold("e8ff374c"));
     }
 
     #[test]

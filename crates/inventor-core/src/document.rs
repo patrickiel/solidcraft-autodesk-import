@@ -865,10 +865,11 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
             // the pull is written: the plane's normal is not along a face that leans
             Step::Sheet(s) => {
                 rules.push(s.written());
-                (
-                    &s.name,
-                    object(json!({ "type": "sheet_recognize", "body": s.body, "rule": s.rule })),
-                )
+                let mut feature = object(json!({ "type": "sheet_recognize", "body": s.body, "rule": s.rule }));
+                if let Some(face) = s.face {
+                    feature.insert("face".into(), json!(vec3(face)));
+                }
+                (&s.name, feature)
             }
             Step::Flange(s) => {
                 let mut feature = object(json!({ "type": "sheet_flange", "body": s.body, "edges": s.edges.iter().map(|&p| vec3(p)).collect::<Vec<_>>(),
@@ -878,6 +879,16 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     if by > 0.0 {
                         feature.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
                     }
+                }
+                (&s.name, feature)
+            }
+            Step::Fold(s) => {
+                let mut feature = object(json!({ "type": "sheet_fold", "body": s.body,
+                    "a": vec3(s.ends[0]), "b": vec3(s.ends[1]), "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "stays": s.stays, "flip": s.flip }));
+                if let Some((sketch, curve)) = &s.line {
+                    feature.insert("sketch".into(), json!(ids.get(sketch.as_str()).copied().unwrap_or(0)));
+                    feature.insert("curve".into(), json!(curve));
                 }
                 (&s.name, feature)
             }
@@ -2333,6 +2344,19 @@ pub(crate) mod tests {
             json!({ "type": "chamfer", "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "distance2": "d6",
                     "flip": true, "id": 4, "name": "Chamfer1" })
         );
+    }
+
+    #[test]
+    fn writes_a_fold() {
+        let d = write(&crate::model::tests::folded(), "plate").json;
+        let [.., sheet, fold] = &d["features"].as_array().unwrap()[..] else {
+            panic!("two features")
+        };
+        assert_eq!(sheet["face"], json!([4.0, 5.0, 3.0]));
+        assert_eq!((&fold["type"], &fold["curve"]), (&json!("sheet_fold"), &json!("l1")));
+        assert!(fold["sketch"].is_number());
+        assert_eq!((&fold["stays"], &fold["flip"]), (&json!("right"), &json!(true)));
+        assert_eq!(fold["b"], json!([1.0, 9.0, 3.0]));
     }
 
     #[test]

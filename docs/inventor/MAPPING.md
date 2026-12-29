@@ -1059,6 +1059,20 @@ parameters of its height, angle and bend radius. Its Bend and Corner are part of
   `Hew_Frame_2017.ipt`).
 - In an assembly such a part is its exact solid: its features name their body.
 
+**Sheet metal fold** (FORMAT.md "Sheet metal fold") → `sheet.fold` at the drawn line (`sketch` and
+`curve`; its two points where the line is projected), with the parameters of its angle and radius
+and `position` `centerline` or `start`.
+
+- The sheet is made before the body's first fold as for a flange, with `face`: a point on the face
+  the first line lies on. SolidCraft counts `stays` and `flip` from that side of the sheet, whichever
+  side a later line lies on; without `face` it takes one of the two itself. A later line's face is
+  the front when smooth edges lead to it from a corner of the front that stayed where it was.
+- `stays` turns round when the line is drawn against the direction the file has.
+- Not carried over (`feature-error`): another position; a radius of 0; a line whose face, or a sheet
+  whose front, is not found; a fold after a feature that was not carried over.
+- SolidCraft (0.72.1) refuses some, and the part keeps its exact solid: a bend that reaches a corner
+  of the outline (`CPU Case.ipt`, `New top.ipt`), a line that does not part its panel.
+
 **Spur gear** (FORMAT.md "Spur gear") → one gap between two teeth, cut and repeated about the
 axis. The steps carry the feature's name:
 

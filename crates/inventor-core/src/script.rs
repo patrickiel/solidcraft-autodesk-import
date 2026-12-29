@@ -674,10 +674,11 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                     json!({ "name": s.rule, "thickness": s.thickness, "bend_radius": s.radius,
                             "corner_relief_shape": "tear", "active": true }),
                 ));
-                out.push(command(
-                    "sheet.recognize",
-                    json!({ "body": s.body, "rule": s.rule, "name": s.name }),
-                ));
+                let mut params = object(json!({ "body": s.body, "rule": s.rule, "name": s.name }));
+                if let Some(face) = s.face {
+                    params.insert("face".into(), json!(vec3(face)));
+                }
+                out.push(command("sheet.recognize", Value::Object(params)));
             }
             Step::Flange(s) => {
                 let mut params = object(json!({ "type": "edge", "edges": s.edges.iter().map(|&p| json!({ "point": vec3(p) })).collect::<Vec<_>>(),
@@ -689,6 +690,20 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                     }
                 }
                 out.push(command("sheet.flange", Value::Object(params)));
+            }
+            Step::Fold(s) => {
+                let mut params = object(json!({ "body": s.body, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "stays": s.stays, "flip": s.flip, "name": s.name }));
+                match &s.line {
+                    Some((sketch, curve)) => {
+                        params.insert("sketch".into(), json!(sketch));
+                        params.insert("curve".into(), json!(curve));
+                    }
+                    None => {
+                        params.insert("points".into(), json!(s.ends.map(vec3)));
+                    }
+                }
+                out.push(command("sheet.fold", Value::Object(params)));
             }
             Step::OffsetFaces(s) => out.push(command(
                 "solid.offset_face",
@@ -903,6 +918,7 @@ fn work_commands(part: &Part, name: &str) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+    use crate::model::{Part, Step};
     use serde_json::json;
 
     /// Copies on both sides of the original, and copies left out: in the command by their
@@ -1337,6 +1353,25 @@ mod tests {
             json!({ "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "angle": "d7", "flip": true,
                     "name": "Chamfer1" })
         );
+    }
+
+    #[test]
+    fn writes_a_fold() {
+        let mut part = crate::model::tests::folded();
+        let params = |part: &Part| super::write(part, "p").last().unwrap()["params"].clone();
+        let common = json!({ "body": "Solid1", "angle": "d8", "radius": "d9", "position": "centerline",
+                             "stays": "right", "flip": true, "name": "Fold1" });
+        let mut drawn = common.clone();
+        drawn["sketch"] = json!("Sketch1");
+        drawn["curve"] = json!("l1");
+        assert_eq!(params(&part), drawn);
+        let Some(Step::Fold(fold)) = part.steps.last_mut() else {
+            panic!("a fold")
+        };
+        fold.line = None;
+        let mut free = common;
+        free["points"] = json!([[1.0, 2.0, 3.0], [1.0, 9.0, 3.0]]);
+        assert_eq!(params(&part), free);
     }
 
     #[test]

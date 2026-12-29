@@ -299,6 +299,7 @@ pub enum Step {
     Draft(Draft),
     Sheet(Sheet),
     Flange(Flange),
+    Fold(Fold),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -834,6 +835,7 @@ impl Step {
             Step::Draft(s) => &s.name,
             Step::Sheet(s) => &s.name,
             Step::Flange(s) => &s.name,
+            Step::Fold(s) => &s.name,
         }
     }
 
@@ -868,7 +870,8 @@ impl Step {
             | Step::Combine(_)
             | Step::Draft(_)
             | Step::Sheet(_)
-            | Step::Flange(_) => Vec::new(),
+            | Step::Flange(_)
+            | Step::Fold(_) => Vec::new(),
         }
     }
 }
@@ -955,6 +958,8 @@ pub struct Sheet {
     pub name: String,
     /// The name of the body.
     pub body: String,
+    /// A point on the side of the sheet that is its front; none: SolidCraft takes the larger.
+    pub face: Option<V3>,
     /// The name of the sheet metal rule, one of its own for each body.
     pub rule: String,
     /// Expressions.
@@ -993,6 +998,27 @@ pub struct Flange {
     pub height_from: &'static str,
     /// How far the flange stops short of the edge's start and end (mm); 0: not at all.
     pub setback: [f64; 2],
+}
+
+/// A sheet bent at a line drawn on it (MAPPING.md "Sheet metal fold").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fold {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// The drawn line: its sketch and its id there; none when its direction there is not sure.
+    pub line: Option<(String, String)>,
+    /// The ends of the line.
+    pub ends: [V3; 2],
+    /// Expressions.
+    pub angle: String,
+    pub radius: String,
+    /// `centerline`, `start` or `end`: what of the bend lies at the line.
+    pub position: &'static str,
+    /// `left` or `right` of the line, seen from the side of the sheet it lies on.
+    pub stays: &'static str,
+    /// Whether the other side turns away from the side the line lies on.
+    pub flip: bool,
 }
 
 /// Faces of a body moved along their own normals (MAPPING.md "Size").
@@ -1372,6 +1398,7 @@ pub(crate) mod tests {
         let mut part = sample();
         part.steps.push(Step::Sheet(Sheet {
             name: "Solid1 (sheet metal)".into(),
+            face: None,
             body: "Solid1".into(),
             rule: "Solid1".into(),
             thickness: "Thickness".into(),
@@ -1387,6 +1414,27 @@ pub(crate) mod tests {
             position: "inside",
             height_from: "outer",
             setback: [0.0, 2.5],
+        }));
+        part
+    }
+
+    /// The sample part with its body folded at the line `l1` of `Sketch1`.
+    pub(crate) fn folded() -> Part {
+        let mut part = flanged();
+        part.steps.pop();
+        if let Some(Step::Sheet(sheet)) = part.steps.last_mut() {
+            sheet.face = Some([4.0, 5.0, 3.0]);
+        }
+        part.steps.push(Step::Fold(Fold {
+            name: "Fold1".into(),
+            body: "Solid1".into(),
+            line: Some(("Sketch1".into(), "l1".into())),
+            ends: [[1.0, 2.0, 3.0], [1.0, 9.0, 3.0]],
+            angle: "d8".into(),
+            radius: "d9".into(),
+            position: "centerline",
+            stays: "right",
+            flip: true,
         }));
         part
     }

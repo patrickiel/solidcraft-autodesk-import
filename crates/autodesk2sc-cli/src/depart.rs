@@ -343,6 +343,10 @@ fn inputs(part: &Part, step: &Step) -> Value {
         Step::Sheet(s) => {
             json!({ "body": s.body, "thickness": s.thickness, "bend_radius": s.radius })
         }
+        Step::Fold(s) => {
+            json!({ "body": s.body, "line": s.line, "ends": s.ends, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "stays": s.stays, "flip": s.flip })
+        }
         Step::Flange(s) => {
             json!({ "body": s.body, "edges": s.edges, "height": s.height, "angle": s.angle, "radius": s.radius,
                     "position": s.position, "height_from": s.height_from, "setback": s.setback })
