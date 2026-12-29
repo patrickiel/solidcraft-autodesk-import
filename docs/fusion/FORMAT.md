@@ -5122,7 +5122,7 @@ chamfer's cone is whole; `M3x40 SHCS` there has them at 21.7365 and 39.7365 for 
 18 mm.
 
 **One file's groove is wider than its record says**: `Minolta 2006-3309-2 v9.f3d`, Thread1 (object
-360, class version 2, `M7x0.5` `6g`, diameters 6.927, 6.3505 and 6.6127 mm). Its stored crest is
+360, `M7x0.5` `6g`, diameters 6.927, 6.3505 and 6.6127 mm). Its stored crest is
 0.0625 mm wide, exactly an eighth of the pitch, its root 0.1047; half a pitch at 6.6127 gives 0.0686
 and 0.0986. Built with a crest of pitch / 8 the body is the file's step 4 (106.9736 mm³, 275.1188
 mm²), and so is each step up to Extrude7. The crest and root of `boltP1`, of `bolt` in `nut+bolt
