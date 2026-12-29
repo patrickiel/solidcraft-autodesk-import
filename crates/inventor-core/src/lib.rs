@@ -389,7 +389,8 @@ impl Source {
             brep::read_around(parsed.map_err(reasons)?, node, index)
                 .map_err(|blocked| reasons(&blocked))
         };
-        let convert = |inert: &std::collections::HashSet<u32>| {
+        let convert = |inert: &std::collections::HashSet<u32>,
+                       idle: std::collections::HashMap<u32, String>| {
             convert::Converter::new(
                 &nodes,
                 solid,
@@ -405,17 +406,18 @@ impl Source {
                 inert,
             )
             .with_parameter_prefix(prefix)
+            .with_idle(idle)
             .run()
         };
-        let mut out = convert(&Default::default());
+        let mut out = convert(&Default::default(), Default::default());
         // a split that is carried over although the history kept with the stored solid proves
         // that it left the solid as it was: SolidCraft would refuse it (its tool cuts nothing
         // off), so the part is converted again without it (MAPPING.md "Split"); so it is with
-        // a fillet or chamfer of a surface that is not carried over; and what is lost with that proof
-        // leaves the body known to the features after it
-        let inert = self.solid_effects(&mut out);
-        if !inert.is_empty() {
-            out = convert(&inert);
+        // a fillet or chamfer of a surface that is not carried over; and what is lost with that
+        // proof stays lost and leaves the body known to the features after it
+        let (inert, idle) = self.solid_effects(&mut out);
+        if !inert.is_empty() || !idle.is_empty() {
+            out = convert(&inert, idle);
             self.solid_effects(&mut out);
         }
         let (features, mut losses) = (out.features, out.losses);
@@ -532,20 +534,27 @@ impl Source {
     /// solid says it did to the solids of the part
     /// (`FeatureNote::solid`), and says so in the feature's loss. The same is asked of
     /// every split that is carried over, and of every fillet and chamfer when a feature that
-    /// makes a surface is lost; the result is the `index` of each of those, and of each lost
-    /// feature of a kind that is not carried over, that
-    /// the history proves to have left the solids as they were.
-    fn solid_effects(&self, out: &mut convert::Output) -> std::collections::HashSet<u32> {
+    /// makes a surface is lost; the result is the `index` of each of those that
+    /// the history proves to have left the solids as they were, and of each lost feature
+    /// with that proof, with the reason it is lost.
+    fn solid_effects(
+        &self,
+        out: &mut convert::Output,
+    ) -> (
+        std::collections::HashSet<u32>,
+        std::collections::HashMap<u32, String>,
+    ) {
         let (features, unlisted) = (&mut out.features, &out.unlisted);
         let (losses, surfaces) = (&mut out.losses, out.surface_lost);
         let mut inert = std::collections::HashSet::new();
+        let mut idle = std::collections::HashMap::new();
         let asked = |f: &model::FeatureNote| {
             f.lost.is_some()
                 || matches!(f.kind, "split" | "sculpt")
                 || surfaces && matches!(f.kind, "fillet" | "chamfer")
         };
         if !features.iter().any(asked) {
-            return inert;
+            return (inert, idle);
         }
         let placed: Vec<brep::Placed> = features
             .iter()
@@ -562,7 +571,10 @@ impl Source {
             .filter(|n| n.type_id == brep::BODY_NODE)
             .map(|n| n.data.as_slice());
         let node = self.solid_node();
-        let effects = match (node, brep::solid_ids(descriptors)) {
+        let ids = brep::solid_ids(descriptors);
+        // without a solid at the end nothing could be left as it was, nor would a check follow
+        let keeps_solids = ids.as_ref().is_ok_and(|ids| !ids.is_empty());
+        let effects = match (node, ids) {
             _ if !self.proofs => {
                 let answer = |f: &brep::Placed| {
                     f.wanted
@@ -597,8 +609,9 @@ impl Source {
             }
             f.solid = effect;
             let Some(effect) = &f.solid else { continue };
-            if let (true, "other", Some(index)) = (effect.unchanged(), f.kind, f.index) {
-                inert.insert(index);
+            let kept = keeps_solids && effect.unchanged();
+            if let (true, Some(why), Some(index)) = (kept, &f.lost, f.index) {
+                idle.insert(index, why.clone());
             }
             let own = losses.iter().enumerate().position(|(i, l)| {
                 !told[i]
@@ -611,7 +624,7 @@ impl Source {
                 losses[i].message.push_str(&format!("; {}", effect.words()));
             }
         }
-        inert
+        (inert, idle)
     }
 }
 
