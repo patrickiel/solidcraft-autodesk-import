@@ -1071,7 +1071,16 @@ is a sheet from the start. Its Bend and Corner are part of it (`feature-aside`).
   alone from its start. The file's side 0 is `side1`, 1 `side2`, 2 `center`; turned is `reverse`.
   When SolidCraft's sketch normal is the other one, both sides and `reverse` change over.
 - SolidCraft's `symmetric` goes the distance each way: the file's is halved.
-- Not carried over (`feature-error`): one joined to a sheet; a chain with a curve that is neither a
+- **Joined to a sheet** (no distance of its own, a sheet before it): an extrude (`contour-as-extrude`,
+  degraded) of the chain's section, drawn on a plane of its own (`NAME_sketch`): each sharp corner
+  rounded with the bend radius, the two sides the thickness apart, over the width that the stored step's
+  new points have along the sketch's normal. SolidCraft's contour flange always makes a body. A
+  Bend after it joins the two as "Sheet metal bend that joins two plates" says.
+- SolidCraft makes one face of the sheet and a plate that begins flush with it. A sketch curve
+  projected from the edge the file keeps there is drawn (loss `projection`).
+- Without a distance and with no sheet before it: the contour flange, over the width found the
+  same way, when the sketch lies in the middle or at one end of it.
+- Not carried over (`feature-error`): one joined to a sheet after a lost feature; a chain with a curve that is neither a
   line nor an arc, or with only a piece of a curve; a distance, thickness or radius of 0.
 - What follows on the sheet has the limits of a flange, and the part then keeps its exact solid:
   SolidCraft (0.72.1) refuses a chamfer on an edge across the thickness (`reference frame 01.01.ipt`).

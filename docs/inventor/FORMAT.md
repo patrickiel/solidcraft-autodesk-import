@@ -1060,6 +1060,10 @@ positions 8 to 18.
   stored history takes 11.82 mm³ and leaves corners on the bend's arc; the same profile cut in the
   sheet unfolded by SolidCraft and folded back gives the stored 2152.09 mm³. *reversed* (3) then
   does not say which side the sheet lies on: here it points out of it.
+  Open: how the older list (20 entries) says it. `Channel - Spring Clip.ipt` `Cut1` is such a cut:
+  its sketch holds the outline of the flat sheet, 18.675 mm long past the bend, and its step
+  takes 4.96 mm³ on both sides of the bend, the straight cut 2.50. Of its cuts the boolean at 16 is true
+  in `Cut1` only (in `Hard Drive Bracket.ipt` in `Cut1` and `Cut3`, not compared); 18 is false in all.
 - **A second side** (positions 27 to 29; the property list has 30 or 31 entries in all but
   624 of the 18980 extrude nodes, which have 18, 20 or 34). An extrude that goes to both sides
   of its sketch plane with a length of its own on each has, beside the properties above, 27
@@ -1293,7 +1297,20 @@ flange).
   distance in older files only; where property 2 is `5e50b969` it is the thickness.
 - **Joined to a sheet there is no `716090b3`** (property 16 is 3, 12 is set): `Chassis Base L.ipt`,
   `Channel - Spring Clip.ipt`, `Drag Lever Spring Arm.ipt`, `Ch6_tut1.ipt`, `Mounting Bracket.ipt`,
-  `Hard Drive Bracket.ipt`, `474-3315.ipt`. What says where such a one ends is open.
+  `Hard Drive Bracket.ipt`. Also without it, on no sheet, the first plate of their body:
+  `Mounting Bracket.ipt` `Plate1` (30 mm to each side), `474-3315.ipt` `Plate5` (7 mm to each side).
+  - A node that nothing in the Plate leads to says the width: `97dbcf9c` or `30892938` (then also a
+    work plane `ce52df3e` at 66), with at 34 the edge (`375c6982`), at 38 the width's parameter
+    (property 3 of the Plate), at 42 the direction (`ce52df40`, property 1), at 54 `8f2822f9`.
+    Property 3 is the width in `Channel - Spring Clip` (11.887), `Drag Lever Spring Arm` (11.3),
+    `Ch6_tut1` (146.304 of a sheet of 152.4) and `Hard Drive Bracket` (160, 13, 160); in
+    `Chassis Base L` it is 0.2, not the width, which is the whole edge (437). Where the width begins
+    is not read: the sketch lies in its middle (`Channel - Spring Clip`), at one end (`Chassis
+    Base L`, `Hard Drive Bracket`) or between (`Drag Lever Spring Arm`: -3.5 to 7.8). The
+    points that the Plate's stored step adds give it.
+  - The chain begins flush with the sheet's end (`Chassis Base L`: its first curve is an arc, its
+    `Bend1` changes nothing) or at a corner, which a later Bend rounds (`Channel - Spring Clip`
+    `Bend3`). Where it begins flush, the file keeps the edge between the sheet and the plate.
 - **Without a radius in the chain** the Plate's stored step has sharp corners and its first Bend
   entry rounds them: `Case Top.ipt` 210240.00 mm³ after `Plate1`, 209930.97 after `Bend1`;
   `CDROM Bracket 02.ipt` 8800.00 and 8714.16. The radius of `0455b440` gives the second solid.

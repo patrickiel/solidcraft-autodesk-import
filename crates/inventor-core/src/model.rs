@@ -135,6 +135,7 @@ impl Loss {
             "pattern-count" => "Pattern count no longer follows its parameter",
             "coil-turns" => "A coil's number of turns no longer follows its parameter",
             "bend-as-extrude" => "Bend between two plates carried over as an extrude",
+            "contour-as-extrude" => "Contour flange on a sheet carried over as an extrude",
             "sheet-k-factor" => "Sheet metal rule without a K factor",
             "feature-aside" => "Entry without effect on the body not carried over",
             "feature-error" => "Feature not carried over",

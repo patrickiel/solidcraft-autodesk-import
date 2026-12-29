@@ -13,6 +13,7 @@ use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
 use crate::gear::Teeth;
+use crate::chained;
 use crate::joining;
 use crate::keyway;
 use crate::kinds;
@@ -562,6 +563,9 @@ pub(crate) struct Converter<'a> {
     /// Body node -> the name of the body in the output, for the bodies a step that is
     /// carried over has made and no later step has joined to another.
     body_names: HashMap<u32, String>,
+    /// Edges of the file's bodies that the ones built here do not have, because the faces on
+    /// their two sides are one there: where a contour flange starts at the sheet.
+    seams: Vec<[V3; 2]>,
     /// Every name given to a body so far.
     body_names_used: HashSet<String>,
     /// The body nodes that the features so far (carried over or not) name or bring in.
@@ -988,6 +992,7 @@ impl<'a> Converter<'a> {
             sketches_3d: Vec::new(),
             several_bodies: false,
             body_names: HashMap::new(),
+            seams: Vec::new(),
             body_names_used: HashSet::new(),
             flange_ties: HashMap::new(),
             sheets: HashMap::new(),
@@ -2934,6 +2939,25 @@ impl<'a> Converter<'a> {
     /// sketch stores it, else an edge of the stored solid that does (MAPPING.md "Projected
     /// curves").
     fn source(&self, st: &SketchState, number: u32, stored: &Stored) -> Result<V3, String> {
+        let at = self.source_in_file(st, number, stored)?;
+        let on = |[a, b]: &[V3; 2]| {
+            let (all, v) = (sub(*b, *a), sub(at, *a));
+            let t = dot(v, all) / dot(all, all).max(f64::MIN_POSITIVE);
+            (-1e-6..=1.0 + 1e-6).contains(&t) && long(sub(v, mul(all, t))) < 1e-4
+        };
+        if self.seams.iter().any(on) {
+            return Err("its edge parts two faces of the file's sheet that SolidCraft makes one".into());
+        }
+        Ok(at)
+    }
+
+    /// [`Self::source`], for the body as the file has it.
+    fn source_in_file(
+        &self,
+        st: &SketchState,
+        number: u32,
+        stored: &Stored,
+    ) -> Result<V3, String> {
         let Some(item) = self.links.get(&number).copied().filter(|&i| i != 0) else {
             return Err("it has no link to an edge of the model".into());
         };
@@ -8186,11 +8210,6 @@ impl<'a> Converter<'a> {
             }
             _ => None,
         });
-        let Some((distance, turned, symmetric)) = reach else {
-            return Err(
-                "it is a contour flange joined to the sheet, which is not carried over yet".into(),
-            );
-        };
         let Some(Body::Contour { radius }) = m.get_as(properties[4], n::CONTOUR).map(|r| &r.body)
         else {
             return Err("its bend radius was not found".into());
@@ -8199,7 +8218,6 @@ impl<'a> Converter<'a> {
             Some(Body::Boolean { value }) => Ok(*value),
             _ => Err("a setting of it could not be read".to_string()),
         };
-        let (turned, symmetric) = (truth(turned)?, truth(symmetric)?);
         let side = match m.get_as(side, n::PLATE_SIDE).map(|r| &r.body) {
             Some(Body::Enum { value }) if *value <= 2 => *value,
             _ => return Err("the side of its chain it lies on is not understood".into()),
@@ -8209,8 +8227,14 @@ impl<'a> Converter<'a> {
             _ => Err(format!("its {what} is not above 0")),
         };
         let (thickness, thick) = above(thickness, "thickness")?;
-        let (distance, far) = above(distance, "distance")?;
-        let (radius, _) = above(*radius, "bend radius")?;
+        let (radius, bent) = above(*radius, "bend radius")?;
+        let given = match reach {
+            Some((distance, turned, symmetric)) => {
+                let (distance, far) = above(distance, "distance")?;
+                Some((distance, far, truth(turned)?, truth(symmetric)?))
+            }
+            None => None,
+        };
 
         let Some(Body::Bound { loops, sketch, .. }) = m.get_as(bound, n::PATH_BOUND).map(|r| &r.body)
         else {
@@ -8231,6 +8255,36 @@ impl<'a> Converter<'a> {
         if pieces.iter().any(|p| matches!(p, Piece::Free { .. })) {
             return Err("its chain has a curve that is neither a line nor an arc".into());
         }
+        let frame = ps.frame();
+        let (distance, far, turned, symmetric) = match given {
+            Some(given) => given,
+            None => {
+                let ([low, high], joined) = self.contour_width(number, &frame)?;
+                let far = high - low;
+                if joined {
+                    let side = match side {
+                        0 => chained::Side::Right,
+                        1 => chained::Side::Left,
+                        _ => chained::Side::Centre,
+                    };
+                    let section = chained::section(&pieces, bent, thick, side)?;
+                    return self.joined_contour(number, name, section, frame, [low, high]);
+                }
+                // the width as the file says it, when it does so in one of its parameters
+                let distance = properties
+                    .get(3)
+                    .filter(|&&p| self.parameter_value(p).is_some_and(|v| (v * 10.0 - far).abs() < 1e-4))
+                    .and_then(|&p| self.parameter(p).map(str::to_string))
+                    .unwrap_or_else(|| format!("{} mm", num(far)));
+                if (low + high).abs() < 1e-4 {
+                    (distance, far, false, true)
+                } else if low.abs() < 1e-4 || high.abs() < 1e-4 {
+                    (distance, far, high.abs() < 1e-4, false)
+                } else {
+                    return Err("it starts away from its sketch".into());
+                }
+            }
+        };
         let curves = self.whole_curves(ps, items, &pieces, "chain")?;
         // SolidCraft walks along the curves in the order given, along one alone as it is drawn;
         // its sides are seen against its own normal
@@ -8266,7 +8320,6 @@ impl<'a> Converter<'a> {
                 k_factor: None,
             },
         };
-        let frame = ps.frame();
         let ends = match (symmetric, turned) {
             (true, _) => [-far / 2.0, far / 2.0],
             (false, true) => [-far, 0.0],
@@ -8293,6 +8346,113 @@ impl<'a> Converter<'a> {
         let mut built = Built::new(name, Kind::Plate);
         built.operation = Some(Operation::New);
         self.built.push((number, built));
+        Ok(())
+    }
+
+    /// From where to where along the normal of its sketch a contour flange without a distance of
+    /// its own goes, as the solid stored after its step shows it, and whether there was a sheet
+    /// before it (FORMAT.md "Sheet metal contour flange").
+    fn contour_width(&self, number: u32, frame: &Frame) -> R<([f64; 2], bool)> {
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the sheet with it cannot be read from the file ({why})"))?;
+        let old: Vec<V3> = around.before.iter().flat_map(|s| s.points.iter().copied()).collect();
+        let mut range = [f64::INFINITY, f64::NEG_INFINITY];
+        for p in around.after.iter().flat_map(|s| &s.points) {
+            if old.iter().all(|q| long(sub(*p, *q)) > 1e-4) {
+                let h = dot(sub(*p, frame.origin), frame.normal);
+                range = [range[0].min(h), range[1].max(h)];
+            }
+        }
+        if range[1] - range[0] < 1e-4 {
+            return Err("how wide it is could not be read from the solid stored after it".into());
+        }
+        Ok((range, !old.is_empty()))
+    }
+
+    /// A contour flange that starts at an edge of the sheet: its section pulled over its width
+    /// and joined to the sheet.
+    fn joined_contour(
+        &mut self,
+        number: u32,
+        name: &str,
+        section: chained::Section,
+        frame: Frame,
+        [low, high]: [f64; 2],
+    ) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the sheet it is joined to is \
+                        not the one the file had"
+                .into());
+        }
+        let normal = cross(frame.x, frame.y);
+        let start = if dot(normal, frame.normal) > 0.0 { low } else { high };
+        let plane = Frame {
+            origin: frame.world(0.0, 0.0, start),
+            x: frame.x,
+            y: frame.y,
+            normal,
+        };
+        let sketch = format!("{name}_sketch");
+        self.out.steps.push(Step::Sketch(Sketch {
+            name: sketch.clone(),
+            plane: SketchPlane::Free,
+            frame: plane,
+            items: section.items,
+            wires: Vec::new(),
+            shown: Some(false),
+        }));
+        self.out.steps.push(Step::Extrude(Extrude {
+            name: name.to_string(),
+            sketch,
+            profiles: vec![section.inside],
+            operation: Operation::Join,
+            direction: Direction::Positive,
+            distance: Some(format!("{} mm", num(high - low))),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        for p in &section.outline {
+            for h in [low, high] {
+                self.grow(frame.world(p[0], p[1], h));
+            }
+        }
+        // an end as wide as the sheet lies flush with it on both sides
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        if let Ok(around) = &*self.around_of(index) {
+            let is_there = |p: V3| {
+                let mut old = around.before.iter().flat_map(|s| &s.points);
+                old.any(|q| long(sub(*q, p)) < 1e-4)
+            };
+            for [p, q] in section.ends {
+                let at = |p: V2, h: f64| frame.world(p[0], p[1], h);
+                let sides = [low, high].map(|h| [at(p, h), at(q, h)]);
+                if sides.iter().flatten().all(|&p| is_there(p)) {
+                    self.seams.extend(sides);
+                }
+            }
+        }
+        let mut b = Built::new(name, Kind::Plate);
+        b.frame = Some(frame);
+        b.outer = vec![section.outline];
+        (b.low, b.high) = (low, high);
+        b.exact_range = true;
+        b.operation = Some(Operation::Join);
+        self.built.push((number, b));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is carried over as an extrude of its section: it does not follow the \
+                 curves of its sketch, the sheet's thickness, its bend radius or the edge it \
+                 starts at"
+            ),
+            "contour-as-extrude",
+        );
         Ok(())
     }
 
