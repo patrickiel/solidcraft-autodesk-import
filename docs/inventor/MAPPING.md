@@ -850,8 +850,15 @@ The points are then converted into the frame of the SolidCraft sketch. No region
   - So the relation to the plane or face is not kept: loss `extrude-extent` (degraded), "NAME
     ends at WHAT (D mm from sketch S); it is given as the plane through a fixed point and no
     longer follows the plane | that face". A work plane is carried over fixed and after the
-    features ("Work planes, axes and points"), and SolidCraft's `to` takes a face, vertex or
-    point, not a plane.
+    features ("Work planes, axes and points").
+  - **A plane at a slant to the sketch** (extents 6 and 7; 1, 2 and 12 when they start at one):
+    `to` and `from` are given as the plane itself, `{plane: {origin, normal}}` (in a document
+    `to_ref`/`from_ref` beside the point), and SolidCraft cuts the extrude along it. A distance
+    counts from the slanted start along the sketch normal. Loss `extrude-extent` (degraded),
+    "…, at a slant to sketch S; it is given as a fixed plane and no longer follows …". For 7 it
+    is taken only when the walls' end in the file (next item) settles nothing. Not carried over
+    (`feature-error`): a plane that runs along the extrude, two planes that cross inside the
+    profile, and one with a taper (SolidCraft refuses that, `00_beam.ipt`).
   - direction follows the side the plane lies on, not the *reversed* boolean (FORMAT.md); the
     range along the normal is from the start plane (the sketch plane for 7) to the end plane.
   - **Extent 7 whose plane is not read** (a surface that is no plane, a plane or face that
@@ -863,10 +870,13 @@ The points are then converted into the frame of the SolidCraft sketch. No region
     extrude on the face itself, curved or slanted, and follows it; loss `extrude-extent`
     (degraded), "NAME ends at a face that is not read from the feature; it now ends at the
     face its walls end on in the file" (for a cut that may be the face where the material
-    ends before the face that was named). Neither → `feature-error`, with the
-    reason in brackets.
+    ends before the face that was named). When the feature names a flat face, SolidCraft takes
+    its plane past its edges (`extend_to_face`, not with a taper): without it a cut that reaches
+    past the face can remove nothing, with no error (`00_lightsheetchip.ipt` `Extrusion3`,
+    `20_Cube_Insert_Kinematic_Mirrormount_45_base_v3.ipt` `Extrusion5`). Neither → the plane at
+    a slant (above), else `feature-error`, with the reason in brackets.
   - Not carried over (`feature-error`, no command): what the walls do not settle (above), an
-    extent 6 whose start is such a plane or face, a symmetric one, one that ends in the plane
+    extent 6 with a surface that is no plane, a symmetric one, one that ends in the plane
     it starts in.
 - **Where the walls end in the file** (FORMAT.md "What an extrude's step shows"; used for
   extents 4 and 7). In the model after the extrude's own step, the walls are the faces named

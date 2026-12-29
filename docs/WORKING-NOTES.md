@@ -181,6 +181,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `direction` does not count. Inventor's rule still takes a point only where the first place
   along the sketch's normal is the file's (`docs/inventor/MAPPING.md` "Where the walls end in
   the file"), as SolidCraft did before: it can be loosened.
+- `solid.extrude` `to` and `from` also take a plane (0.72.1): `{plane: {origin, normal}}`, or
+  `{plane: NAME}`, which it follows. At a slant the end is cut along it, for a boss and a cut, `from`
+  with `to`, a distance (it moves the slanted start along the extrusion) or `through_all`; `direction`
+  does not count for `to`. A plane along the extrusion is refused, and with a taper "a taper to a plane
+  at a slant to the sketch". Saved in `extent` as `to` (a point) and `to_ref` `{type: plane, plane:
+  {type: custom, plane: {origin, x_dir, y_dir}}}`, `from` and `from_ref` alike.
 - `to_offset` beside `to` (0.68.0; saved in `extent`, an expression) moves the face itself, a
   cylinder of 15 mm to 14 or 16; positive is further along the way the extrude runs, from
   inside and outside alike.

@@ -633,7 +633,16 @@ pub struct Extrude {
     /// (SolidCraft's From Object), with `to` or with `distance` (which then counts from that
     /// plane, `distance2` the other way).
     pub from: Option<V3>,
+    pub tilted: Tilted,
     pub taper: Option<String>,
+}
+
+/// The normals of the planes an extrude ends in (through `to`) and starts in (through `from`),
+/// where such a plane is not parallel to the sketch.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Tilted {
+    pub to: Option<V3>,
+    pub from: Option<V3>,
 }
 
 /// The line a revolve turns about.
@@ -1524,6 +1533,7 @@ pub(crate) mod tests {
                 }),
                 Step::Extrude(Extrude {
                     extend: false,
+                    tilted: Default::default(),
                     name: "Extrusion1".into(),
                     sketch: "Sketch1".into(),
                     profiles: vec![[20.0, 10.0]],

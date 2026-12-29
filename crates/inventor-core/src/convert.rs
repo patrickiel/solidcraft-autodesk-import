@@ -777,6 +777,26 @@ fn plain_words(words: &str) -> String {
     out
 }
 
+/// The plane an extrude starts or ends in, at a slant to its sketch.
+struct Slant {
+    /// Where the line through the first point of the profile meets it (part mm).
+    at: V3,
+    normal: V3,
+    /// Its height above the sketch plane at each point of the profile's outline.
+    heights: Vec<f64>,
+    what: String,
+    /// What the extrude no longer follows.
+    kind: &'static str,
+}
+
+impl Slant {
+    fn reach(&self) -> (f64, f64) {
+        (self.heights.iter()).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, z), &h| {
+            (a.min(h), z.max(h))
+        })
+    }
+}
+
 /// Where the walls an extrude made in its own step of the stored solid's history end.
 enum StepEnd {
     /// In one plane parallel to the sketch, this far along its normal (mm).
@@ -4644,6 +4664,26 @@ impl<'a> Converter<'a> {
         frame: &Frame,
         verb: &str,
     ) -> R<(f64, String, &'static str)> {
+        let (point, across, what, kind) =
+            self.named_plane(properties, plane, surface, face, verb)?;
+        if dot(across, frame.normal).abs() < 1.0 - 1e-9 {
+            return Err(format!(
+                "it {verb} at {what}, which is not parallel to its sketch; that is not carried over yet"
+            ));
+        }
+        Ok((dot(sub(point, frame.origin), frame.normal), what, kind))
+    }
+
+    /// The plane of `extent_plane`, whichever way it lies: a point (part mm), its normal, what
+    /// it is and what an extrude no longer follows.
+    fn named_plane(
+        &self,
+        properties: &[u32],
+        plane: usize,
+        surface: usize,
+        face: Option<usize>,
+        verb: &str,
+    ) -> R<(V3, V3, String, &'static str)> {
         let (point, across, what, kind) = if let Some(r) = self.prop(properties, plane, n::PLANE) {
             let Body::Plane {
                 origin,
@@ -4687,12 +4727,36 @@ impl<'a> Converter<'a> {
         } else {
             return Err(format!("the plane or face it {verb} at could not be read"));
         };
-        if across.is_none_or(|a| dot(a, frame.normal).abs() < 1.0 - 1e-9) {
+        let across = across.ok_or_else(|| format!("the plane it {verb} at could not be read"))?;
+        Ok((point, across, what, kind))
+    }
+
+    /// The end or the start of an extrude in a plane at a slant to its sketch, seen from the
+    /// profile `b`. Docs: MAPPING.md "Extrude" (extents 6, 7 and 12).
+    fn slant(
+        &self,
+        named: (V3, V3, String, &'static str),
+        frame: &Frame,
+        b: &Built,
+        verb: &str,
+    ) -> R<Slant> {
+        let (point, normal, what, kind) = named;
+        let along = dot(normal, frame.normal);
+        if along.abs() < 1e-6 {
             return Err(format!(
-                "it {verb} at {what}, which is not parallel to its sketch; that is not carried over yet"
+                "it {verb} at {what}, which lies along the way it goes"
             ));
         }
-        Ok((dot(sub(point, frame.origin), frame.normal), what, kind))
+        let height =
+            |p: V2| dot(sub(point, frame.world(p[0], p[1], 0.0)), normal) / along;
+        let pick = b.picks.first().ok_or("its profile has no region")?;
+        Ok(Slant {
+            at: frame.world(pick[0], pick[1], height(*pick)),
+            normal,
+            heights: b.outer.iter().flatten().map(|&p| height(p)).collect(),
+            what,
+            kind,
+        })
     }
 
     /// Where the walls that the extrude `number` made in its own step of the stored solid's
@@ -9094,6 +9158,7 @@ impl<'a> Converter<'a> {
         };
         self.out.steps.push(Step::Extrude(Extrude {
             extend: false,
+            tilted: Default::default(),
             name: name.to_string(),
             sketch: st.name.clone(),
             profiles,
@@ -9377,6 +9442,7 @@ impl<'a> Converter<'a> {
         }));
         self.out.steps.push(Step::Extrude(Extrude {
             extend: false,
+            tilted: Default::default(),
             name: name.to_string(),
             sketch,
             profiles: vec![section.inside],
@@ -10058,6 +10124,7 @@ impl<'a> Converter<'a> {
             }));
             self.out.steps.push(Step::Extrude(Extrude {
                 extend: false,
+                tilted: Default::default(),
                 name: own.to_string(),
                 sketch,
                 profiles: vec![inside],
@@ -10400,6 +10467,7 @@ impl<'a> Converter<'a> {
         (b.low, b.high) = if b.sign < 0 { (-d, 0.0) } else { (0.0, d) };
         self.out.steps.push(Step::Extrude(Extrude {
             extend: false,
+            tilted: Default::default(),
             name: name.to_string(),
             sketch: st.name.clone(),
             profiles,
@@ -10802,6 +10870,8 @@ impl<'a> Converter<'a> {
         let tapered =
             taper_no != 0 && self.parameter_value(taper_no).unwrap_or(0.0).abs() > 1e-12;
         let mut from: Option<V3> = None;
+        let mut tilted = crate::model::Tilted::default();
+        let mut starts: Option<Slant> = None;
         let mut range: Option<(f64, f64)> = None;
         let mut direction = direction;
         // the range of the walls where the end is a face picked on the body
@@ -10815,7 +10885,14 @@ impl<'a> Converter<'a> {
                         "it is symmetric and starts at a plane, which is not understood".into(),
                     );
                 }
-                Some(self.extent_plane(properties, 8, 17, None, &frame, "starts")?)
+                match self.extent_plane(properties, 8, 17, None, &frame, "starts") {
+                    Ok(plane) => Some(plane),
+                    Err(_) => {
+                        let named = self.named_plane(properties, 8, 17, None, "starts")?;
+                        starts = Some(self.slant(named, &frame, &b, "starts")?);
+                        None
+                    }
+                }
             } else {
                 None
             };
@@ -10854,6 +10931,24 @@ impl<'a> Converter<'a> {
                 pname2 = Some(p2.to_string());
                 distance2 = Some(d2);
             }
+            if let Some(s) = &starts {
+                let (d, d2) = (distance.unwrap_or(0.0), distance2.unwrap_or(0.0));
+                if d <= 0.0 {
+                    return Err("its distance is not above 0".into());
+                }
+                let (lo, hi) = s.reach();
+                measured = Some(if b.sign < 0 {
+                    (lo - d, hi + d2)
+                } else {
+                    (lo - d2, hi + d)
+                });
+                from = Some(vec3(s.at));
+                tilted.from = Some(vec3(s.normal));
+                extent_loss = Some(format!(
+                    "{name} starts at {}, at a slant to sketch {}, and goes its distance from there; the start is given as a fixed plane and no longer follows {}",
+                    s.what, st.name, s.kind
+                ));
+            }
             if let Some((at, what, kind)) = start {
                 let d = distance.unwrap_or(0.0);
                 if d <= 0.0 {
@@ -10880,12 +10975,19 @@ impl<'a> Converter<'a> {
             if symmetric {
                 return Err("it is symmetric and ends at a plane, which is not understood".into());
             }
+            let mut on_face = None;
+            let mut slant = false;
             let from_plane = if extent == Some(6) {
-                Some(self.extent_plane(properties, 8, 17, None, &frame, "starts")?)
+                match self.extent_plane(properties, 8, 17, None, &frame, "starts") {
+                    Ok(plane) => Some(plane),
+                    Err(_) => {
+                        slant = true;
+                        None
+                    }
+                }
             } else {
                 None
             };
-            let mut on_face = None;
             let (to_at, to_what, to_kind) = match self.extent_plane(
                 properties,
                 11,
@@ -10897,7 +10999,12 @@ impl<'a> Converter<'a> {
                 Ok(plane) => plane,
                 // the face is not read from the feature: where its walls end in the
                 // file's body (FORMAT.md "What an extrude's step shows")
-                Err(why) if extent == Some(7) => {
+                Err(why) if extent == Some(6) && tapered => return Err(why),
+                Err(_) if extent == Some(6) => {
+                    slant = true;
+                    (0.0, String::new(), "")
+                }
+                Err(why) => {
                     match self.step_end(number, &frame, st.flip, 0, &b.picks) {
                             Ok(StepEnd::Flat(h)) => (
                                 h,
@@ -10906,15 +11013,74 @@ impl<'a> Converter<'a> {
                             ),
                             Ok(StepEnd::Face(at, walls, up, past)) => {
                                 on_face = Some((at, walls, up));
-                                extend = past;
+                                // a flat face the feature names: its plane, also where the
+                                // profile reaches past the face
+                                extend = past
+                                    || !tapered
+                                        && self
+                                            .named_plane(properties, 11, 18, Some(12), "ends")
+                                            .is_ok();
+                                (0.0, String::new(), "")
+                            }
+                            // a plane at a slant: SolidCraft ends in it too
+                            Err(_)
+                                if !tapered && self
+                                    .named_plane(properties, 11, 18, Some(12), "ends")
+                                    .is_ok() =>
+                            {
+                                slant = true;
                                 (0.0, String::new(), "")
                             }
                             Err(step) => return Err(format!("{why} ({step})")),
                         }
                 }
-                Err(why) => return Err(why),
             };
-            if let Some((at, walls, up)) = on_face {
+            if slant {
+                let start = if extent == Some(6) {
+                    let named = self.named_plane(properties, 8, 17, None, "starts")?;
+                    Some(self.slant(named, &frame, &b, "starts")?)
+                } else {
+                    None
+                };
+                let named = self.named_plane(properties, 11, 18, Some(12), "ends")?;
+                let end = self.slant(named, &frame, &b, "ends")?;
+                let gaps: Vec<f64> = match &start {
+                    Some(s) => (end.heights.iter().zip(&s.heights)).map(|(e, s)| e - s).collect(),
+                    None => end.heights.clone(),
+                };
+                let up = gaps.iter().sum::<f64>() > 0.0;
+                if gaps.iter().any(|&g| g.abs() > 1e-5 && (g > 0.0) != up) {
+                    return Err(format!(
+                        "it ends at {}, which crosses the plane it starts in inside its profile",
+                        end.what
+                    ));
+                }
+                b.sign = if up { 1 } else { -1 };
+                direction = if (b.sign < 0) != st.flip {
+                    Direction::Negative
+                } else {
+                    Direction::Positive
+                };
+                let (lo, hi) = end.reach();
+                let (low, high) = start.as_ref().map_or((0.0, 0.0), Slant::reach);
+                measured = Some((lo.min(low), hi.max(high)));
+                to = Some(vec3(end.at));
+                tilted.to = Some(vec3(end.normal));
+                if let Some(s) = &start {
+                    from = Some(vec3(s.at));
+                    tilted.from = Some(vec3(s.normal));
+                }
+                extent_loss = Some(match &start {
+                    None => format!(
+                        "{name} ends at {}, at a slant to sketch {}; it is given as a fixed plane and no longer follows {}",
+                        end.what, st.name, end.kind
+                    ),
+                    Some(s) => format!(
+                        "{name} runs from {} to {}, at a slant to sketch {}; both are given as fixed planes and no longer follow {} and {}",
+                        s.what, end.what, st.name, s.kind, end.kind
+                    ),
+                });
+            } else if let Some((at, walls, up)) = on_face {
                 b.sign = if up { 1 } else { -1 };
                 direction = if (b.sign < 0) != st.flip {
                     Direction::Negative
@@ -11072,6 +11238,7 @@ impl<'a> Converter<'a> {
         }
         self.out.steps.push(Step::Extrude(Extrude {
             extend: extend && !tapered,
+            tilted,
             name: name.to_string(),
             sketch,
             profiles,
@@ -13854,6 +14021,7 @@ impl<'a> Converter<'a> {
             }));
             self.out.steps.push(Step::Extrude(Extrude {
                 extend: false,
+                tilted: Default::default(),
                 name: own.to_string(),
                 sketch,
                 profiles: vec![inside],
@@ -14016,6 +14184,7 @@ impl<'a> Converter<'a> {
             }));
             self.out.steps.push(Step::Extrude(Extrude {
                 extend: false,
+                tilted: Default::default(),
                 name: own.to_string(),
                 sketch,
                 profiles: vec![inside],
@@ -14636,6 +14805,7 @@ impl<'a> Converter<'a> {
         let backwards = |name: String, sketch: &str, at: &[V2], flip: bool, ring: bool| {
             Step::Extrude(Extrude {
                 extend: false,
+                tilted: Default::default(),
                 name,
                 sketch: sketch.to_string(),
                 profiles: at
@@ -14700,6 +14870,7 @@ impl<'a> Converter<'a> {
                 let step = |name: String, profiles: Vec<V2>, distance, from, taper| {
                     Step::Extrude(Extrude {
                         extend: false,
+                        tilted: Default::default(),
                         name,
                         sketch: sketch.clone(),
                         profiles,

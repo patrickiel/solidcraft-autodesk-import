@@ -134,6 +134,22 @@ impl Tables {
     }
 }
 
+/// The plane through `at` across `normal`, as the end or the start of an extrude.
+fn fixed_plane(at: V3, normal: V3) -> Value {
+    let n = crate::geom::unit(normal).unwrap_or([0.0, 0.0, 1.0]);
+    // the axis that is furthest from the normal
+    let mut axis = [0.0; 3];
+    axis[(0..3).min_by(|&a, &b| n[a].abs().total_cmp(&n[b].abs())).unwrap_or(0)] = 1.0;
+    let x = crate::geom::unit(crate::geom::cross(axis, n)).unwrap_or([1.0, 0.0, 0.0]);
+    json!({
+        "type": "plane",
+        "plane": {
+            "type": "custom",
+            "plane": { "origin": at, "x_dir": x, "y_dir": crate::geom::cross(n, x) },
+        },
+    })
+}
+
 /// The `body` of a projected edge's link: its name when it is known, else "" (SolidCraft
 /// then takes the body nearest the point).
 fn body_of(body: &Option<String>) -> &str {
@@ -668,6 +684,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     (Some(_), _) => {}
                     (None, Some(p)) => {
                         extent.insert("to".into(), json!(p));
+                        if let Some(n) = e.tilted.to {
+                            extent.insert("to_ref".into(), fixed_plane(*p, n));
+                        }
                         if e.extend {
                             extent.insert("extend_to_face".into(), json!(true));
                         }
@@ -684,6 +703,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 }
                 if let Some(p) = &e.from {
                     extent.insert("from".into(), json!(p));
+                    if let Some(n) = e.tilted.from {
+                        extent.insert("from_ref".into(), fixed_plane(*p, n));
+                    }
                 }
                 if let Some(taper) = &e.taper {
                     extent.insert("taper".into(), json!(taper));
@@ -2576,6 +2598,7 @@ pub(crate) mod tests {
         };
         part.steps.push(Step::Extrude(crate::model::Extrude {
             extend: false,
+            tilted: Default::default(),
             name: "axle".into(),
             sketch,
             profiles: vec![[1.0, 2.0]],
@@ -2625,6 +2648,7 @@ pub(crate) mod tests {
         };
         part.steps.push(Step::Extrude(crate::model::Extrude {
             extend: false,
+            tilted: Default::default(),
             name: "rib".into(),
             sketch,
             profiles: vec![[1.0, 2.0]],

@@ -7,6 +7,14 @@ use serde_json::{json, Map, Value};
 use crate::geom::{vec3, V3};
 use crate::model::*;
 
+/// Where an extrude ends or starts: at a point, or in the plane through it across `normal`.
+fn end_at(at: V3, normal: Option<V3>) -> Value {
+    match normal {
+        Some(n) => json!({ "plane": { "origin": at, "normal": n } }),
+        None => json!(at),
+    }
+}
+
 /// The fields that say what shape a hole has, as `solid.hole` and the design document's
 /// `hole` object name them alike.
 pub(crate) fn hole_form(h: &Hole) -> Vec<(&'static str, &str)> {
@@ -497,7 +505,7 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 match (&e.distance, &e.to) {
                     (Some(d), _) => params.insert("distance".into(), json!(d)),
-                    (None, Some(p)) => params.insert("to".into(), json!(p)),
+                    (None, Some(p)) => params.insert("to".into(), end_at(*p, e.tilted.to)),
                     (None, None) => params.insert("through_all".into(), json!(true)),
                 };
                 if e.extend {
@@ -507,7 +515,7 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                     params.insert("distance2".into(), json!(d));
                 }
                 if let Some(p) = &e.from {
-                    params.insert("from".into(), json!(p));
+                    params.insert("from".into(), end_at(*p, e.tilted.from));
                 }
                 if let Some(t) = &e.taper {
                     params.insert("taper".into(), json!(t));
@@ -1626,6 +1634,7 @@ mod tests {
         let mut part = crate::model::tests::sample();
         part.steps.push(Step::Extrude(Extrude {
             extend: false,
+            tilted: Default::default(),
             name: "axle".into(),
             sketch: "Sketch1".into(),
             profiles: vec![[1.0, 2.0]],
@@ -1668,6 +1677,7 @@ mod tests {
         let extrude = |sketch: &str, operation| {
             Step::Extrude(Extrude {
                 extend: false,
+                tilted: Default::default(),
                 name: "boss".into(),
                 sketch: sketch.into(),
                 profiles: vec![[1.0, 2.0]],
@@ -1733,6 +1743,7 @@ mod tests {
         let mut part = crate::model::tests::sample();
         part.steps.push(Step::Extrude(Extrude {
             extend: false,
+            tilted: Default::default(),
             name: "rib".into(),
             sketch: "Sketch1".into(),
             profiles: vec![[1.0, 2.0]],
