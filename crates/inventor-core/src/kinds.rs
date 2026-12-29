@@ -9,6 +9,7 @@ pub fn is_surface(class: &str) -> bool {
 
 const PLATE: &str = "sheet metal plate";
 const FOLD: &str = "fold";
+const BEND_PART: &str = "bend part";
 const BEND: &str = "sheet metal bend";
 const CORNER: &str = "sheet metal corner";
 
@@ -66,7 +67,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("3f7100f9", "chamfer"),
     ("1a7d751f", "hole"),
     ("12963cb8", "shell"),
-    ("07bf96d3", "bend part"),
+    ("07bf96d3", BEND_PART),
     ("e99f832b", "move body"),
     ("336723c0", "combine"),
     ("5bb87e87", "pattern of a solid"),
@@ -147,6 +148,11 @@ pub fn is_shaft_keyway(class: &str) -> bool {
 /// Whether the class is that of a sheet metal fold.
 pub fn is_fold(class: &str) -> bool {
     look(CLASSES, class) == Some(FOLD)
+}
+
+/// Is the class of a feature that of a Bend Part, a body bent at a line of a sketch?
+pub fn is_bend_part(class: &str) -> bool {
+    look(CLASSES, class) == Some(BEND_PART)
 }
 
 /// Whether the class is that of a sheet metal plate.

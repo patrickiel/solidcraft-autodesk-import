@@ -669,11 +669,12 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         "pull": s.pull, "name": s.name }),
             )),
             Step::Sheet(s) => {
-                out.push(command(
-                    "sheet.manage_rules",
-                    json!({ "name": s.rule, "thickness": s.thickness, "bend_radius": s.radius,
-                            "corner_relief_shape": "tear", "active": true }),
-                ));
+                let mut rule = json!({ "name": s.rule, "thickness": s.thickness,
+                    "bend_radius": s.radius, "corner_relief_shape": "tear", "active": true });
+                if let Some(k) = s.k_factor {
+                    rule["k_factor"] = json!(k);
+                }
+                out.push(command("sheet.manage_rules", rule));
                 let mut params = object(json!({ "body": s.body, "rule": s.rule, "name": s.name }));
                 if let Some(face) = s.face {
                     params.insert("face".into(), json!(vec3(face)));
@@ -1353,6 +1354,25 @@ mod tests {
             json!({ "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "angle": "d7", "flip": true,
                     "name": "Chamfer1" })
         );
+    }
+
+    #[test]
+    fn writes_a_sheet_that_keeps_its_inner_length() {
+        let mut part = crate::model::tests::folded();
+        let rule = |part: &Part| {
+            let steps = super::write(part, "p");
+            steps.iter().find(|c| c["command"] == "sheet.manage_rules").unwrap()["params"].clone()
+        };
+        assert!(rule(&part).get("k_factor").is_none());
+        let sheet = part.steps.iter_mut().find_map(|s| match s {
+            Step::Sheet(sheet) => Some(sheet),
+            _ => None,
+        });
+        let sheet = sheet.unwrap();
+        assert_eq!(sheet.written()["k_factor"], "0.44");
+        sheet.k_factor = Some("0");
+        assert_eq!(sheet.written()["k_factor"], "0");
+        assert_eq!(rule(&part)["k_factor"], "0");
     }
 
     #[test]

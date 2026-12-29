@@ -1262,6 +1262,30 @@ layout in 2014 to 2026. Newer releases have one more word `ffffffff` in the node
 - Two folds at one line (`RT 01.01.02.ipt`, `472-2912_FORM.ipt`): the second line lies on the bend
   of the first. Open: `angleBracketB.ipt`, a file whose features name no body.
 
+**Bend part** (class `07bf96d3`, `Bend Part`): a body bent at a line of a sketch, also outside sheet
+metal; 10 properties (2014 to 2019).
+
+| Property | Meaning |
+|---|---|
+| 0 `22947391` | header B, a list `30000002` with one path `a477243b`; the bound `424eb7d7` that names the path names the sketch and the line, as in a sweep |
+| 1, 2, 3 `90874d26` | bend radius (cm), angle (radians), length of the arc (cm): one of the three is empty, always radius × angle = arc |
+| 4 `90874d28` | always 0: not read, presumably the direction turned round |
+| 5 `90874d28` | the part that stays: with n the sketch's normal and d the line's direction, 1 the side of n × d, 0 the other |
+| 6 `90874d28` | 1: both parts turn, each by half the angle, and the line's middle of the bend stays where it is; 0: the bend starts at the line |
+| 7 `90874d28` | always 1 |
+| 8 | the body, a list `d5daaa83` |
+| 9 `d83ef271` | not read |
+
+- The body folds to the side the sketch's normal shows to. **The sketch's plane keeps its length**
+  and the radius is the one there: a bend starting at the line with K 0 when the sketch is on the
+  inner face. All bends in plates have it there.
+- Evidence: after each bend, volume and area of the stored step are met in `battery holder poly.ipt`
+  (one side), `back.ipt` (180°, both sides), `finger.ipt` (two bends, both sides, by arc), `side
+  guard.ipt`, `End Gusset Fixed.ipt` (two, one side), `15 mounting cortex.ipt` (one of each).
+- Not plates: `PIPE.ipt` (a tube, the sketch through its axis), `474-2600_bent.ipt` and
+  `POWER_EXTERNAL_WIND_THREADED_ROD.ipt` (rods): the sketch cuts the body, a cylinder becomes a
+  torus.
+
 **Spur gear** (labelled `Spur Gear…`, `Engrenagem reta…`, `Stirnzahnrad…`, `Przekładnia walcowa…`;
 classes `5925d773`, `67896236`, `066ba17b`): the teeth made by Inventor's gear generator, a
 feature with no sketch and no reference to a face it made. 42 of them in 41 parts (2015 to

@@ -1073,6 +1073,24 @@ and `position` `centerline` or `start`.
 - SolidCraft (0.72.1) refuses some, and the part keeps its exact solid: a bend that reaches a corner
   of the outline (`CPU Case.ipt`, `New top.ipt`), a line that does not part its panel.
 
+**Bend part** (FORMAT.md "Bend part") → a sheet and `sheet.fold`, the only command of SolidCraft that
+bends a solid; so a plate only.
+
+- The sheet as for a fold, with `k_factor` 0 in its rule: the inner face keeps its length. Its
+  thickness is the way to the nearest face opposite the line's. One sheet has one K factor: a body
+  with a fold or flange of the other kind loses the later one (`feature-error`).
+- One side bends: `position` `start`. Both sides: `centerline`, then `solid.move`
+  (`NAME_both_sides`) turns the whole body back by half the angle about the bend's axis, since
+  SolidCraft keeps one part still. The bend after it counts from the moved front.
+- Given by its arc: the radius is `(arc) / ((angle) / 1 rad)`.
+- Not carried over (`feature-error`): a body that is no plate (a tube, a rod: the line lies on no
+  flat face), a sketch on the outer face of the bend.
+- SolidCraft (0.72.1) limits, where the self-check keeps the exact solid: `sheet.recognize` drops a
+  fillet along the plate's edge without a word (`472-3413.ipt`, volume +4.2 %), refuses a hole that
+  reaches into the bend (`2 x 3 bent for 169A rev5 hardstop.ipt`) and walls of two thicknesses
+  (`472-3420-1 Formed.ipt`); a cut after a join to a folded body is refused (`End Gusset
+  Fixed.ipt`).
+
 **Spur gear** (FORMAT.md "Spur gear") → one gap between two teeth, cut and repeated about the
 axis. The steps carry the feature's name:
 

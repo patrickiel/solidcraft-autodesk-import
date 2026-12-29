@@ -401,7 +401,10 @@ pub enum Body {
         origin: [f64; 3],
         direction: [f64; 3],
     },
-    Patch,
+    /// `paths`: what it lists, the path of a Bend Part.
+    Patch {
+        paths: Vec<u32>,
+    },
     /// `loops`: the loops of a profile (`LOOP`), and the outlines of texts in it
     /// (`TEXT_OUTLINE`); `texts`: those texts.
     Bound {
@@ -1201,7 +1204,9 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 direction: three(&v[3..6]),
             }
         }
-        PATCH => Body::Patch,
+        PATCH => Body::Patch {
+            paths: r.head_b().and_then(|_| r.refs(2)).unwrap_or_default(),
+        },
         BOUND | PATH_BOUND => {
             r.head_as()?;
             let mut loops = r.refs(2)?;
@@ -2690,6 +2695,10 @@ mod tests {
         let start = "00000000095b000000000002020003000080ce010000ffffffff05000100";
         assert_eq!(read(2020, FOLD_POSITION, start), Body::Enum { value: 1 });
         assert!(crate::kinds::is_fold("e8ff374c"));
+        // `back.ipt` (2015): the path a Bend Part bends at
+        let lines = "00000000c602000000000000000003000080b00000000200003001000000010000000000000086000080";
+        assert_eq!(read(2015, PATCH, lines), Body::Patch { paths: vec![134] });
+        assert!(crate::kinds::is_bend_part("07bf96d3"));
     }
 
     #[test]

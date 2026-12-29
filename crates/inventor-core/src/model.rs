@@ -965,6 +965,8 @@ pub struct Sheet {
     /// Expressions.
     pub thickness: String,
     pub radius: String,
+    /// Where the sheet keeps its length in a bend, 0 its inner face; none: SolidCraft's own.
+    pub k_factor: Option<&'static str>,
 }
 
 impl Sheet {
@@ -972,7 +974,7 @@ impl Sheet {
     /// but the gap; the K factor, SolidCraft's own, counts for flat patterns alone.
     pub fn written(&self) -> serde_json::Value {
         serde_json::json!({
-            "name": self.rule, "thickness": self.thickness, "k_factor": "0.44", "bend_radius": self.radius,
+            "name": self.rule, "thickness": self.thickness, "k_factor": self.k_factor.unwrap_or("0.44"), "bend_radius": self.radius,
             "relief_width": self.thickness, "relief_depth": format!("({}) * 0.5", self.thickness),
             "corner_relief": format!("({}) * 4", self.thickness), "corner_relief_shape": "tear",
             "hem_gap": "0.01 mm", "gap": self.thickness,
@@ -1399,6 +1401,7 @@ pub(crate) mod tests {
         part.steps.push(Step::Sheet(Sheet {
             name: "Solid1 (sheet metal)".into(),
             face: None,
+            k_factor: None,
             body: "Solid1".into(),
             rule: "Solid1".into(),
             thickness: "Thickness".into(),
