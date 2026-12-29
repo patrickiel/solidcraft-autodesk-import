@@ -39,6 +39,12 @@ impl selfcheck::Host for Evaluate {
         Ok(json!({ "timeline": features["timeline"].take(), "parameters": features["parameters"].take(), "bodies": bodies, "repair": features["repair"].take() }))
     }
 
+    fn repair_now(&mut self) -> Option<Value> {
+        let mut features = run("document.inspect", r#"{"bodies":false,"sketches":false}"#).ok()?;
+        selfcheck::all_words(&mut features);
+        Some(features["repair"].take())
+    }
+
     fn edges(
         &mut self,
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
