@@ -1297,6 +1297,14 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   staged design names it as soon as the check is through (`cover-preheat v2.f3d`: about 38000
   replies, 4 s; `Voron2_Frame.f3d`: at once or nearly). Staged again, the solid stays silent.
   To test it: an import with an empty `XDG_DATA_HOME`, then the same again.
+  **A solid SolidCraft cannot read is refused in a STEP file opened alone ("no bodies ... not
+  imported") but "imported as surfaces" as an import feature of a design**: its loose faces are
+  stitched, the body is closed and measures right, and the feature can still fail afterwards
+  ("SMLib stitch: SMLib's check refuses the result"). The staged design showed that failure in
+  some imports and not in others (`Neck` of `3-8 Sample File.f3d`, 0.72.1; the saved design
+  opened with an empty data folder fails, with a used one it only warns); that the stitch's
+  check ends too late, like the one above, is inferred. So `measure::unusable` refuses a solid
+  with that remark, on both routes.
 - **A STEP file opened alone names a body after the file when its product has a translator's
   name** (`Open CASCADE STEP translator 6.8 1.1.1`, what Open CASCADE writes for a shape
   without a name, and what a component made from such a STEP is called in Fusion): the body

@@ -311,7 +311,7 @@ blob that holds bodies of the design ("A design's structure") the closed bodies 
 design lists are written as STEP and SolidCraft measures
 the STEP; its reading is the reference only when it is what was written, by the rule Inventor's
 stored solid is held to (`autodesk_core::measure::unusable`: closed, the same number of bodies,
-no face left out, none turned over; through `fusion_core::selfcheck::unusable`, which counts
+no face left out, none turned over, not "imported as surfaces"; through `fusion_core::selfcheck::unusable`, which counts
 the sliver faces a heal removed as read: "The plugin's loop", step 3). The design's verdict is its worst blob's:
 
 - **SOLIDS**: every solid body is carried over and read as written.

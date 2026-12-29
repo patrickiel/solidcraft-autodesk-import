@@ -2339,8 +2339,9 @@ solid.
 When the stored solid cannot be carried over there is **no reference**, with the reasons of the
 reader (next section). A STEP that SolidCraft does not read right is no reference either
 (`oracle::unusable`): no body, a body not closed or skipped as open, another number of bodies, fewer faces
-in its kernel than were written (more is fine: a closed face may be split at its seam), or the
-remark that faces were turned over. The faces are the kernel's (`kernel.faces` of each body):
+in its kernel than were written (more is fine: a closed face may be split at its seam), the
+remark that faces were turned over, or the remark "imported as surfaces" (SolidCraft did not
+read the solid and stitched its loose faces: `docs/WORKING-NOTES.md`). The faces are the kernel's (`kernel.faces` of each body):
 the body's own `faces` counts neighbouring faces on one surface as one (the two halves of a hole,
 a plane cut in two by a later feature), so it is smaller for a body that is whole; it is used
 only when the kernel's count is missing. What the import says about a STEP file stands on its
