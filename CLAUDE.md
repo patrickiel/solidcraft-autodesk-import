@@ -343,9 +343,10 @@ The plan in force is `docs/roadmap.json`. The docs and the code name work by the
 5. Drawings (`.idw`, Inventor's `.dwg`): not started. First find out what the
    file holds and whether an importer may write drawings into the design it returns. Whatever
    is not carried over is a loss item; a check for drawings does not exist yet.
-6. Parts, more history: sheet metal, surface features, emboss, coil, sweep kinds, face draft,
-   rib, the rest of loft and Split, the features made in an assembly as editable features, the
-   smaller gaps of the stored-solid reader. Until then such parts import as the exact solid.
+6. Parts, more history: sheet metal, surface features, sweep kinds, rib, the rest of emboss,
+   loft and Split, the features made in an assembly as editable features, the smaller gaps of
+   the stored-solid reader. Until then such parts import as the exact solid. Coil, emboss on
+   flat faces and Face Draft are read.
 7. Fusion: the milestone "Fusion designs (.f3d, .f3z)" of the roadmap. A design opens as its
    exact solids through the plugin and `autodesk2sc FILE.f3d -o DIR` (`fusion_core::import`,
    `selfcheck`), each body confirmed by SolidCraft; its corpus is `corpus/fusion/`. A

@@ -1091,7 +1091,7 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
   imported: excluded while recovering the remaining faces") and `volume_mm3` is null, from the
   same STEP text (`--emit step`): `2.75 Omni.ipt` (43 solids, the body of 1909 faces, 22435.03 mm³
   on 0.68.0) and `472-1111.ipt` (397 faces, 384499.97 mm³). Their assemblies are NO REFERENCE or
-  INCOMPLETE for that.
+  INCOMPLETE for that. The same on 0.72.1 and 0.76.0; reported as #43651 and #43650.
 - **A refusal costs an opening because `solidcraft-cli run` stops at it.** In one session of
   `solidcraft-cli mcp --headless --in FILE` a refused command leaves the design open and the
   next ones are answered (391 constraints asked, 11 refused, one opening). Not used: the check's
