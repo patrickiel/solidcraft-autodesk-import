@@ -35,9 +35,16 @@ Taken, and can be undone:
 - Fusion's full run gives each file 900 s instead of 300, so that the largest designs (the
   `PrintNC V4` files) are measured and not kept as timeouts: the plugin sets a user no limit
   either. It can make that run up to about four hours longer.
-- After 0.6.1 (branch `history-leads`): one Fusion fillet with hollow and outer edges may be written as two
+- One Fusion fillet with hollow and outer edges may be written as two
   fillets, its own edges at its own radius, the hollow ones first, for SolidCraft builds the stored solid only in
   that order (`Arm Steering left v26`, `right v15`); the report names it (`hollow-edges-first`).
+- Where SolidCraft builds a Fusion step's stored solid only from a slightly other wording of it, the step is
+  written so and the report names it: a face taken away with a picked one is picked too
+  (`delete-face-more`), a pattern of faces takes the faces that close them (`pattern-faces-more`), a sketch
+  curve drawn twice is drawn once (`doubled-outlines`), an emboss round a cylinder has its profile in a
+  copy of the sketch that touches the wall (`emboss-wrapped`). A step that changed nothing is left
+  out (`cut-of-nothing`, `split-face-nothing`), and cuts that take a whole body away are
+  written with the body gone (`bodies-cut-away`).
 
 ## Where it stands
 
@@ -93,7 +100,7 @@ bodies alone, about 685 s the histories, of them 207 s `LED Carrier`, whose Cham
 only after minutes). It is a TIMEOUT in a full run.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
-history). Measured on run 17 with the reading of the Fusion branches that are merged after 0.6.1
+history). Measured on run 17 with the reading of today
 (`tools/fusion_blockers.py --whole`): 548 files hold a history, in 4030 components that can have one;
 **250 files are whole**, 2646 components hold their history. The others are held by the check
 alone 160, the reading alone 35, both 35, bodies with no chain, alone or beside others, 54.
