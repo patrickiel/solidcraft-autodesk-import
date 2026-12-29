@@ -3329,11 +3329,19 @@ triangular) section along sketch curves, without a profile sketch. The record fr
   then extrudes and fillets): exact, built alone.
 - **Open**: the flags `00 01`; how a square section is turned about its path; a part of a path. A closed path is
   taken as the whole of it (12 files, `3102 Mini Joystick.f3d` among them; none opens whole).
-- **A path in space**: Pipe1 (1901) of the spring in the three files of `github/liangy10__APP2/`
-  runs along one spline `2319971D` (1935, degree 5, ten control points) of a sketch, whose
-  points stand at heights from 1.5 to 1.0 mm off the sketch's plane. It needs a 3D sketch
-  (SolidCraft has `sketch.create3d` and `sketch.spline3d`; the Fusion route writes none yet). The
-  component is a Coil and four Pipes and waits for this pipe alone.
+- **A path in space**: two of the four pipes of the component `spring` in each of the three
+  files of `github/liangy10__APP2/` run along one spline `D82E012F` of a sketch whose control points
+  stand at different heights over the sketch's plane: Pipe1 (1901) along 1363, Pipe4 (2966) along
+  2927. Both have degree 5, ten control points, weights 1 and even knots (0 six times, 0.2 to
+  0.8, 1 six times). The selection's copy `2319971D` (1935, 3004) holds the same curve in the
+  component's coordinates. These six are all the pipes of the corpus with a path in space. The
+  sweeps with one are 12, all in `helicopter-gearbox/MGB_3.f3z`: single lines, each with a
+  guide rail. (Files over 40 MB were not counted, here and below.)
+- **A share above 1 runs on straight past the path's end**, along its last direction, by the
+  part above 1 of the path's length. Pipe4 has Along 1.217 on a path of 1.5797 mm; the
+  stored solid goes on behind the spline as a cylinder of radius 0.25 whose last circle stands
+  0.3428 mm from the spline's end, 0.217 of that length. The other pipes whose two shares
+  were read have 0 and 1 (45) or 1 and 0 (8); of five one share was not read.
 
 #### Loft
 
