@@ -1082,6 +1082,17 @@ fn up_to_a_moved_face(document: &Value) -> Option<Value> {
     Some(first)
 }
 
+/// The design `document` of one history up to its second coil, without it, when it has two: joined
+/// to a body or cut from it, a thread's coil costs SolidCraft more than all the rest of a part (over
+/// 7 GB for one ball screw), and what is refused before it is refused of the whole history.
+fn up_to_a_second_coil(document: &Value) -> Option<Value> {
+    let features = document["features"].as_array()?;
+    let second = features.iter().enumerate().filter(|(_, f)| f["type"] == "coil").nth(1)?.0;
+    let mut first = document.clone();
+    first["features"].as_array_mut()?.truncate(second);
+    Some(first)
+}
+
 /// The history `h` with the moved faces that SolidCraft did not find on their body (`why`,
 /// [`refusals`]) on the other piece of that body: a cut that parted it left the name `NAME` with
 /// one piece, SolidCraft calls the other `NAME (1)`, and the file does not say which is which.
@@ -1534,10 +1545,10 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
         return out;
     };
     let mut ask = |document: &Value| asked(&mut **host, document);
-    let first = up_to_a_moved_face(&document).map(|first| ask(&first)).filter(|reply| {
-        // refused there, and not for a face to be looked for on the other piece
+    let first = [up_to_a_moved_face(&document), up_to_a_second_coil(&document)].into_iter().flatten().map(|first| ask(&first)).find(|reply| {
+        // refused there, and not for a moved face to be looked for on the other piece
         let why = refusals(reply);
-        !why.is_empty() && !why.contains(": invalid input: no face at ") && out.history.as_ref().is_some_and(|h| names_a_feature(h, &why))
+        out.history.as_ref().is_some_and(|h| !why.is_empty() && names_a_feature(h, &why) && on_the_other_piece(h, &why).is_none())
     });
     let mut reply = first.unwrap_or_else(|| ask(&document));
     if let Some(other) = out.history.as_ref().and_then(|h| on_the_other_piece(h, &refusals(&reply))) {
@@ -4127,6 +4138,40 @@ mod tests {
                 assert_eq!(said, reasons);
             }
         }
+    }
+
+    #[test]
+    fn a_history_of_two_coils_is_asked_up_to_the_second_before_the_whole() {
+        /// Refuses the first feature for `why`.
+        struct Coils {
+            why: Option<&'static str>,
+            asked: Vec<usize>,
+        }
+        impl Host for Coils {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                self.asked.push(features.iter().filter(|f| f["type"] == "coil").count());
+                let timeline: Vec<Value> = features.iter().enumerate().map(|(k, f)| json!({ "name": f["name"], "error": self.why.filter(|_| k == 0) })).collect();
+                Ok(json!({ "timeline": timeline, "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(8.0, [1.0; 3])] }))
+            }
+        }
+        let decided = |coils: usize, why| {
+            let mut h = a_history();
+            let coil = |n| Feature::Coil { name: format!("Thread{n} groove"), body: format!("Thread{n} groove"), sketch: 0, base: [0.0; 3], axis: [0.0, 0.0, 1.0], pitch: 1.0, turns: 9.0 };
+            h.features.extend((1..=coils).map(coil));
+            let mut host = Coils { why, asked: Vec::new() };
+            let got = decide(candidate(1, "Part", Ok(h)), &Value::Null, &mut Some(&mut host as &mut dyn Host), false);
+            (got.about["message"].as_str().unwrap_or_default().to_string(), host.asked)
+        };
+        let refused = Some("invalid input: no face at [1, 1, 2]");
+        let one = decided(1, refused);
+        assert_eq!(one.1, [1]);
+        // the same words, and no second coil built
+        assert_eq!(decided(3, refused), (one.0, vec![1]));
+        assert_eq!(decided(3, None), (String::new(), vec![1, 3]));
     }
 
     #[test]
