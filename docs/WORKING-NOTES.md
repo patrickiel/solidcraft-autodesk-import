@@ -405,7 +405,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `combine`, no `body_names`) replays each step about the plane: a cut cuts, a join joins, a
   new body is one more body. It took extrudes, revolves, holes, fillets, chamfers, a cylinder
   and another mirror (Fusion's `Cardan Joint v1.f3d` `Yoke`, `Advance Design 1 v1.f3d` `Base`,
-  both equal to their stored solids). **A mirror or pattern inside another** stands for its
+  both equal to their stored solids), and, as `features` of a rectangular pattern too, on designs
+  of our own with the volumes worked out by hand: a sweep, a pipe, a rib, a draft, an
+  offset face and a Combine (alone, or with the feature that made its tool: a joined tool is
+  joined again, a cutting tool made again cuts nothing and stays as one spare body for each
+  copy). **A mirror or pattern inside another** stands for its
   copies alone, not their source: six designs of a plate with holes, mirrors and patterns in
   each other, gave the volume and centre of mass worked out by hand. A document may hold it;
   the commands `solid.mirror` and `solid.pattern.*` refuse one in `features`. When the source
@@ -415,6 +419,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   SMLib's check refuses the result ... Face Near missing Seam" (`Bracket` of Fusion's
   `Roof+Mounted+Solar+Panel+Array+IND.f3d` behind `Front Rail`'s extrude; with `Bracket`
   first, or `Front Rail` imported behind it, it builds).
+- **`mirror` with `bodies` and `combine: true`** joins a copy to the body it touches; a copy that
+  touches none becomes a body of its own (`B (2)`), no refusal. `body_names` beside it names
+  those alone, in their order.
 - `solid.chamfer` with one distance does not always build Inventor's cut: where the file's cut
   measures 0.12695 and 0.127 mm along its faces for a 0.127 mm chamfer (`screw.ipt`), the body
   differs (volume -0.02 %); the importer keeps the loss "the cut in the file's body ... is not

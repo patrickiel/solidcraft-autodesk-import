@@ -556,7 +556,7 @@ component stays its solids):
   - **Another body beside it** (`Brought::beside`): the features can leave more bodies than the
     moved one, which the component does not have: the other piece of a Split or a cut, the source of a
     Mirror or a pattern and its other copies. Each is removed (SolidCraft's `remove`) behind the last
-    feature brought, in front of the component's own. Features that change only such a body do
+    feature brought (sketches lent between them counted: `history::behind`), in front of the component's own. Features that change only such a body do
     not come along. One without a name is refused: `another body beside it: ` and why
     (`one of an extrude's several bodies` where they are not told apart, ...). A body a
     Split made brings the Split and what made the body it cut.
@@ -920,8 +920,7 @@ component stays its solids):
     `both ways` (both 1 otherwise), `a part of the path` (every other pair of values) or `one way
     from a profile that is at no end of the path`: none of them proved.
 
-  A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
-  `circular-feature` with `Sweep`). A sketch of another component, its profile's or its
+  A sketch of another component, its profile's or its
   path's, is lent to it as to an extrude, where neither component was moved.
 - Every ContourFlange (FORMAT.md "ContourFlange") has the record and the rule that are read
   (`flange-record` with its class version, `flange-rule`), its sizes as parameters
@@ -1886,7 +1885,8 @@ component stays its solids):
 - **Mirror** of whole bodies or of features about a plane → `mirror` (FORMAT.md
   "Mirror"), in its place. The `plane`: `{"type": "origin", "name"}` when the selection
   names an origin plane, else `{"type": "custom", "plane": {origin, x_dir, y_dir}}`: from
-  the selection's frame (cm × 10), or, about a face, the plane of the stored faces that
+  the selection's frame (cm × 10), or, about a face, the plane of the picked face's kept
+  copy, else (no copy, or none that is planar) that of the stored faces that
   carry the tags of the selection's recipe, with two directions across its normal (loss
   `mirror-fixed`, degraded: it no longer follows the construction plane or the face).
   Refused: `mirror-plane` with `plane not read` or `about a face: ...` and what an
@@ -1895,12 +1895,13 @@ component stays its solids):
   Of features, as SolidCraft saves `solid.mirror {features}`: `features` the ids of
   the features written for those it selects (their sketches left out), `bodies` empty,
   no `combine`: SolidCraft replays each step, a cut cuts, a join
-  joins, a new body is one more body. Taken: extrudes, revolves, lofts, boxes and cylinders,
-  fillets, chamfers and holes, and a Mirror or pattern of features, which stands for its
+  joins, a new body is one more body. Taken: extrudes, revolves, sweeps, pipes, lofts, ribs,
+  webs, boxes, cylinders, spheres, tori and coils, fillets, chamfers, drafts, offset faces,
+  holes and Combines, and a Mirror or pattern of features, which stands for its
   copies alone (FORMAT.md "Mirror"). Refused: `mirror-feature` with `feature not
   found`, `of another component` (a feature that is not one before it in its component),
   `copies of whole bodies` (a Mirror or pattern of bodies: what its copies are is not
-  proved) or the kind of another feature (Thread, Draft, Sweep, Loft, OffsetFaces). The
+  proved) or the kind of another feature (a modelled Thread, Shell, SnapFit, ...). The
   body its copy of a new-body step is has a name (`body_names`) when the features it selects
   made one body between them, as a new body, and the Mirror lists one record
   (`Repeated::one_body_each`; a pattern the same, one record for each copy). Otherwise which
@@ -1912,11 +1913,13 @@ component stays its solids):
   the bodies its selections' records name (named as for a Move). New bodies
   (the definition's byte 0, or none): `body_names`, one for each body, from the body
   records the Mirror lists, so that a later Combine, Move or Mirror finds the copies.
-  Join (the byte 1): `"combine": true`, each copy joined to its body. Refused: a record
+  Join (the byte 1): `"combine": true`, each copy joined to the body it touches; one that
+  touches none is a body of its own in both programs, and `body_names` then names those
+  alone, from the records the Mirror lists. Refused: a record
   that is not read, a Mirror of faces or of other selections (`mirror-kind`
   with `record not read`, `of faces`, `of selections that are not read`,
   `of a body that is not found`); another number of bodies made
-  than mirrored, and a body as a Move refuses it (`mirror-body`, with what).
+  than mirrored (joined: more), and a body as a Move refuses it (`mirror-body`, with what).
   MirrorComponent (class `71BBEDD5`) is its own task, refused by the kind's name as
   every unread kind. Which copy is which record when a Mirror copies several bodies is
   taken as the order of the selections, not proved; the check decides.
@@ -2360,8 +2363,7 @@ component stays its solids):
     cone`, `face told two ways` (a point on two picked faces that turn toward two
     directions), `face not found again`.
   - Not read: the tangent chain (FORMAT.md "Draft", the byte that is 0 once; SolidCraft's
-    draft has no chain, each face is picked), a Draft inside a Mirror or a pattern
-    (`mirror-feature: Draft`, `circular-feature: Draft`).
+    draft has no chain, each face is picked).
   - What SolidCraft builds differs nowhere it builds: it refuses a plane the pull is not
     along ("a drafted plane is not parallel to the pull"), a cylinder or cone across it ("a
     drafted cone or cylinder's axis is not along the pull"), a cone that would close ("a

@@ -6656,6 +6656,11 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   several pieces is a lead), 44 have 1 and 43 of them made none (one made 1 from 2
   selections, `VZ330-AluZ-BedWago.f3d` object 2272). Fusion's dialog offers the
   operations Join and New Body for a mirror of bodies; the byte is that choice.
+  **Joined, a copy that touches no body is a body of its own and has a record.** Object 2272
+  mirrors the bodies of records 342 and 1152 and lists the one record 2323. The bodies the
+  file keeps of its step: before it two, 12584.787380 and 2900.842777 mm³; after it three,
+  13680.666956 (the first, joined with its copy that overlaps it), 2900.842777 where it was
+  and 2900.842777 at x 118.7 to 128.7 mm (the copy of the second, which touches nothing).
 - **A holder** `2CA5A1CD` lists its selections (`selections` in "Combine") and holds a
   u32 type behind them (after two zero bytes, a u32 1, a reference to `2DF7DA30` and a
   u32 0): 8 for bodies, 4 for features, 16 for faces, 5 for the plane.
@@ -6688,6 +6693,12 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   `.smb`, all in z = 0); in `UAV_V1.f3d` recipe 6433 no stored face carries the tags;
   recipe 29094 of `Shifter Cover.f3d` has a second list and its two tags stand on two
   stored faces apart and together with others on a third, none with exactly the two.
+  **The picked face's kept copy gives the plane without the tags**: the selection's
+  `C46D3EEB` names it as every face selection's does ("The roots: which kept face is a
+  selection's"). In `Shifter Cover.f3d` (Mirror 29070) it is the plane x = 0.0002 mm, about
+  which the bodies the file keeps of the Mirror's step are symmetrical. In `UAV_V1.f3d` the copy gives a
+  plane too. In the 21 other Mirrors about a face of the files up to 30 MB whose plane was
+  asked for (15 files), the copy and the tagged stored faces lie in one plane.
   The plane is that of the faces as the file stores them: where the face stood when the
   Mirror was made is inferred to be the same, and the solids decide (below).
 - **The result map** `8DB90DAE`: two zero bytes; a u32 2 and two references to
@@ -6702,7 +6713,8 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   Mirror, a Move of the copy; both stored bodies equal); joined about the origin plane
   YZ, `EnderWire-Open-Initial.f3z` component `2040 Forward Bed Beam Spacer` (the one
   stored body equal). No more of the corpus's Mirrors of bodies stand in a timeline
-  that is read whole, so the join of a copy that does not touch its source is unseen.
+  that is read whole. A joined copy that does not touch its source: "Join or new bodies"
+  above.
 - **Mirrors of features, checked against the stored solids** (SolidCraft's mirror of the
   features the selections name, about the plane, the histories built whole; each
   component's solids equal the stored ones): about an origin plane or a construction
@@ -6741,6 +6753,10 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
 - Open: the u32 in front of the kind; the parameter item; which copy is which body
   record when a Mirror copies several bodies (the result map would say); the Mirrors
   that made more records than they have selections; kind 0 with the type 8.
+- A Mirror brought into a new component with the body it made (`O-ring-bottom` of
+  `HapCompass.f3z`: Mirror 132154 stands in the timeline in front of the ComponentFromBodies 31561
+  that takes its source away and of 50721 that takes its copy) copies the source as it was
+  then; the component equals its stored solid so.
 
 #### RectangularPattern
 

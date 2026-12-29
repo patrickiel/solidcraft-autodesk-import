@@ -288,7 +288,8 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 89] = [
+const KINDS: [(&str, &str); 90] = [
+    (PIPE, "Pipe"),
     (CONTOUR_FLANGE, "ContourFlange"),
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
@@ -996,9 +997,11 @@ pub enum Feature {
         features: Vec<usize>,
         /// The bodies by the names their makers give them.
         bodies: Vec<String>,
-        /// The names of the copies, one for each body; empty when each copy joins its
-        /// body.
+        /// The names of the copies, one for each body; joined, of those that touch no body
+        /// and stay bodies of their own.
         made: Vec<String>,
+        /// Whether the copies of bodies join the bodies they touch.
+        join: bool,
         /// The plane in the component's coordinates: a point (mm) and two directions in
         /// it.
         plane: [[f64; 3]; 3],
@@ -2626,7 +2629,7 @@ impl History {
                 }
                 Feature::Remove { name, body } => json!({ "type": "remove", "id": id, "name": name, "bodies": [body], "component": component }),
                 // as SolidCraft saves a mirror of bodies: the copies named, or joined
-                Feature::Mirror { name, features, bodies, made, plane, origin } => {
+                Feature::Mirror { name, features, bodies, made, join, plane, origin } => {
                     let plane = match origin {
                         Some(name) => json!({ "type": "origin", "name": name }),
                         None => json!({ "type": "custom", "plane": { "origin": plane[0], "x_dir": plane[1], "y_dir": plane[2] } }),
@@ -2635,11 +2638,11 @@ impl History {
                     let mut feature = json!({
                         "type": "mirror", "id": id, "name": name, "features": features, "bodies": bodies, "plane": plane, "component": component,
                     });
-                    if !features.is_empty() && made.is_empty() {
-                        // the steps are replayed: a cut cuts, a join joins, a new body is one
-                    } else if made.is_empty() {
+                    // of features the steps are replayed: a cut cuts, a join joins, a new body is one
+                    if *join {
                         feature["combine"] = json!(true);
-                    } else {
+                    }
+                    if !made.is_empty() {
                         feature["body_names"] = json!(made);
                     }
                     feature
@@ -9262,11 +9265,16 @@ fn selected_plane(design: &Design, shared: &Shared, component: Option<u64>, hold
         }
         _ => return Err(("selection of another class", "names an object by a selection that is not read")),
     };
+    Ok(in_place(design, holder, found))
+}
+
+/// The plane `found` of an object the holder `holder` names, in the coordinates of the holder's
+/// feature: a face of another component is where that stood when the feature was made.
+fn in_place(design: &Design, holder: Option<u64>, found: HeldPlane) -> HeldPlane {
     let HeldPlane { point, normal, outward } = found;
-    // a face of another component: where that stood when the feature was made
     match holder.and_then(|h| transform(design, h)).filter(|t| !alike(t, &IDENTITY)) {
-        Some(t) => Ok(HeldPlane { point: carried(&t, point.map(|c| c / MM)).map(|c| c * MM), normal: turned(&t, normal), outward }),
-        None => Ok(HeldPlane { point, normal, outward }),
+        Some(t) => HeldPlane { point: carried(&t, point.map(|c| c / MM)).map(|c| c * MM), normal: turned(&t, normal), outward },
+        None => found,
     }
 }
 
@@ -9728,7 +9736,7 @@ impl Repeated<'_> {
         let mut out = Vec::new();
         for &g in held {
             let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS | COIL | LOFT | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
+            if !matches!(design.group(g), EXTRUDE | REVOLVE | SWEEP | PIPE | RIB | WEB | BOX | CYLINDER | SPHERE | TORUS | COIL | LOFT | COMBINE | FILLET | CHAMFER | DRAFT | OFFSET_FACES | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
                 return Err((kind, format!("repeats the feature {g} ({kind}), which SolidCraft does not take in a mirror or pattern")));
             }
             let Some(k) = self.starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < self.starts.len()) else {
@@ -10489,13 +10497,22 @@ fn kept_plane(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<([f64
 
 /// A Mirror's plane: the one its selection names ([`mirror_plane`]), or that of the planar
 /// face it names, as the design stores the face ([`held_goal`]); else what is refused.
-fn mirror_about(design: &Design, shared: &Shared, holder: u64) -> Result<([[f64; 3]; 3], Option<&'static str>), (String, String)> {
+fn mirror_about(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<([[f64; 3]; 3], Option<&'static str>), (String, String)> {
     if let Some(plane) = mirror_plane(design, holder) {
         return Ok(plane);
     }
     let selections = listed(design, holder).filter(|s| s.len() == 1 && design.group(s[0]) == FACES_PROFILE);
     if selections.is_none() {
         return Err(("plane not read".into(), "has a plane that is not read".into()));
+    }
+    // the face as it was picked, whatever its recipe; else the stored faces with its tags
+    let copied = selections.as_ref().and_then(|s| face_copies(design, s[0])).and_then(|numbers| {
+        let faces = numbered_faces(shared.stored.get_or_init(|| (shared.faces)()), shared.kept.get_or_init(|| kept_records(design)), component, &numbers)?;
+        copied_plane(&faces)?.ok()
+    });
+    if let Some(plane) = copied {
+        let HeldPlane { point, normal, .. } = in_place(design, Some(holder), plane);
+        return Ok((face_plane(point, normal), None));
     }
     let HeldPlane { point, normal: n, .. } = selected_plane(design, shared, None, Some(holder), selections, recipe_whole_face).map_err(|(what, why)| (format!("about a face: {what}"), format!("mirrors about a face and {why}")))?;
     Ok((face_plane(point, n), None))
@@ -13723,6 +13740,12 @@ fn brought_by(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64
     Ok(Brought { list, theirs, records: records.into_keys().collect(), beside: beside.into_iter().collect() })
 }
 
+/// The place in `list` behind the last of the features `theirs`: sketches may have been lent
+/// between them.
+fn behind(list: &[u64], theirs: &HashMap<u64, u64>) -> usize {
+    list.iter().rposition(|f| theirs.contains_key(f)).map_or(0, |k| k + 1)
+}
+
 /// The selections `list` that count where only the bodies `only` do ([`counts`]).
 fn of_bodies(design: &Design, only: Option<&BTreeSet<u64>>, mut list: Vec<u64>) -> Vec<u64> {
     list.retain(|s| counts(design, only, *s));
@@ -14573,8 +14596,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut ribs: Vec<(usize, &Parameter)> = Vec::new();
     let mut pipes: Vec<(usize, &Parameter, Option<&Parameter>, bool)> = Vec::new();
     let mut sweep_edges = 0;
-    // the bodies the features of other components leave beside the one they were brought for
-    let beside = brought.map(|b| (b.theirs.len(), &b.beside[..])).filter(|b| !b.1.is_empty());
+    // the bodies the features of other components leave beside the one they were brought for,
+    // removed behind the last of these features, whatever sketches were lent between them
+    let beside = brought.map(|b| (behind(list, &b.theirs), &b.beside[..])).filter(|b| !b.1.is_empty());
     macro_rules! remove_beside {
         ($place:expr) => {
             for record in beside.iter().filter(|b| b.0 == $place).flat_map(|b| b.1) {
@@ -14963,7 +14987,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         if design.group(f) == MIRROR {
             let me = |what: &str| format!("the Mirror {} (object {f}) {what}", named(d, "Mirror", place));
-            let Some(m) = mirror_record(design, f).filter(|_| design.class_version(f) == 0) else {
+            let Some(mut m) = mirror_record(design, f).filter(|_| design.class_version(f) == 0) else {
                 return Err(refusal("mirror-kind", "record not read", me("has a record that is not read")));
             };
             let classes: BTreeSet<&str> = listed(design, m.objects).unwrap_or_default().iter().map(|s| design.group(*s)).collect();
@@ -14990,7 +15014,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let repeated = Repeated { list, place, starts: &starts, past: past.is_some(), sized: &sized };
                 let mut features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("mirror-feature", what, me(&why)))?;
                 features.extend(cut_bores(&cuts, f, &named(d, "Mirror", place), &mut unique, &mut out.features));
-                let (plane, origin) = mirror_about(design, shared, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
+                let (plane, origin) = mirror_about(design, shared, component, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
                 mirrors_fixed += usize::from(origin.is_none());
                 // the body a copy of a new-body step is has its name; of several they have none,
                 // and a later feature that names one is refused
@@ -14999,7 +15023,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     made.push(format!("Body {}", m.made[0]));
                     mirrored.insert(m.made[0]);
                 }
-                out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), features, bodies: Vec::new(), made, plane, origin });
+                out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), features, bodies: Vec::new(), made, join: false, plane, origin });
                 continue;
             }
             let whole = m.kind == 2 && classes.iter().all(|c| *c == BODY_SELECTION);
@@ -15012,8 +15036,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 };
                 return Err(refusal("mirror-kind", what, me(&format!("is a Mirror {what}: only a Mirror of whole bodies is written"))));
             };
-            let (plane, origin) = mirror_about(design, shared, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
-            if !m.join && m.made.len() != held.len() || m.join && !m.made.is_empty() {
+            let (plane, origin) = mirror_about(design, shared, component, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
+            m.made.retain(|r| !m.join || only.is_none_or(|o| o.contains(r)));
+            // joined, a copy that touches no body is a body of its own, in SolidCraft too
+            if !m.join && m.made.len() != held.len() || m.join && m.made.len() > held.len() {
                 let what = "another number of bodies made than mirrored";
                 return Err(refusal("mirror-body", what, me(&format!("made {} bodies from {}", m.made.len(), held.len()))));
             }
@@ -15052,7 +15078,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             mirrors_fixed += usize::from(origin.is_none());
             let made = m.made.iter().map(|r| body(*r)).collect();
-            out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), features: Vec::new(), bodies, made, plane, origin });
+            out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), features: Vec::new(), bodies, made, join: m.join, plane, origin });
             continue;
         }
         if design.group(f) == PATTERN {
@@ -20578,7 +20604,7 @@ mod tests {
     #[test]
     fn a_blend_asked_for_another_way_is_repeated_with_all_its_pieces() {
         let fillet = |name: &str, edges: usize| Feature::Fillet { name: name.into(), edges: (0..edges).map(|k| [k as f64, 0.0, 0.0]).collect(), radius: "d6".into(), body: None };
-        let mirror = Feature::Mirror { name: "Mirror1".into(), features: vec![0, 1], bodies: vec![], made: vec![], plane: [[0.0; 3]; 3], origin: Some("YZ") };
+        let mirror = Feature::Mirror { name: "Mirror1".into(), features: vec![0, 1], bodies: vec![], made: vec![], join: false, plane: [[0.0; 3]; 3], origin: Some("YZ") };
         let loss = Loss { code: "tangent-chain-default", count: 2, message: String::new() };
         let h = History { features: vec![fillet("Fillet1", 3), fillet("Fillet2", 1), mirror], unchained: ["Fillet2".to_string()].into(), losses: vec![loss], ..Default::default() };
         assert_eq!((h.count(), h.written(5, 2).len()), (3, 3));
@@ -20607,7 +20633,7 @@ mod tests {
     #[test]
     fn the_sets_of_a_fillet_stand_as_one_feature_with_a_radius_for_each_edge() {
         let fillet = |name: &str, edges: &[f64], radius: &str| Feature::Fillet { name: name.into(), edges: edges.iter().map(|x| [*x, 0.0, 0.0]).collect(), radius: radius.into(), body: None };
-        let mirror = Feature::Mirror { name: "Mirror1".into(), features: vec![1, 2, 3], bodies: vec![], made: vec![], plane: [[0.0; 3]; 3], origin: Some("YZ") };
+        let mirror = Feature::Mirror { name: "Mirror1".into(), features: vec![1, 2, 3], bodies: vec![], made: vec![], join: false, plane: [[0.0; 3]; 3], origin: Some("YZ") };
         let h = History { features: vec![fillet("Fillet1", &[1.0], "d1"), fillet("Fillet2", &[5.0], "d2"), fillet("Fillet2 (2)", &[15.0, 40.0], "d3"), fillet("Fillet3", &[9.0], "d4"), mirror], ..Default::default() };
         assert_eq!((h.fillet_sets("Fillet2"), h.fillet_sets("Fillet2 (2)")), (Some(("Fillet2".to_string(), 1..3)), Some(("Fillet2".to_string(), 1..3))));
         assert_eq!((h.fillet_sets("Fillet1"), h.fillet_sets("Fillet2 (3)"), h.fillet_sets("Mirror1")), (None, None, None));
@@ -22468,6 +22494,8 @@ mod tests {
         .unwrap();
         assert_eq!((one.list, one.records), (vec![60, 61, 77], [20].into()));
         assert_eq!(one.theirs, [(60, 1), (61, 1)].into());
+        // behind them all, a sketch of a third component lent in front of one of them or not
+        assert_eq!([behind(&[60, 61, 77], &one.theirs), behind(&[60, 50, 61, 77], &one.theirs), behind(&[77], &HashMap::new())], [2, 3, 0]);
         // a cut and a fillet behind it, in their order; the fillet's other body does not count
         let several: [(&str, u64, u64, &[u64]); 6] = [sketch, (EXTRUDE, 61, 31, &[90]), (EXTRUDE, 62, 31, &[]), (FILLET, 63, 31, &[321, 320]), (EXTRUDE, 64, 31, &[90, 120]), MOVED_IT];
         let all = chain(&several, &[(20, 61), (21, 62)]).unwrap();
@@ -24541,8 +24569,8 @@ mod tests {
     #[test]
     fn a_mirror_of_bodies_is_written_with_its_copies_named_or_joined() {
         let plane = [[10.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        let mirror = |made: Vec<String>, origin| Feature::Mirror { name: "Mirror1".into(), features: Vec::new(), bodies: vec!["Body 34".into()], made, plane, origin };
-        let h = History { features: vec![mirror(vec!["Body 35".into()], None), mirror(vec![], Some("YZ"))], ..History::default() };
+        let mirror = |made: Vec<String>, join, origin| Feature::Mirror { name: "Mirror1".into(), features: Vec::new(), bodies: vec!["Body 34".into()], made, join, plane, origin };
+        let h = History { features: vec![mirror(vec!["Body 35".into()], false, None), mirror(vec![], true, Some("YZ")), mirror(vec!["Body 35".into()], true, Some("YZ"))], ..History::default() };
         let written = h.written(4, 2);
         assert_eq!(
             written[0],
@@ -24552,12 +24580,14 @@ mod tests {
             written[1],
             json!({ "type": "mirror", "id": 5, "name": "Mirror1", "features": [], "bodies": ["Body 34"], "combine": true, "plane": { "type": "origin", "name": "YZ" }, "component": 2 })
         );
+        // joined, and a copy that touches no body is one of its own
+        assert_eq!((&written[2]["combine"], &written[2]["body_names"]), (&json!(true), &json!(["Body 35"])));
     }
 
     #[test]
     fn a_mirror_of_features_is_written_with_their_ids() {
         let plane = [[0.0, 0.0, 5.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        let mirror = |origin| Feature::Mirror { name: "Mirror1".into(), features: vec![1, 3], bodies: vec![], made: vec![], plane, origin };
+        let mirror = |origin| Feature::Mirror { name: "Mirror1".into(), features: vec![1, 3], bodies: vec![], made: vec![], join: false, plane, origin };
         let h = History { features: vec![mirror(Some("XZ")), mirror(None)], ..History::default() };
         let written = h.written(10, 2);
         // neither joined nor named: the steps are replayed as they are
@@ -24568,7 +24598,7 @@ mod tests {
         assert_eq!(written[1]["plane"], json!({ "type": "custom", "plane": { "origin": [0.0, 0.0, 5.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } }));
         assert_eq!(written[1]["features"], json!([11, 13]));
         // the one body its copies make has a name
-        let named = Feature::Mirror { name: "Mirror1".into(), features: vec![1, 3], bodies: vec![], made: vec!["Body 35".into()], plane, origin: None };
+        let named = Feature::Mirror { name: "Mirror1".into(), features: vec![1, 3], bodies: vec![], made: vec!["Body 35".into()], join: false, plane, origin: None };
         let h = History { features: vec![named], ..History::default() };
         assert_eq!((&h.written(10, 2)[0]["bodies"], &h.written(10, 2)[0]["body_names"]), (&json!([]), &json!(["Body 35"])));
     }
@@ -24780,10 +24810,21 @@ mod tests {
         let with = |sized| Repeated { list: &list, place: 3, starts: &starts, past: false, sized }.places(&design, &[50], &features).map_err(|e| e.0);
         assert_eq!(with(&[(50, 3), (51, 1)]), Ok(vec![0, 2, 3]));
         // a Mirror of features is repeated as any feature, one of whole bodies is not
-        let mirrored = |of: Vec<usize>, bodies: Vec<String>| Feature::Mirror { name: "Mirror1".into(), features: of, bodies, made: Vec::new(), plane: [[0.0; 3]; 3], origin: Some("YZ") };
+        let mirrored = |of: Vec<usize>, bodies: Vec<String>| Feature::Mirror { name: "Mirror1".into(), features: of, bodies, made: Vec::new(), join: false, plane: [[0.0; 3]; 3], origin: Some("YZ") };
         let nested = |mirror| Repeated { list: &[50, 53, 60], place: 2, starts: &[(50, 0), (53, 1), (60, 2)], past: false, sized: &[] }.places(&design, &[53, 50], &[gone(), mirror]).map_err(|e| e.0);
         assert_eq!(nested(mirrored(vec![0], Vec::new())), Ok(vec![0, 1]));
         assert_eq!(nested(mirrored(Vec::new(), vec!["Body 1".into()])), Err("copies of whole bodies"));
+        // the kinds SolidCraft replays, and one it does not
+        let kind = |group: &str| {
+            let (meta, bulk) = streams(8, &[(&id(group), 50, "", vec![0, 0])], &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            Repeated { list: &[50, 60], place: 1, starts: &[(50, 0), (60, 1)], past: false, sized: &[] }.places(&design, &[50], &[gone()]).map_err(|e| e.0)
+        };
+        for group in [SWEEP, PIPE, RIB, WEB, COMBINE, DRAFT, OFFSET_FACES] {
+            assert_eq!(kind(group), Ok(vec![0]), "{group}");
+        }
+        assert_eq!(kind(SHELL), Err("Shell"));
         // one not before it, and one stepped over
         let early = |past| Repeated { list: &list, place: 3, starts: &starts[1..], past, sized: &[(50, 1)] }.places(&design, &[50], &features).map_err(|e| e.0);
         assert_eq!([early(false), early(true)], [Err("of another component"), Ok(vec![])]);
