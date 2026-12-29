@@ -8,7 +8,7 @@ The importer writes the history it reads although it does not give the stored so
 component's own history (`--history-steps`; docs/fusion/FORMAT.md "The history behind the
 model"). SolidCraft builds each component alone, rolled to one feature after the other, and
 measures the bodies; a feature whose bodies are those of no step the file keeps, in their
-order, is where the history departs. A component is looked at when its history did not hold
+order, is where the history departs (a step may keep more: bodies used up on the way). A component is looked at when its history did not hold
 (--all: every one with a history). Both sides are printed, the file's steps beside ours.
 """
 import argparse
@@ -67,13 +67,25 @@ def same(a, b):
     return a[0] == b[0] and near and (a[3] is None or all(abs(x - y) <= 1e-3 for x, y in zip(a[3], b[3])))
 
 
+def beside(bodies, step):
+    """How many bodies the step keeps beside `bodies`, None where one of ours is not in it: the
+    file keeps a body a join or a Combine took in to the end."""
+    left = list(step)
+    for body in bodies:
+        found = next((k for k, other in enumerate(left) if same(total([body]), total([other]))), None)
+        if found is None:
+            return None
+        left.pop(found)
+    return len(left) if bodies else None
+
+
 def shown(t):
     box = "" if t[3] is None else " box " + " ".join(f"{x:.6g}" for x in t[3])
     return f"{t[0]} bodies, {t[1]:.9g} mm3, {t[2]:.9g} mm2{box}"
 
 
 def kept(file, work):
-    """The totals of the bodies after each step of a `steps-*.json`, None where one is not read."""
+    """The bodies after each step of a `steps-*.json`, None where one is not read."""
     steps = json.loads(file.read_text())
     design = steps["document"]
     unread = {s for s, _ in steps["unread"]}
@@ -88,7 +100,7 @@ def kept(file, work):
         for body in answers[0]:
             bodies.setdefault(int(body["name"].split(".")[0]), []).append(body)
     for step in range(1, steps["steps"] + 1):
-        out.append(total(bodies.get(step, [])))
+        out.append(bodies.get(step, []))
     return out, unread
 
 
@@ -107,15 +119,21 @@ def compare(document, component, file, work):
     at, before, departed = 0, None, False
     for feature, bodies in zip(features, ours):
         now = total(bodies)
+        if feature["name"].endswith(" (tool)"):
+            continue
         if feature["type"] == "sketch" or (now == before and not departed):
             if feature["type"] != "sketch":
                 print(f"  =        {feature['name']} ({feature['type']}): changes nothing")
             continue
         before = now
-        found = next((i for i in range(at, len(steps)) if same(now, steps[i])), None)
+        found = next((i for i in range(at, len(steps)) if same(now, total(steps[i]))), None)
+        more = 0
+        if found is None:
+            found = next((i for i in range(at, len(steps)) if beside(bodies, steps[i])), None)
+            more = beside(bodies, steps[found]) if found is not None else 0
         what = f"{feature['name']} ({feature['type']} {feature.get('operation', '')})"
         if found is not None:
-            print(f"  step {found + 1:<3} {what}")
+            print(f"  step {found + 1:<3} {what}" + (f", the file keeps {more} more" if more else ""))
             at = found + 1
         elif not departed:
             departed = True
@@ -124,7 +142,7 @@ def compare(document, component, file, work):
             print(f"           {what}: {shown(now)}")
     if departed or at < len(steps):
         for i in range(max(at - 1, 0), min(at + 8, len(steps))):
-            print(f"    file, step {i + 1}{' (partly read)' if i + 1 in unread else ''}: {shown(steps[i])}")
+            print(f"    file, step {i + 1}{' (partly read)' if i + 1 in unread else ''}: {shown(total(steps[i]))}")
 
 
 def main():

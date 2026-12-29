@@ -348,10 +348,20 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   once). With Fillet2 and Fillet5 each as one feature every step up to Fillet5 is the file's; from
   Extrude6 (a cut) on 0.051 mm² are missing, then Fillet3 is built otherwise.
 - Departs before the refused feature, cause not found (command line, 0.72.1):
-  - `RobotBody` of `Motor design v3.f3d`: EdgeFlange3 (117342.565 against 117492.865 mm³).
-  - `IC4 Mount` of `bike mount v4.f3d`: Extrude2, a join (15010.09 against 17283.89 mm³).
   - `BF12 Riser` of `BKHM12_BF12_Risers.f3d`: OffsetFaces2 (48842.262 against 48835.819 mm³).
-  - `Minolta 2006-3309-2 v9.f3d`: its modelled Thread1; Extrude11 then has a point in no region of `Sketch16`.
+- `RobotBody` of `Motor design v3.f3d`, EdgeFlange3 (117342.565 against 117492.865 mm³), SolidCraft's: where
+  the new flange meets the two that stand, Fusion leaves those whole and makes the new one 197.2 mm wide,
+  SolidCraft trims all three at the corner (198.08 mm; MAPPING.md, `sheet_flange`).
+- `IC4 Mount` of `bike mount v4.f3d`: equal up to Combine2. Fillet4 is ours: the file did not compute it
+  (FORMAT.md "A feature's message"). Without it Fillet5 is the file's, and Fillet6 is SolidCraft's: 9 mm on
+  three edges "is larger than the faces beside its edges allow" (it builds to 2.274 mm); the file's step has
+  it. `Echelon Mount` of the same file is refused at Fillet2 ("round too small").
+- `Minolta 2006-3309-2 v9.f3d`: Thread1's groove is ours, too narrow by 0.0061 mm (FORMAT.md "Thread"). With the
+  right one every step to Extrude7 is the file's; Extrude11 is SolidCraft's, "unknown profile" for the corner
+  between two circles and a conic of four points. It fails alone too: circles of 6.5 mm at (0, 0) and
+  2.5 mm at (6.3582, 5.3351), degree 2, points (7.965138, 3.420026), (6.736687, 2.393753),
+  (6.210394, 1.917650), (6.244769, 1.803570); without weights, split at its knot or with an end moved up
+  to 0.1 µm inwards the same. The conics of three points beside it are found.
 - `Parametric Cable Chain v10` of `Parametric Cable Drag Chain.f3d`: its Combines are the file's; `RemoveBody` names
   `Body 15857`, the target of Combine2, which Extrude13 (a join that names no bodies, three become
   one) took in under another name. The component keeps no body of its own; its file waits for `End Outer` too.

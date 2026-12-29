@@ -32,6 +32,13 @@ class Depart(unittest.TestCase):
         self.assertFalse(fusion_depart.same(both, total([body(1008.0, [0, 0, 0], [22, 10, 10], 624.0)])))
         self.assertTrue(fusion_depart.same(total([]), total([])))
 
+    def test_a_step_may_keep_bodies_used_up_on_the_way(self):
+        cube, half = body(1000.0, [0, 0, 0], [10, 10, 10]), body(500.0, [0, 0, 0], [5, 10, 10])
+        self.assertEqual(fusion_depart.beside([cube], [half, cube]), 1)
+        self.assertEqual(fusion_depart.beside([cube], [cube]), 0)
+        self.assertIsNone(fusion_depart.beside([cube, cube], [half, cube]))
+        self.assertIsNone(fusion_depart.beside([], [cube]))
+
 
 if __name__ == '__main__':
     unittest.main()

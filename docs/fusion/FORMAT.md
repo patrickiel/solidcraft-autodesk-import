@@ -1155,6 +1155,11 @@ timeline).
   has one; without it SolidCraft builds exactly the stored solid, with it the fillet does not
   fit. One file only; no other case of the corpus is decided by it (the rest of their
   components is refused for something else).
+- **A fillet can have changed nothing without a message.** `IC4 Mount` of `bike mount v4.f3d`:
+  Fillet4 (object 8787, operation 388) has no step, no stored face carries its operation (387,
+  389 and 390 are there), and Fillet5 and Fillet6 round the same edges again. Its message object
+  is empty, its two bytes in front of the state are `00 00` as those of Fillet5 and Fillet6. One
+  case; how the file marks it is not found.
 - **A message on a selection does not say so of the feature.** `LeMond Promaster.f3d`,
   `Peloton.f3d` and `Life Fitness IC7.f3d`: the tool of a Combine has
   `ENTITY_REFERENCE_LOST_USE_CACHE`, and the fillet behind the Combine rounds an edge that is
@@ -5115,6 +5120,15 @@ also where the solid goes on: the screw `M3x8 SHCS` of `Prusawire.2026.R1_Modele
 has helix ends on z 0 (under the head) and z 7.7365, where its tip's chamfer begins, and the
 chamfer's cone is whole; `M3x40 SHCS` there has them at 21.7365 and 39.7365 for a length of
 18 mm.
+
+**One file's groove is wider than its record says**: `Minolta 2006-3309-2 v9.f3d`, Thread1 (object
+360, class version 2, `M7x0.5` `6g`, diameters 6.927, 6.3505 and 6.6127 mm). Its stored crest is
+0.0625 mm wide, exactly an eighth of the pitch, its root 0.1047; half a pitch at 6.6127 gives 0.0686
+and 0.0986. Built with a crest of pitch / 8 the body is the file's step 4 (106.9736 mm³, 275.1188
+mm²), and so is each step up to Extrude7. The crest and root of `boltP1`, of `bolt` in `nut+bolt
+v1.f3d`, and of the threads of `ToolsSet.f3d`, `prop_v2.f3d` and `Bottle Sample.f3d` (crests 0.141 to
+0.145 of the pitch) follow the pitch diameter. No field of the record tells the two apart; the width
+could be read off the stored face of the crest.
 
 **Not found**: the hand (no field that differs was seen: the corpus may hold no
 left-handed thread), the u32 1 / 2, the 16-byte entries, the roles of the two items.
