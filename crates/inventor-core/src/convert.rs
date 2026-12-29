@@ -11205,6 +11205,15 @@ impl<'a> Converter<'a> {
         Ok(operation)
     }
 
+    /// Is the entity a line whose two ends are one place? The sketch is given without it.
+    fn has_no_length(&self, node: u32) -> bool {
+        let ends = self.line(node).and_then(|ln| {
+            let (&a, &b) = (ln.points.first()?, ln.points.get(1)?);
+            Some((self.point(a)?, self.point(b)?))
+        });
+        ends.is_some_and(|(a, b)| hypot(a.x - b.x, a.y - b.y) < 1e-9)
+    }
+
     /// One loop of a profile (`what`), or the chain of curves of a path: its pieces end to end
     /// and, of a profile, as a polygon (both in stored sketch mm). `lines` gets the end
     /// points of its lines.
@@ -11235,6 +11244,10 @@ impl<'a> Converter<'a> {
                     st.name
                 ));
             };
+            // a line whose two ends are one place adds nothing to the way round
+            if !st.ids.contains_key(&node) && self.has_no_length(node) {
+                continue;
+            }
             // SolidCraft knows the regions of the curves it was given: the curve must be one
             if !st.ids.contains_key(&node) {
                 let t = m.type_of(node).unwrap_or("?");
