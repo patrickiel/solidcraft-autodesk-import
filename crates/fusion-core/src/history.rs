@@ -125,6 +125,9 @@ const CIRCULAR_DEFINITION: &str = "7493A99D";
 const DIRECTION: &str = HOLE_PLANE;
 const COUNT_ITEM: &str = "A085449A";
 const PLANE_SELECTION: &str = "5A1BF548";
+/// A selection of several curves of a sketch at once, and the list of its picks.
+const CHAIN_SELECTION: &str = "9FAA93B5";
+const CHAIN_PICKS: &str = "E2B2D4F5";
 /// A picked point of a sketch, and the copy of it a selection keeps.
 const POINT_PICK: &str = "D95DBAC0";
 const POINT_COPY: &str = "994C518A";
@@ -4890,13 +4893,25 @@ fn sheet_rule(design: &Design, holder: u64) -> Option<SheetRule> {
     let bends = c.u32()?;
     c.take(4)?;
     let corner = value(&mut c)?;
-    let k = match bends {
-        6 => Some(c.f64().filter(|k| (0.0..=1.0).contains(k))?),
-        0 if c.u32()? == 0 => None,
+    // the K factor, the name, the gap and the thickness, behind a u32 0 (`zero`) or not
+    let tail = |zero: bool, factor: bool| -> Option<(Option<f64>, String, f64, f64)> {
+        let mut c = Cursor { d: c.d, p: c.p };
+        if zero && c.u32()? != 0 {
+            return None;
+        }
+        let k = match factor {
+            true => Some(c.f64().filter(|k| (0.0..=1.0).contains(k))?),
+            false => None,
+        };
+        Some((k, c.s16()?, value(&mut c)?, value(&mut c)?))
+    };
+    // three builds write a rule of the kind 0 in three ways, and nothing in front says which
+    let ways: Vec<_> = match bends {
+        6 => vec![tail(false, true)?],
+        0 => [(true, false), (true, true), (false, true)].into_iter().filter_map(|(zero, factor)| tail(zero, factor)).collect(),
         _ => return None,
     };
-    let name = c.s16()?;
-    let (gap, thickness) = (value(&mut c)?, value(&mut c)?);
+    let Ok([(k, name, gap, thickness)]) = <[_; 1]>::try_from(ways) else { return None };
     (thickness > 1e-6).then_some(SheetRule { name, thickness, radius, relief: [width, depth], corner, k, gap })
 }
 
@@ -5329,13 +5344,15 @@ fn path_picks(design: &Design, holder: u64) -> Result<Vec<(u64, u64)>, (&'static
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or(unread)?;
     let mut out = Vec::with_capacity(list.len());
     for selection in list {
-        match design.group(selection) {
-            PLANE_SELECTION => {}
+        let picked = match design.group(selection) {
+            PLANE_SELECTION => vec![line_selection(design, selection).ok_or(unread)?.0],
+            CHAIN_SELECTION => chain_selection(design, selection).ok_or(unread)?,
             FACES_PROFILE => return Err(("edges of a body", "runs along edges of a body")),
             _ => return Err(unread),
+        };
+        for pick in picked {
+            out.push(sketch_pick(design, pick).ok_or(("no sketch curve", "has a path that is no curve of a sketch"))?);
         }
-        let (picked, _) = line_selection(design, selection).ok_or(unread)?;
-        out.push(sketch_pick(design, picked).ok_or(("no sketch curve", "has a path that is no curve of a sketch"))?);
     }
     Ok(out)
 }
@@ -6011,6 +6028,34 @@ fn line_selection(design: &Design, id: u64) -> Option<(u64, Option<u64>)> {
         1 => Some((picked, Some(design.reference(&mut c)?.id()?))),
         _ => None,
     }
+}
+
+/// The picks of the selection `id` of class `9FAA93B5` (FORMAT.md "Sweep", "The path"): one for
+/// each curve, as many as it holds copies.
+fn chain_selection(design: &Design, id: u64) -> Option<Vec<u64>> {
+    let open = |id: u64| {
+        let d = design.bytes(id);
+        let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+        (c.take(2)? == [0, 0]).then_some(c)
+    };
+    let mut c = open(id)?;
+    let list = design.reference(&mut c)?.id().filter(|l| design.group(*l) == CHAIN_PICKS)?;
+    if c.u32()? != 1 {
+        return None;
+    }
+    c.s16()?;
+    c.s16()?;
+    let (two, flag, copies) = (c.u32()?, c.u32()?, c.u32()? as usize);
+    if two != 2 || flag > 1 {
+        return None;
+    }
+    let mut c = open(list)?;
+    if design.reference(&mut c)?.id()? != id {
+        return None;
+    }
+    let n = c.count(11)?;
+    let picks: Vec<u64> = (0..n).map(|_| design.reference(&mut c)?.id()).collect::<Option<_>>()?;
+    (n > 0 && n == copies).then_some(picks)
 }
 
 /// The sketch object and the number of the curve in it that the pick `id` of class `E2CEFD18`
@@ -21303,6 +21348,12 @@ mod tests {
     /// `sides` (none: of the profile 14, open or closed as `form` says) by the rule 81, which
     /// has the K factor 0.4 or none.
     fn flange_streams(version: u32, form: u32, sides: &[&[u64]], flags: [u8; 9], k: bool) -> (Meta, Vec<u8>) {
+        let none = 0u32.to_le_bytes().to_vec();
+        flange_by(version, form, sides, flags, if k { (6, 0.4f64.to_le_bytes().to_vec()) } else { (0, none) })
+    }
+
+    /// As [`flange_streams`]; `bends`: the rule's bend kind and what stands in the place of its K factor.
+    fn flange_by(version: u32, form: u32, sides: &[&[u64]], flags: [u8; 9], bends: (u32, Vec<u8>)) -> (Meta, Vec<u8>) {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
         let new = version > 4;
@@ -21358,10 +21409,10 @@ mod tests {
                 rule.extend(b"00000000-0000-0000-0000-000000000000");
             }
         }
-        rule.extend(word(if k { 6 } else { 0 }));
+        rule.extend(word(bends.0));
         rule.extend(word(5));
         rule.extend(value(8.0));
-        rule.extend(if k { 0.4f64.to_le_bytes().to_vec() } else { word(0) });
+        rule.extend(bends.1);
         rule.extend(s16("Steel"));
         rule.extend(value(0.5));
         rule.extend(value(2.0));
@@ -21413,6 +21464,17 @@ mod tests {
                 assert_eq!(rule.written()["k_factor"], if k { "0.4" } else { "0.44" });
             }
         }
+        // the bend kind 0 with a K factor, behind a u32 0 or not; what is neither is not read
+        let zero = |then: Vec<u8>| {
+            let (meta, bulk) = flange_by(6, 1, &[], [0; 9], (0, then));
+            sheet_rule(&Design::new(&meta, &bulk).unwrap(), 80).map(|r| (r.name, r.k, r.gap, r.thickness))
+        };
+        let k = |k: f64| k.to_le_bytes().to_vec();
+        let one = Some(("Steel".to_string(), Some(0.44), 0.5, 2.0));
+        assert_eq!(zero(k(0.44)), one);
+        assert_eq!(zero([vec![0; 4], k(0.44)].concat()), one);
+        assert_eq!(zero(k(1.5)), None);
+        assert_eq!(zero([vec![1, 0, 0, 0], k(0.44)].concat()), None);
     }
 
     #[test]
@@ -26674,16 +26736,25 @@ mod tests {
             selections.iter().for_each(|s| out.extend(plain(*s, version)));
             out
         };
-        let selection = |pick: u64| {
+        let chain = |pick: u64, copies: u32| {
             let mut out = vec![0, 0];
             out.extend(plain(pick, version));
             out.extend(1u32.to_le_bytes());
             out.extend(s16("$"));
             out.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
-            for v in [2u32, 0, 1] {
+            for v in [2u32, 0, copies] {
                 out.extend(v.to_le_bytes());
             }
-            out.extend(plain(50, version));
+            (0..copies).for_each(|_| out.extend(plain(50, version)));
+            out
+        };
+        let selection = |pick: u64| chain(pick, 1);
+        // the picks 39 and 38 of the selection `of`
+        let picks = |of: u64| {
+            let mut out = vec![0, 0];
+            out.extend(plain(of, version));
+            out.extend(2u32.to_le_bytes());
+            [39, 38].into_iter().for_each(|p| out.extend(plain(p, version)));
             out
         };
         // a pick of 45 bytes, 19 of them its header
@@ -26701,6 +26772,12 @@ mod tests {
                 ("5A1BF548-0000-0000-0000-000000000000", 23, "", selection(39)),
                 ("5A1BF548-0000-0000-0000-000000000000", 24, "", selection(37)),
                 ("5662F619-0000-0000-0000-000000000000", 26, "", vec![0, 0]),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 17, "", holder(&[27])),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 18, "", holder(&[29])),
+                ("9FAA93B5-0000-0000-0000-000000000000", 27, "", chain(28, 2)),
+                ("E2B2D4F5-0000-0000-0000-000000000000", 28, "", picks(27)),
+                ("9FAA93B5-0000-0000-0000-000000000000", 29, "", chain(30, 3)),
+                ("E2B2D4F5-0000-0000-0000-000000000000", 30, "", picks(29)),
                 ("E2CEFD18-0000-0000-0000-000000000000", 37, "", vec![0, 0]),
                 ("E2CEFD18-0000-0000-0000-000000000000", 38, "", pick(109)),
                 ("E2CEFD18-0000-0000-0000-000000000000", 39, "", pick(107)),
@@ -26749,6 +26826,9 @@ mod tests {
         let meta = structure::meta(&meta).unwrap();
         let design = Design::new(&meta, &bulk).unwrap();
         assert_eq!(path_picks(&design, 12), Ok(vec![(80, 109), (80, 107)]));
+        // one selection of two curves; with another number of copies than curves
+        assert_eq!(path_picks(&design, 17), Ok(vec![(80, 107), (80, 109)]));
+        assert_eq!(path_picks(&design, 18).map_err(|e| e.0), Err("path not read"));
         // edges of a body, a pick that is no curve of a sketch, an empty list
         assert_eq!(path_picks(&design, 15).map_err(|e| e.0), Err("edges of a body"));
         assert_eq!(path_picks(&design, 16).map_err(|e| e.0), Err("no sketch curve"));
