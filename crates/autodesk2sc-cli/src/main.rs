@@ -1247,9 +1247,13 @@ fn import_only(output: &Value, emit: Emit) -> bool {
         })
 }
 
-/// Whether a command makes a feature that shapes the body.
+/// Whether a command makes a feature that shapes the body. A sheet metal rule makes none.
 fn feature_command(command: &str) -> bool {
-    command.starts_with("solid.") || command == "face.delete"
+    ["solid.", "sheet.", "surface."]
+        .iter()
+        .any(|kind| command.starts_with(kind))
+        && command != "sheet.manage_rules"
+        || command == "face.delete"
 }
 
 /// The most commands left out of one script because SolidCraft refused them.
@@ -1329,7 +1333,17 @@ fn refused(script: &Value, r: &Rebuilt) -> Option<(std::ops::Range<usize>, Value
             );
         (at..at + 1 + more, name, message, "feature-refused")
     } else if feature_command(command) {
-        let name = commands[at]["params"]["name"]
+        // the faces copied for a thickening go with it, whichever of the two is refused
+        let thickens = |i: usize| {
+            let (copy, thicken) = (&commands[i], commands.get(i + 1)?);
+            (is(copy, "surface.offset")
+                && is(thicken, "surface.thicken")
+                && thicken["params"]["bodies"][0] == copy["params"]["body_name"])
+                .then_some(i)
+        };
+        let pair = thickens(at).or_else(|| thickens(at.checked_sub(1)?));
+        let named = pair.map_or(at, |i| i + 1);
+        let name = commands[named]["params"]["name"]
             .as_str()
             .unwrap_or("")
             .to_string();
@@ -1346,7 +1360,8 @@ fn refused(script: &Value, r: &Rebuilt) -> Option<(std::ops::Range<usize>, Value
         };
         let message =
             format!("feature {name} is left out: SolidCraft could not build it ({reason})");
-        (at..at + 1 + more, name, message, "feature-refused")
+        let range = pair.map_or(at..at + 1 + more, |i| i..i + 2);
+        (range, name, message, "feature-refused")
     } else if command.starts_with("construct.") || command == "browser.visibility" {
         // a work plane, axis or point of the part, or the command that hides them
         let name = match command {
@@ -4053,6 +4068,30 @@ mod tests {
             (range, item["subject"].as_str(), item["code"].as_str()),
             (1..2, Some("Delete Face1"), Some("feature-refused"))
         );
+    }
+
+    /// A sheet metal step SolidCraft refuses is left out alone; a thickening goes with the
+    /// faces copied for it, whichever of the two is refused, under the thickening's name.
+    #[test]
+    fn a_refused_sheet_or_surface_step_is_left_out() {
+        let script = json!([
+            { "command": "sheet.flange", "params": { "name": "Flange1" } },
+            { "command": "surface.offset", "params": { "body_name": "Thicken1_faces", "name": "Thicken1_faces" } },
+            { "command": "surface.thicken", "params": { "bodies": ["Thicken1_faces"], "name": "Thicken1" } },
+            { "command": "sheet.manage_rules", "params": { "name": "Rule" } },
+        ]);
+        for (at, command, range, name) in [
+            (0, "sheet.flange", 0..1, "Flange1"),
+            (1, "surface.offset", 1..3, "Thicken1"),
+            (2, "surface.thicken", 1..3, "Thicken1"),
+        ] {
+            let (left, item) = refused(&script, &stopped(at, command, "no")).unwrap();
+            assert_eq!(
+                (left, item["subject"].as_str(), item["code"].as_str()),
+                (range, Some(name), Some("feature-refused"))
+            );
+        }
+        assert!(refused(&script, &stopped(3, "sheet.manage_rules", "no")).is_none());
     }
 
     /// A sketch on a face pick SolidCraft refuses is put on the frame the document keeps

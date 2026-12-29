@@ -39,7 +39,7 @@ pub enum Mode {
     All,
 }
 
-/// The names of the script's features (`solid.*` commands and `face.delete`), in its order. `Err` when two
+/// The names of the script's features (`feature_command`), in its order. `Err` when two
 /// timeline entries share a name: `timeline.roll_to` could not tell them apart.
 fn feature_names(script: &[Value]) -> Result<Vec<String>, String> {
     let named = |c: &Value, feature: bool| {

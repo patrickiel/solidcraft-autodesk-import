@@ -61,7 +61,7 @@ def _refused(commands, message):
     if not (0 <= at < len(commands)) or commands[at].get('command') != hit.group(2):
         return None
     name = hit.group(2)
-    if name.startswith('solid.') or name.startswith('sketch.constraint.') or name == 'sketch.dimension':
+    if name.startswith(('solid.', 'sheet.', 'surface.')) or name.startswith('sketch.constraint.') or name == 'sketch.dimension':
         return at, at + 1
     starts = [i for i in range(at + 1) if commands[i].get('command') == 'sketch.create']
     ends = [i for i in range(at, len(commands)) if commands[i].get('command') == 'sketch.finish']
@@ -69,7 +69,7 @@ def _refused(commands, message):
 
 
 MAX_REFUSED = 50
-_REFUSED = re.compile(r'step (\d+) \(((?:sketch|solid)\.[a-z_.]+)\): ')
+_REFUSED = re.compile(r'step (\d+) \(((?:sketch|solid|sheet|surface)\.[a-z_.]+)\): ')
 
 
 def rebuild(commands, out_sc):

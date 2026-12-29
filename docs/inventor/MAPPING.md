@@ -2331,7 +2331,9 @@ A script stops at the first command SolidCraft refuses. The `autodesk2sc` progra
 - any other command inside a sketch: the whole sketch from `sketch.create` to `sketch.finish`
   (the ids of what follows count on every command), loss `sketch-refused`; features that need
   the sketch are then refused in turn
-- a `solid.*` feature it cannot build: that command alone, loss `feature-refused`
+- a `solid.*`, `sheet.*` (not the rule) or `surface.*` feature it cannot build: that command
+  alone, loss `feature-refused`; a `surface.thicken` goes with the `surface.offset` that copies
+  its faces, whichever of the two is refused, under the thickening's name
 - a feature it builds without an error, leaving a body it cannot measure (`bodies[].error` in
   the measure reply, no volume; `solid.fillet` does that on some parts): the script ran to
   its end, so the feature is looked for by running the script up to one `solid.*` command and
