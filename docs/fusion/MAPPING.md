@@ -1466,6 +1466,18 @@ component stays its solids):
   start offset or a start at an object. Loss `profile-outlines` (degraded): the outline
   follows no change of the sketch or the face it was. The check against the stored solids
   decides.
+- **A sketch with a curve twice**: where two of a sketch's curves run along each other (an arc
+  drawn over a circle, a line over a longer one, to 0.001 mm; `history::runs_double`),
+  SolidCraft can find other regions than Fusion: it fills a hole, or finds none at some of the
+  points. A history with extrudes of such a sketch that gives other solids or is refused is asked
+  once more with the outline of the regions they take, from the loops the file keeps
+  (`history::regions_outline`; what parts two of the regions is left out), each as a sketch
+  `NAME (profile)` of plain curves in the sketch's plane in front of its extrude. When that
+  gives the stored solids it is asked again with each outline left out in turn, so that no more are drawn
+  than it takes (`History::with_drawn_profiles`, `selfcheck::doubled_drawn`). The file's sketch
+  stays as it is. Loss `doubled-outlines` (degraded): the extrude no longer follows its sketch. Not for a thin
+  extrude or regions of several sketches. `Drone_5pol` of
+  `mira_assembly.f3z` (Extrusão1), `Design 19 v1.f3d` (Extrude1).
 - **An extrude of a sketch text** (FORMAT.md "Extrude", "A sketch text") takes the text's
   outline from the faces the extrude itself made (`history::text::outline`), never from a
   font: a sketch `NAME (text)` of plain curves in the text's plane, in front of the extrude,
@@ -1804,7 +1816,7 @@ component stays its solids):
     next reason. `endstop` of `uniDelta.f3z` and `Purge Bucket--Large Vertical` keep theirs with
     the pieces in another order. Read and not kept: `CrossArm v101` of the Carrot Patch and `Main body` of
     the Top Assembly (their base solid already fails SolidCraft's check, which then refuses
-    the split); `torch extender` and `Design 19 v1` (a fillet behind a Split that is right).
+    the split); `torch extender` (a fillet behind a Split that is right).
 - **SplitFace** → `split_face` (FORMAT.md "SplitFace"), in its place, one for each body: `faces`
   one point inside each face, found as an OffsetFaces' are, `body`, and the tool:
   - A plane, a planar face or one straight sketch line → `plane`, read as a Split's (loss

@@ -1152,6 +1152,10 @@ pub struct History {
     /// when it was picked: for a history in which the body's face is another by now
     /// ([`History::with_picked_faces`]).
     pub outlined: Vec<Outlined>,
+    /// The outlines of the regions of the extrudes whose sketch has a curve twice, for a history
+    /// in which SolidCraft finds other regions there than the file
+    /// ([`History::with_drawn_profiles`]).
+    pub profiled: Vec<Profiled>,
     /// The fillets and chamfers whose tangent chain the file marks with 0.
     pub unchained: BTreeSet<String>,
     /// How SolidCraft is asked for a fillet or chamfer it refuses as it is usually asked, by the
@@ -1299,6 +1303,25 @@ pub struct Outlined {
     points: Vec<V2>,
 }
 
+/// An extrude of regions of a sketch with their outline drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Profiled {
+    /// The extrude's name.
+    extrude: String,
+    /// The name of the sketch of the outline, and its tables.
+    name: String,
+    sketch: Value,
+    /// A point in each of its regions.
+    points: Vec<V2>,
+}
+
+#[cfg(test)]
+impl Profiled {
+    pub fn of(extrude: &str, sketch: Value, points: Vec<V2>) -> Self {
+        Profiled { extrude: extrude.into(), name: format!("{extrude} (profile)"), sketch, points }
+    }
+}
+
 #[cfg(test)]
 impl Outlined {
     pub fn of(name: &str, sketch: Value, points: Vec<V2>) -> Self {
@@ -1346,6 +1369,39 @@ impl History {
             return None;
         }
         out.losses.push(drawn_outlines(drawn, "a later change of the body changed the face"));
+        Some(out)
+    }
+
+    /// The extrudes with an outline in [`History::profiled`].
+    pub fn doubled(&self) -> Vec<String> {
+        self.profiled.iter().map(|p| p.extrude.clone()).collect()
+    }
+
+    /// The history with the profiles of the extrudes `extrudes` drawn, each as a sketch of its
+    /// own in front of its extrude (docs/fusion/MAPPING.md "A sketch with a curve twice"). The
+    /// file's sketch stays as it is. `None`: there is no such extrude.
+    pub fn with_drawn_profiles(&self, extrudes: &[String]) -> Option<History> {
+        let mut out = self.clone();
+        let mut names = Vec::new();
+        for one in self.profiled.iter().filter(|p| extrudes.contains(&p.extrude)) {
+            let Some(at) = out.features.iter().position(|f| matches!(f, Feature::Extrude { name, .. } if *name == one.extrude)) else { continue };
+            let Feature::Extrude { sketch, .. } = &out.features[at] else { continue };
+            let Feature::Sketch { plane, .. } = &out.features[*sketch] else { continue };
+            let drawn = Feature::Sketch { name: one.name.clone(), plane: *plane, sketch: one.sketch.clone() };
+            out.features.insert(at, drawn);
+            for place in out.features.iter_mut().flat_map(places_of).filter(|p| **p >= at) {
+                *place += 1;
+            }
+            if let Feature::Extrude { sketch, points, .. } = &mut out.features[at + 1] {
+                (*sketch, *points) = (at, one.points.clone());
+            }
+            names.push(one.extrude.as_str());
+        }
+        if names.is_empty() {
+            return None;
+        }
+        let message = format!("an extrude whose sketch has a curve twice takes the outline of its regions as plain curves, where SolidCraft finds other regions in the sketch: it no longer follows the sketch ({})", names.join(", "));
+        out.losses.push(Loss { code: "doubled-outlines", count: names.len(), message });
         Some(out)
     }
 
@@ -9839,6 +9895,29 @@ fn region_curves(design: &Design, regions: &[u64]) -> Result<(u64, Option<Vec<Ve
     sketch.filter(|_| chains.iter().any(|c| !c.is_empty())).map(|s| (s, whole.then_some(chains))).ok_or(unread)
 }
 
+/// Whether two of the curves `curves` run along each other for a part of their length, as far as
+/// a sketch's curves are taken for one: an arc drawn over a circle, a line over a longer one.
+fn runs_double(curves: &[Curve]) -> bool {
+    const APART: f64 = 1e-4;
+    let drawn: Vec<&Curve> = curves.iter().filter(|c| !c.construction).collect();
+    drawn.iter().enumerate().any(|(n, one)| {
+        let trace: Vec<V2> = (0..=16).map(|k| one.piece.at(f64::from(k) / 16.0)).collect();
+        // three points in a row, and not of a curve too short to tell
+        let along = |other: &Curve| trace.windows(3).any(|w| !near(w[0], w[2], 100.0 * APART) && w.iter().all(|p| other.piece.distance(*p) <= APART));
+        drawn.iter().enumerate().any(|(m, other)| m != n && along(other))
+    })
+}
+
+/// The outline of the regions `regions` the extrude `f` takes of `sketch`, and a point in each
+/// region of it. `None`: a region's loops are not read, or do not close.
+fn regions_outline(design: &Design, f: u64, regions: &[u64], sketch: &Sketch) -> Option<(Vec<Curve>, Vec<V2>)> {
+    let loops = regions.iter().map(|q| profile_loops(design, *q, sketch)).collect::<Result<Vec<_>, _>>().ok()?.concat();
+    let pieces = joint_outline(loops.clone(), 1e-6 * sketch.size());
+    let curves: Vec<Curve> = pieces.into_iter().map(|piece| Curve { object: f, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
+    let points = region_points(&curves, &loops).ok()?;
+    Some((curves, points))
+}
+
 /// The outline of the loops `loops` of regions side by side: their pieces but those that
 /// part two of them.
 fn joint_outline(loops: Vec<Loop>, tol: f64) -> Vec<Piece> {
@@ -17305,6 +17384,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     points.push(p);
                 }
             }
+            let outline = (thin.is_none() && !found.is_empty() && !several && runs_double(&sketch.curves)).then(|| regions_outline(design, f, &mine, sketch)).flatten();
             if let ("new_body", Some(acts), [(_, q)]) = (operation, &header.acts, &found[..]) {
                 let made = records.get(&f).filter(|r| r.len() > 1 && r.len() == acts.made.len() && r.iter().all(|r| acts.made.contains(r)));
                 if let Some(ordered) = made.and_then(|_| told_apart(design, &acts.made, *q, sketch, &points)) {
@@ -17483,6 +17563,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 face: false,
                 more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, onto, thin, ..Sides::default() },
             });
+            if let (Some((curves, points)), Some(Feature::Extrude { name: extrude, .. })) = (outline, out.features.last()) {
+                let extrude = extrude.clone();
+                out.profiled.push(Profiled { name: unique(format!("{extrude} (profile)")), extrude, sketch: tables(&curves), points });
+            }
             if let Some(at) = faces_at {
                 // the same extent, of the faces: its values are written where the sketch's are
                 let last = out.features.len() - 1;
@@ -21168,6 +21252,23 @@ mod tests {
         assert!(!one_plane(plane(cross(x, y)), plane(cross(x, y))));
         assert!(one_plane(plane(unit(cross(x, y))), plane(unit(cross(x, y)))));
         assert_eq!(unit([0.0; 3]), [0.0; 3]);
+    }
+
+    #[test]
+    fn a_curve_drawn_twice_is_told_from_curves_that_cross_or_touch() {
+        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false };
+        let arc = |x: f64, from: f64, sweep: f64| curve(Piece::Arc { c: [x, 0.0], r: 7.6, from, sweep });
+        let line = |a, b| curve(Piece::Line(a, b));
+        // an arc over a circle, its centre 4e-6 mm beside the circle's, and a line over a longer one
+        assert!(runs_double(&[arc(0.0, 0.0, std::f64::consts::TAU), arc(4e-7, 0.3, 0.8)]));
+        assert!(runs_double(&[line([0.0, 0.0], [5.0, 0.0]), line([4.0, 0.0], [1.0, 0.0])]));
+        // a crossing, a tangent line, the next piece of the same circle, a circle 0.1 mm larger
+        assert!(!runs_double(&[line([0.0, 0.0], [5.0, 0.0]), line([2.0, -1.0], [2.0, 1.0])]));
+        assert!(!runs_double(&[arc(0.0, 0.0, 1.0), line([7.6, 0.0], [7.6, -3.0])]));
+        assert!(!runs_double(&[arc(0.0, 0.0, 1.0), arc(0.0, 1.0, 1.0)]));
+        assert!(!runs_double(&[arc(0.0, 0.0, 1.0), curve(Piece::Arc { c: [0.0; 2], r: 7.61, from: 0.0, sweep: 1.0 })]));
+        // a construction line takes no part
+        assert!(!runs_double(&[line([0.0, 0.0], [5.0, 0.0]), Curve { construction: true, ..line([4.0, 0.0], [1.0, 0.0]) }]));
     }
 
     #[test]

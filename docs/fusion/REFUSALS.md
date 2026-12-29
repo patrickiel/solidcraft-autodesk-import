@@ -294,7 +294,6 @@ the edges gave no feature here the file's solid.
 | `square_triple_2mm_ v2.f3d` (`github/SerioLab__SOL3D`), Shell2, 1 mm | 757 / 941.8 mm³ | a ring wall exactly 1 mm thick is gone, 84 mm² by 2.2 mm; the file keeps it. The same with the faces in any order |
 | `IntroCube.f3d` (`github/tertiarycourses__TGS-2021005540-...`), Fillet2 | 416971.843 / 416982.024 mm³ | the same faces; the corner between the rounds of 21 and 24 mm has another surface, 800.768 against 801.665 mm² |
 | `Design 21 v1.f3d` (`github/Ahmedshaikh77__Fusion-360/Basic Designs`), Fillet11, 2.5 mm on both edges of a web 5 mm thick | 181907.421 / 181905.118 mm³ | at the web's end the file has a torus piece of 10.556 mm² at (95.49, -2.42, -35.10) and SolidCraft none; its end plane is 527.002 against 517.474 mm² |
-| `Design 19 v1.f3d` (there), Fillet1, 60 mm | 666484.682 / 677658.934 mm³, 61393.102 / 61394.318 mm² | the file's round has its full width to the end, SolidCraft's has not |
 | `sr42-keyboard` (`.f3d`), Fillet13, 2 mm on 6 edges | 74803.158 / 74803.813 mm³, 34141.317 / 34143.151 mm² | at the edge through (56.65, -38.6, 5.1) the file's round runs on below z 3.1 across a step: a cylinder of 16.128 against 12.566 mm² |
 | `Filter_Challenge Exercise_CAD.f3d` (`autodesk-learn-dts-design-a-water-filter-...`), `Clamping Insert`, Fillet1, 1 mm on the 12 edges of a window through a ring | 17064.911 / 17064.555 mm³, 7129.498 / 7129.653 mm² | the four corners on the ring's hollow side: the file has a torus piece of 3.458 mm², SolidCraft a spline face of 3.639 |
 | `End Outer` of `Parametric Cable Drag Chain.f3d`, Fillet1, 0.8 mm on three edges in one line (x 36, z -3.25), the sides between faces at 120°, the middle at 90° | 0.345 / 1.571 mm³ taken off | the file runs the sides' cylinder on through the middle, cut off by z -3.25 (one face of 7.7325 mm²); SolidCraft gives the middle a tangent round of its own (13.3204). Other than the file's too: the sides alone, the middle alone, each with and without the chain. The body of 321.07 mm³ the file keeps from Extrude6 on is the half that join took in |
@@ -345,14 +344,13 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   1574 belong to no feature of the file: most likely its feature was deleted.
 - `z_chain_guide.f3d`, Loft1 (a cut): 6642.057 against 6637.786 mm³. The file has one spline face over
   the whole rounded square, SolidCraft eight: another surface between the same sections (0.72.1 too).
-- `Drone_5pol` of `mira_assembly.f3z`, Extrusão1: 107127.212 against 104977.311 mm³. The sketch has
-  curves twice, almost on each other (two arcs of radius 76 whose centres are 4·10⁻⁶ mm apart, their ends
-  0.07 mm), and SolidCraft fills the hole between them. With the shared part drawn once it still does;
-  with the two short arcs drawn as lines besides, the volume is the file's.
-- `C01_2_base_snapshot.f3d`, Extrude18 (a cut): 43319.96 mm³ in 8 bodies against 552745.04. Sketch16
-  too has curves twice (8 circles with arcs over each other), and of its 20 regions SolidCraft
-  finds 6. Each arc drawn once finds no more. Lead for both: draw the outline of the
-  regions taken, as for an extrude of a face.
+- `C01_2_base_snapshot.f3d`: with the outline of Extrude18's regions drawn (MAPPING.md "A sketch
+  with a curve twice"; Sketch16 has 8 circles with arcs over each other) every step to Fillet3 is the
+  file's but Extrude34's, and Extrude35 is again. Fillet3 (1.5 mm) is SolidCraft's: "larger than the faces beside its edges allow
+  ... it builds at a radius of 1.499 mm"; C-Pattern1 and Mirror3 repeat it, and Fillet1 and Fillet4 are refused too.
+- `Precision Machining Caliper - INCH.f3d` (two copies), component `Single Piston Caliper - Front`:
+  SolidCraft refuses Extrude11 with "unknown profile", with the outline of its 4 regions drawn too (41 curves, two of
+  them splines), and Fillet2 and Fillet3 either way.
 - `nozzle_probe.f3d`, C-Pattern1: 9084.98345 mm³ and 3338.549 mm² against 9085.03513 and 3337.227.
   The pattern repeats ribs that a later chamfer meets; the file's copies run on to the chamfer's
   cone, SolidCraft repeats the ribs' own tools, and each copy keeps a flat end of 0.052 mm².

@@ -1626,6 +1626,7 @@ fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut d
     let bordered = candidate.history.as_ref().is_ok_and(|h| !h.bordered.is_empty()).then(|| candidate.clone());
     let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let renamed = candidate.history.as_ref().is_ok_and(|h| h.pieces_renamed().next().is_some()).then(|| candidate.clone());
+    let doubled = candidate.history.as_ref().is_ok_and(|h| !h.doubled().is_empty()).then(|| candidate.clone());
     let turnable = candidate.history.as_ref().is_ok_and(History::has_one_way_cut).then(|| candidate.clone());
     let out = decide_as_read(candidate, solids, host, keep);
     if let Some(turnable) = turnable.filter(|_| out.about["reason"] == "history-differs") {
@@ -1698,7 +1699,32 @@ fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut d
             }
         }
     }
+    if let Some(doubled) = doubled.filter(|_| out.about["reason"] == "history-differs" || out.about["reason"] == "history-rebuild") {
+        if let Some(second) = doubled_drawn(&doubled, solids, host) {
+            return second;
+        }
+    }
     out
+}
+
+/// The history `candidate` with the outlines of extrudes drawn whose sketch has a curve twice
+/// ([`History::with_drawn_profiles`]), when it gives the stored solids so: of all of them, and
+/// then of no more than it takes.
+fn doubled_drawn(candidate: &import::Candidate, solids: &Value, host: &mut Option<&mut dyn Host>) -> Option<Decided> {
+    let h = candidate.history.as_ref().ok()?;
+    let mut ask = |extrudes: &[String]| {
+        let one = import::Candidate { history: Ok(h.with_drawn_profiles(extrudes)?), ..candidate.clone() };
+        Some(decide_as_read(one, solids, host, false)).filter(|d| d.about["outcome"] == "history")
+    };
+    let mut drawn = h.doubled();
+    let mut best = ask(&drawn)?;
+    for extrude in h.doubled() {
+        let fewer: Vec<String> = drawn.iter().filter(|e| **e != extrude).cloned().collect();
+        if let Some(d) = ask(&fewer) {
+            (best, drawn) = (d, fewer);
+        }
+    }
+    Some(best)
 }
 
 /// Whether SolidCraft refused the history `about` for a linked face it finds no outline of
@@ -2430,6 +2456,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-helper-lines" => ("Lines that shape splines, ellipses and texts left out", "line", "dropped"),
         "sketch-texts" => ("Texts of sketches not imported", "text", "dropped"),
         "text-outlines" => ("Extruded texts as plain curves", "text", "degraded"),
+        "doubled-outlines" => ("Extrudes of a sketch with a curve twice, drawn", "feature", "degraded"),
         "profile-outlines" => ("Extrudes with their profile drawn from their own faces", "feature", "degraded"),
         "emboss-extruded" => ("Emboss on a flat face as an extrude from it", "feature", "degraded"),
         "sketch-curves-off-plane" => ("Sketch curves off the sketch's plane left out", "curve", "dropped"),
@@ -4074,6 +4101,56 @@ mod tests {
         assert_eq!(by(&h, f64::NAN, 8.0, ("Extrude1", "no body to cut")), (json!("solids"), json!("history-rebuild"), false, 1));
         // neither: the first answer stands
         assert_eq!(decided(&h, 9.0, 7.0), (json!("solids"), json!("history-differs"), false, 2));
+    }
+
+    #[test]
+    fn extrudes_of_a_sketch_with_a_curve_twice_are_drawn_when_that_alone_gives_the_solids() {
+        /// Builds the stored solid when the extrudes `needs` stand on a drawn outline.
+        struct Regions {
+            needs: Vec<&'static str>,
+            designs: Vec<Value>,
+        }
+        impl Host for Regions {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                let named = |name: &str| features.iter().position(|f| f["name"] == name);
+                let right = self.needs.iter().all(|e| {
+                    let (Some(at), Some(profile)) = (named(e), named(&format!("{e} (profile)"))) else { return false };
+                    profile + 1 == at && features[at]["sketch"] == features[profile]["id"] && features[at]["profiles"]["points"] == json!([[3.0, 3.0]])
+                });
+                self.designs.push(design);
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(if right { 8.0 } else { 9.0 }, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        let mut second = h.features[1].clone();
+        let Feature::Extrude { name, .. } = &mut second else { unreachable!() };
+        *name = "Extrude2".into();
+        h.features.push(second);
+        let drawn = |e| crate::history::Profiled::of(e, json!({ "points": [], "curves": [], "constraints": [] }), vec![[3.0, 3.0]]);
+        let ask = |h: &History, needs: &[&'static str]| {
+            let mut host = Regions { needs: needs.to_vec(), designs: vec![] };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), false);
+            let said = got.about["loss"].as_array().unwrap().iter().find(|l| l["code"] == "doubled-outlines").map(|l| l["count"].clone());
+            let names = got.history.map(|h| h.features.iter().filter_map(|f| match f { Feature::Sketch { name, .. } => Some(name.clone()), _ => None }).collect::<Vec<_>>());
+            (got.about["outcome"].clone(), said, names.unwrap_or_default(), host.designs.len())
+        };
+        // no curve twice: one question
+        assert_eq!(ask(&h, &["Extrude1"]).3, 1);
+        h.profiled = vec![drawn("Extrude1"), drawn("Extrude2")];
+        // built as read: nothing drawn
+        assert_eq!(ask(&h, &[]), (json!("history"), None, vec!["Sketch1".to_string()], 1));
+        // the one that needs it, or both; the file's sketch stays. With none drawn it is not asked again
+        let names = |x: &[&str]| x.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(ask(&h, &["Extrude1"]), (json!("history"), Some(json!(1)), names(&["Sketch1", "Extrude1 (profile)"]), 4));
+        assert_eq!(ask(&h, &["Extrude2"]), (json!("history"), Some(json!(1)), names(&["Sketch1", "Extrude2 (profile)"]), 3));
+        assert_eq!(ask(&h, &["Extrude1", "Extrude2"]), (json!("history"), Some(json!(2)), names(&["Sketch1", "Extrude1 (profile)", "Extrude2 (profile)"]), 4));
+        // it does not help: the first answer stands
+        let got = ask(&h, &["Extrude3"]);
+        assert_eq!((got.0, got.1, got.3), (json!("solids"), None, 2));
     }
 
     #[test]
