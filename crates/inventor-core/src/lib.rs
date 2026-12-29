@@ -595,6 +595,9 @@ impl Source {
             }
             f.solid = effect;
             let Some(effect) = &f.solid else { continue };
+            if let (true, "other", Some(index)) = (effect.unchanged(), f.kind, f.index) {
+                inert.insert(index);
+            }
             let own = losses.iter().enumerate().position(|(i, l)| {
                 !told[i]
                     && l.severity == "dropped"

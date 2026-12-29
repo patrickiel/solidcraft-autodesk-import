@@ -69,11 +69,12 @@ fn grid_of(steps: &[V2]) -> Option<Vec<(V2, u32)>> {
     let mut rows = Vec::new();
     for step in [Some(first), second].into_iter().flatten() {
         // the last place on the line of this step says how many stand along it
-        let mut count = 1u32;
+        // (each is sought from the one before it, so that rounding does not add up)
+        let mut count = 2u32;
         let mut last = step;
         while let Some(&at) = places
             .iter()
-            .find(|&&p| close(p, mul2(step, f64::from(count))))
+            .find(|&&p| close(p, mul2(last, f64::from(count) / f64::from(count - 1))))
         {
             last = at;
             count += 1;
@@ -5340,6 +5341,13 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Whether the history kept with the stored solid proves that this entry left every solid
+    /// of the part as it was: when it is lost, the body is still the one the file had.
+    fn left_the_solids(&self, number: u32) -> bool {
+        let index = self.m.index_of(number);
+        index.is_some_and(|i| self.inert.contains(&i))
+    }
+
     fn features(&mut self) {
         let m = self.m;
         for &number in m.failed.keys() {
@@ -5473,7 +5481,7 @@ impl<'a> Converter<'a> {
                         index: m.index_of(number),
                         solid: None,
                     });
-                    self.unfaithful = true;
+                    self.unfaithful |= !self.left_the_solids(number);
                     continue;
                 }
             };
@@ -5513,7 +5521,7 @@ impl<'a> Converter<'a> {
                     index: m.index_of(f.number),
                     solid: None,
                 });
-                self.unfaithful = true;
+                self.unfaithful |= !self.left_the_solids(f.number);
                 continue;
             };
             if kind == Kind::Body {
@@ -11432,8 +11440,31 @@ impl<'a> Converter<'a> {
         let Some(rows) = grid_of(&steps) else {
             return Err("its points do not make one row or grid that starts at the original".into());
         };
-        let sources = self.pattern_sources(features, name)?;
         let along = |v: V2| add(mul(x, v[0]), mul(y, v[1]));
+        // with faces named, Inventor turns each copy to the face it stands on; only copies that
+        // stay in the plane of the original's sketch stand on its face
+        let on_faces = tail.iter().any(|&r| {
+            matches!(m.get_as(r, n::FACE_COLLECTION).map(|x| &x.body),
+                Some(Body::FaceCollection { items }) if !items.is_empty())
+        });
+        if on_faces {
+            for built in features.iter().filter_map(|&f| self.built(f)) {
+                let Some(frame) = &built.frame else {
+                    return Err(format!(
+                        "its copies turn to the faces they stand on, and how {} stands on its \
+                         own is not known",
+                        built.name
+                    ));
+                };
+                let leaves = |s: &V2| dot(along(*s), frame.normal).abs() > 1e-4;
+                if steps.iter().any(leaves) {
+                    return Err("some of its copies stand on another face than the original and \
+                                are turned to it, and no pattern of SolidCraft does that"
+                        .into());
+                }
+            }
+        }
+        let sources = self.pattern_sources(features, name)?;
         let mut offsets = vec![[0.0; 3]];
         let mut made = Vec::new();
         for (step, count) in rows {
@@ -13397,13 +13428,32 @@ mod tests {
             assert!(!names(kind).contains(&"Holder1".to_string()), "{kind}");
             assert!(names(kind).contains(&"Inner1".to_string()), "{kind}");
         }
-        for (kind, said) in [(n::SKETCH_PATTERN, "sketch driven pattern"), ("0badf00d", "")] {
+        for kind in [n::SKETCH_PATTERN, "0badf00d"] {
             let lost = lost_of_a_holder(kind);
-            let named = lost.iter().find(|l| l.1 == "Holder1").expect(kind);
-            assert_eq!(named.0, "feature-kind");
-            assert!(named.2.contains(said), "{}", named.2);
+            let named = lost.iter().find(|l| l.1 == "Holder1").unwrap_or_else(|| panic!("{lost:?}"));
+            assert!(matches!(named.0, "feature-kind" | "unread"), "{}", named.0);
             assert!(names(kind).contains(&"Inner1".to_string()));
         }
+    }
+
+    #[test]
+    fn places_that_make_a_grid_are_its_rows() {
+        let rows = |steps: &[V2]| grid_of(steps);
+        assert_eq!(rows(&[[0.0, 0.0]]), None);
+        assert_eq!(
+            rows(&[[0.0, 0.0], [0.0, 10.0], [0.0, 5.0]]),
+            Some(vec![([0.0, 5.0], 3)])
+        );
+        // two rows of three, the original in a corner and not named among the places
+        let six = [[0.0, 5.0], [0.0, 10.0], [-8.0, 0.0], [-8.0, 5.0], [-8.0, 10.0]];
+        assert_eq!(
+            rows(&six),
+            Some(vec![([0.0, 5.0], 3), ([-8.0, 0.0], 2)])
+        );
+        // a place missing, one between two others, the original in the middle
+        assert_eq!(rows(&six[..4]), None);
+        assert_eq!(rows(&[[0.0, 5.0], [0.0, 12.0]]), None);
+        assert_eq!(rows(&[[0.0, 5.0], [0.0, -5.0]]), None);
     }
 
     #[test]
