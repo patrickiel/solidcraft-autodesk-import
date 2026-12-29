@@ -5,7 +5,7 @@
 //! is the net the file stores for it, with the fit tolerance the file gives it.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::geom::{add, cross, dot, mul, sub, unit, V3};
@@ -4916,7 +4916,9 @@ const CHANGED_SHAPE: &str =
 ///   after it (other [`outline`]s) is a change, the same outlines with other records a
 ///   division of faces; a body that cannot be read at either moment leaves the answer open.
 ///
-/// Bodies that are no solid of the part at the end are not looked at.
+/// A solid body that a step removed while it made or changed a solid of the part (two bodies
+/// became one) counts as a solid of the part in every step before that. Other bodies that are no
+/// solid of the part at the end are not looked at.
 pub fn effects_on_solids(
     node: &[u8],
     solid_ids: &[i32],
@@ -4982,7 +4984,7 @@ pub fn effects_on_solids_in(
     // the solids of the part: the record of each body and the step that made it
     let is_body = |n: usize| own.get(n).is_some_and(|r| r.name == "body");
     let mut made: HashMap<usize, usize> = HashMap::new();
-    let mut removed: BTreeSet<usize> = BTreeSet::new();
+    let mut removed: BTreeMap<usize, usize> = BTreeMap::new();
     for (i, state) in history.iter().enumerate() {
         for &change in &state.changes {
             match change {
@@ -4990,7 +4992,7 @@ pub fn effects_on_solids_in(
                     made.insert(n, i);
                 }
                 (Some(n), None) if is_body(n) => {
-                    removed.insert(n);
+                    removed.insert(n, i);
                 }
                 _ => {}
             }
@@ -5000,7 +5002,7 @@ pub fn effects_on_solids_in(
     for &id in solid_ids {
         let found = made
             .iter()
-            .find(|&(n, _)| !removed.contains(n) && body_id(stream.data, &own[*n]) == Some(id));
+            .find(|&(n, _)| !removed.contains_key(n) && body_id(stream.data, &own[*n]) == Some(id));
         match found {
             Some((&n, &at)) => solids.push((n, at)),
             None => {
@@ -5063,11 +5065,16 @@ pub fn effects_on_solids_in(
             }
         }));
     }
-    let needed: BTreeSet<usize> = asked
+    let wanted: BTreeSet<usize> = asked
         .iter()
         .flatten()
         .flat_map(|steps| steps.iter().flatten().copied())
         .collect();
+    // with the newer steps that removed a body: they say whether it went into a solid
+    let mut needed = wanted.clone();
+    if let Some(&oldest) = wanted.last() {
+        needed.extend(removed.values().filter(|&&at| at < oldest));
+    }
     // what each of those steps did, from the newest: the model is put back step by step
     let rank = |e: &SolidEffect| match e {
         SolidEffect::NoStep => 0,
@@ -5082,8 +5089,22 @@ pub fn effects_on_solids_in(
     let mut undone = 0;
     // a body as read with `undone` steps put back, for the step that comes next
     let mut read: HashMap<(usize, usize), Result<Solid, Vec<String>>> = HashMap::new();
+    // a step and the bodies it took into solids of the part, until it is put back
+    let mut taken: Option<(usize, Vec<usize>)> = None;
     for &step in &needed {
-        while undone < step {
+        loop {
+            if let Some((_, bodies)) = taken.take_if(|(at, _)| *at + 1 == undone) {
+                for body in bodies {
+                    let surface =
+                        body_at(&mut stream, body, false).is_ok_and(|b| b.solids.is_empty());
+                    if !surface {
+                        solids.push((body, made.get(&body).copied().unwrap_or(history.len())));
+                    }
+                }
+            }
+            if undone >= step {
+                break;
+            }
             if undo(&mut stream, &own, &mut holds, &history[undone]).is_none() {
                 return all("the history kept with the stored solid is malformed".into());
             }
@@ -5113,6 +5134,22 @@ pub fn effects_on_solids_in(
                 _ => None,
             })
             .collect();
+        let gone_here: Vec<usize> =
+            removed.iter().filter(|&(_, &at)| at == step).map(|(&n, _)| n).collect();
+        if !gone_here.is_empty() {
+            let changed = |&(body, at): &(usize, usize)| {
+                at == step || at > step && {
+                    let of = links.reach(&holds, body);
+                    new.iter().any(|&n| of.get(n) == Some(&true))
+                }
+            };
+            if solids.iter().any(changed) {
+                taken = Some((step, gone_here));
+            }
+        }
+        if !wanted.contains(&step) {
+            continue;
+        }
         let names_only = new.is_empty()
             && history[step].changes.iter().all(|&change| match change {
                 (Some(n), None) => attribute(n),

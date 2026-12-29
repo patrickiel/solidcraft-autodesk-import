@@ -2485,7 +2485,7 @@ the answer is `FeatureNote::solid`, a `SolidEffect`):
 | Finding (`history`) | `solid` | Counts | When |
 |---|---|---|---|
 | `no step` | `unchanged` | no | no name in the stored solid lists the feature as a maker, and no step lies where its own could be |
-| `no part solid changed` | `unchanged` | no | each of its steps left every solid of the part as it was: it made or changed other bodies (surfaces, closed bodies that are no solid of the part at the end), or hung names on faces |
+| `no part solid changed` | `unchanged` | no | each of its steps left every solid of the part as it was: it made or changed other bodies (surfaces, closed bodies that are no solid of the part at the end and went into none), or hung names on faces |
 | `faces divided only` | `unchanged` | no | a step changed records of a solid of the part, and the solid has the same outlines before and after it |
 | `changed the solid` | `changed` | yes | a step made a solid of the part, or the solid has other outlines after it (also when a later feature undid it) |
 | `not known` | `not known` | yes | the file keeps no history of its solid or it cannot be read, a solid of the part cannot be read before or after the step (an open body), the feature's node gave no `index`, or its neighbours' steps stand the other way round |
@@ -2529,6 +2529,10 @@ features).
    references other than first fields: lumps, shells, faces, loops, coedges, edges,
    vertices, points, curves, surfaces): no solid of the part changed. The step worked on
    other bodies: surfaces, or closed bodies that are no solid of the part at the end.
+   A closed body that a later step removed while it made or changed a solid of the part
+   went into that solid and counts as a solid of the part in every step before (two plates
+   that a Bend joins: `Swing Arm - Left.ipt`, whose `Plate1` and `Plate2` were called
+   unchanged otherwise); so does one that cannot be read.
 4. A `face` or `point` record the step removed was among the records of such a solid before
    the step: changed. (Dividing a face removes neither. Joining two faces into one would be
    called a change here, which errs to the safe side.)
