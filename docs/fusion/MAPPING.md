@@ -1988,6 +1988,10 @@ component stays its solids):
     (232 of `Cable Zip Tie Plate` in the `PrintNC V4` files: 220 s). Refused there, and not
     for a face not found, the history is refused; the command line's message then names that
     feature alone.
+  - **A history of two coils or more** (threads) is asked for up to the second, without it,
+    before the whole of it, by the same rule: a coil joined to a body or cut from it costs
+    SolidCraft more than the rest of the part (`SFU1204` of `CNC-Router v34.f3z`: its
+    `Flächen versetzen1` is refused in 2 s, the whole history takes minutes and over 7 GB).
   - **One that changes no face** (no motion stored, or each face only shifted along itself) is
     left out and named (loss `faces-not-moved`); the check against the stored solid decides.
   - A MoveFace by distances no longer follows them (`move-fixed`).
@@ -2341,7 +2345,9 @@ bodies the first that fails is its reason in the report):
    SolidCraft's check of the solid, not of its measures. Such a base feature stands when 5 holds and
    the exact solid would be no sounder (`no_sounder`): each body of the opened history that
    needs repair (`kind` `needs_repair` in `defects`) equals a stored solid of the component of which
-   SolidCraft says it too, opened without the history (`stored_document`). A solid a later
+   SolidCraft says it too, opened without the history (`stored_document`). SolidCraft checks a solid it
+   reads for the first time beside what is asked next, so the plugin asks again until it says so
+   (`needing_in_time`, at most 200000 times). A solid a later
    feature used up leaves no such body. Otherwise `history-rebuild`. The loss `base-needs-repair`
    names the feature and the first failing test. Kept so on both routes: `CR1220-2`, `cover-preheat
    v2`, `Voron2_Frame_2020_core` (the exact solid needs it too), `Simplified Holder v4` of

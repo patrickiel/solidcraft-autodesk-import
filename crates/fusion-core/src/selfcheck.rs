@@ -29,6 +29,12 @@ pub trait Host {
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Value, String>;
 
+    /// The names under `repair` of the design opened last, asked once more; `None` when the host
+    /// says all there is to say in [`Host::look`].
+    fn repair_now(&mut self) -> Option<Value> {
+        None
+    }
+
     /// The edges of each body of the design that `design` writes, by the body's name, as
     /// `model.edges` gives them.
     fn edges(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
@@ -907,6 +913,29 @@ fn needing(reply: &Value) -> Option<Vec<Value>> {
     Some(solids_apart(reply).0.into_iter().filter(|b| names.contains(&b["name"])).collect())
 }
 
+/// How often [`needing_in_time`] asks SolidCraft again, at most.
+const ASKED_AGAIN: usize = 200_000;
+
+/// The solids of the design that `document` holds that SolidCraft says need repair, as soon as they
+/// make `enough`. SolidCraft checks an imported solid beside what is asked next and says nothing of
+/// it until it is through, so the first time it reads one it is asked again and again
+/// (docs/WORKING-NOTES.md "An imported solid is checked").
+fn needing_in_time(document: &Value, host: &mut dyn Host, enough: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+    let Ok(mut reply) = asked(host, document) else { return Vec::new() };
+    let mut needy = needing(&reply).unwrap_or_default();
+    for _ in 0..ASKED_AGAIN {
+        if enough(&needy) || host.cancelled() {
+            break;
+        }
+        let Some(names) = host.repair_now() else { break };
+        if names != reply["repair"] {
+            reply["repair"] = names;
+            needy = needing(&reply).unwrap_or_default();
+        }
+    }
+    needy
+}
+
 /// Whether each built body of `needy`, which SolidCraft says need repair, is a stored solid of
 /// `want` of its own that needs it too: one of `stored`, the solids opened without a history.
 fn no_sounder(needy: &[Value], want: &[Value], stored: &[Value]) -> bool {
@@ -1079,6 +1108,17 @@ fn up_to_a_moved_face(document: &Value) -> Option<Value> {
     }
     let mut first = document.clone();
     first["features"].as_array_mut()?.truncate(features.iter().position(|f| moves(&f))? + 1);
+    Some(first)
+}
+
+/// The design `document` of one history up to its second coil, without it, when it has two: joined
+/// to a body or cut from it, a thread's coil costs SolidCraft more than all the rest of a part (over
+/// 7 GB for one ball screw), and what is refused before it is refused of the whole history.
+fn up_to_a_second_coil(document: &Value) -> Option<Value> {
+    let features = document["features"].as_array()?;
+    let second = features.iter().enumerate().filter(|(_, f)| f["type"] == "coil").nth(1)?.0;
+    let mut first = document.clone();
+    first["features"].as_array_mut()?.truncate(second);
     Some(first)
 }
 
@@ -1534,10 +1574,10 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
         return out;
     };
     let mut ask = |document: &Value| asked(&mut **host, document);
-    let first = up_to_a_moved_face(&document).map(|first| ask(&first)).filter(|reply| {
-        // refused there, and not for a face to be looked for on the other piece
+    let first = [up_to_a_moved_face(&document), up_to_a_second_coil(&document)].into_iter().flatten().map(|first| ask(&first)).find(|reply| {
+        // refused there, and not for a moved face to be looked for on the other piece
         let why = refusals(reply);
-        !why.is_empty() && !why.contains(": invalid input: no face at ") && out.history.as_ref().is_some_and(|h| names_a_feature(h, &why))
+        out.history.as_ref().is_some_and(|h| !why.is_empty() && names_a_feature(h, &why) && on_the_other_piece(h, &why).is_none())
     });
     let mut reply = first.unwrap_or_else(|| ask(&document));
     if let Some(other) = out.history.as_ref().and_then(|h| on_the_other_piece(h, &refusals(&reply))) {
@@ -1551,7 +1591,6 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
         out.about["loss"] = losses(&other);
         (reply, out.history) = (Ok(again), Some(other));
     }
-    let mut ask = |document: &Value| asked(&mut **host, document);
     let reply = match reply {
         Ok(reply) => reply,
         Err(why) => {
@@ -1592,8 +1631,11 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
     let need = in_need(&reply, usize::MAX);
     if let (false, true) = (need.is_empty(), same.is_ok()) {
         let needy = needing(&reply).unwrap_or_else(|| built.clone());
-        let mut stored = || ask(&stored_document(&name, solids, component)).ok().and_then(|r| needing(&r)).unwrap_or_default();
-        if !needy.is_empty() && !no_sounder(&needy, &want, &stored()) {
+        let mut stands = || {
+            let alike = |stored: &[Value]| no_sounder(&needy, &want, stored);
+            alike(&needing_in_time(&stored_document(&name, solids, component), &mut **host, alike))
+        };
+        if !needy.is_empty() && !stands() {
             out.refuse(true, "history-rebuild", "", repair_refused(&need[0].1), keep);
             return out;
         }
@@ -1665,12 +1707,12 @@ fn repairs_in_design(all: &mut [Decided], reply: &Value, solids: &Value, host: &
         let alike = |a: &Value, b: &Value| ["volume_mm3", "area_mm2"].iter().all(|n| matches!((a[n].as_f64(), b[n].as_f64()), (Some(a), Some(b)) if (a - b).abs() <= REL * a.abs().max(1.0)));
         let built = d.built.iter().flatten();
         let needy: Vec<Value> = built.filter(|b| there.as_ref().is_none_or(|t| t.iter().any(|n| alike(b, n)))).cloned().collect();
-        let mut stored = || {
+        let mut stands = || {
             let document = stored_document(d.about["name"].as_str().unwrap_or_default(), solids, d.component);
-            let reply = host.look(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other)).ok()?;
-            needing(&reply)
+            let alike = |stored: &[Value]| no_sounder(&needy, d.stored.as_deref().unwrap_or_default(), stored);
+            alike(&needing_in_time(&document, host, alike))
         };
-        if !needy.is_empty() && !no_sounder(&needy, d.stored.as_deref().unwrap_or_default(), &stored().unwrap_or_default()) {
+        if !needy.is_empty() && !stands() {
             unsound.push((k, repair_refused(&own[0].1)));
             continue;
         }
@@ -3120,6 +3162,8 @@ mod tests {
     /// Says of the base feature of a history that its solid needs repair, alone or only in
     /// the design, and of the exact solid when `stored`.
     struct Needy {
+        /// How often it says nothing of the exact solid before its check is through.
+        late: usize,
         alone: bool,
         /// Whether the body of the history needs it, or a later feature used that solid up.
         body: bool,
@@ -3142,11 +3186,21 @@ mod tests {
             let mut body = built(if exact { 8.0 } else { self.volume }, [1.0; 3]);
             body["name"] = json!("A (1)");
             let mut reply = json!({ "timeline": timeline, "defects": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [body] });
-            if says && (exact || self.body) {
+            if says && (exact || self.body) && !(exact && self.late > 0) {
                 reply["defects"] = json!([{ "body": "A (1)", "detail": REPAIR, "kind": "needs_repair" }]);
             }
             all_words(&mut reply);
             Ok(reply)
+        }
+
+        fn repair_now(&mut self) -> Option<Value> {
+            self.late = self.late.saturating_sub(1);
+            let mut reply = json!({ "timeline": [], "defects": [] });
+            if self.stored && self.late == 0 {
+                reply["defects"] = json!([{ "body": "A (1)", "detail": REPAIR, "kind": "needs_repair" }]);
+            }
+            all_words(&mut reply);
+            Some(reply["repair"].take())
         }
     }
 
@@ -3160,11 +3214,16 @@ mod tests {
         if let Some(Feature::Extrude { sketch, .. }) = h.features.last_mut() {
             *sketch = 1;
         }
+        let late = std::cell::Cell::new(0);
         let asked = |alone: bool, body: bool, stored: bool, volume: f64| {
-            let got = history(vec![candidate(4, "a", Ok(h.clone()))], &solids, Some(&mut Needy { alone, body, stored, volume }), false);
+            let got = history(vec![candidate(4, "a", Ok(h.clone()))], &solids, Some(&mut Needy { late: late.get(), alone, body, stored, volume }), false);
             let named = got.report["loss"].as_array().unwrap().iter().any(|l| l["code"] == "base-needs-repair" && l["count"] == 1 && l["message"].as_str().unwrap().contains("Base Feature1: solid 'A (1)': needs repair"));
             (got.report["components"][0]["reason"].as_str().unwrap_or("history").to_string(), named)
         };
+        // said of the exact solid only when SolidCraft has checked it: waited for
+        late.set(1000);
+        assert_eq!([true, false].map(|alone| asked(alone, true, true, 8.0)), [("history".to_string(), true), ("history".to_string(), true)]);
+        late.set(0);
         // said of the history alone, as on the command line, or in the design only, as the
         // plugin's `evaluate` can: the same answer
         for alone in [true, false] {
@@ -4127,6 +4186,40 @@ mod tests {
                 assert_eq!(said, reasons);
             }
         }
+    }
+
+    #[test]
+    fn a_history_of_two_coils_is_asked_up_to_the_second_before_the_whole() {
+        /// Refuses the first feature for `why`.
+        struct Coils {
+            why: Option<&'static str>,
+            asked: Vec<usize>,
+        }
+        impl Host for Coils {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                self.asked.push(features.iter().filter(|f| f["type"] == "coil").count());
+                let timeline: Vec<Value> = features.iter().enumerate().map(|(k, f)| json!({ "name": f["name"], "error": self.why.filter(|_| k == 0) })).collect();
+                Ok(json!({ "timeline": timeline, "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(8.0, [1.0; 3])] }))
+            }
+        }
+        let decided = |coils: usize, why| {
+            let mut h = a_history();
+            let coil = |n| Feature::Coil { name: format!("Thread{n} groove"), body: format!("Thread{n} groove"), sketch: 0, base: [0.0; 3], axis: [0.0, 0.0, 1.0], pitch: 1.0, turns: 9.0 };
+            h.features.extend((1..=coils).map(coil));
+            let mut host = Coils { why, asked: Vec::new() };
+            let got = decide(candidate(1, "Part", Ok(h)), &Value::Null, &mut Some(&mut host as &mut dyn Host), false);
+            (got.about["message"].as_str().unwrap_or_default().to_string(), host.asked)
+        };
+        let refused = Some("invalid input: no face at [1, 1, 2]");
+        let one = decided(1, refused);
+        assert_eq!(one.1, [1]);
+        // the same words, and no second coil built
+        assert_eq!(decided(3, refused), (one.0, vec![1]));
+        assert_eq!(decided(3, None), (String::new(), vec![1, 3]));
     }
 
     #[test]

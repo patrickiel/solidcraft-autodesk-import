@@ -4,9 +4,9 @@
 How the importer does on the test corpus, measured after every full run: Inventor's parts and
 assemblies first, Fusion's designs after them. Each system has its own files, runs and numbers.
 
-## Latest: run 78, 27 December 2026
+## Latest: run 80, 29 December 2026
 
-SolidCraft 0.72.1: fillet chains and constraint picks written as it reads them.
+SolidCraft 0.72.1: the same results, asked again with the code of 0.6.1.
 
 ### Parts (.ipt)
 
@@ -14,17 +14,17 @@ SolidCraft 0.72.1: fillet chains and constraint picks written as it reads them.
 
 | Result | Parts | Share |
 |---|---:|---:|
-| **Correct** | **13414** | **75.7 %** |
-| &emsp;Exact | 7415 | 41.9 % |
-| &emsp;Within tolerance | 73 | 0.4 % |
-| &emsp;Import only | 5158 | 29.1 % |
+| **Correct** | **14333** | **80.9 %** |
+| &emsp;Exact | 8212 | 46.4 % |
+| &emsp;Within tolerance | 124 | 0.7 % |
+| &emsp;Import only | 5229 | 29.5 % |
 | &emsp;No solid in the file | 768 | 4.3 % |
-| **Differs (exact solid, no history)** | **3791** | **21.4 %** |
-| **Unchecked or failed** | **511** | **2.9 %** |
-| &emsp;No reference | 435 | 2.5 % |
-| &emsp;Other | 76 | 0.4 % |
+| **Differs (exact solid, no history)** | **3187** | **18.0 %** |
+| **Unchecked or failed** | **196** | **1.1 %** |
+| &emsp;No reference | 135 | 0.8 % |
+| &emsp;Other | 61 | 0.3 % |
 
-Counted by file name instead (11978 distinct parts, each exact only when every copy is): 4646 exact (38.8 %).
+Counted by file name instead (11978 distinct parts, each exact only when every copy is): 5174 exact (43.2 %).
 
 ### Assemblies (.iam)
 
@@ -32,21 +32,21 @@ Counted by file name instead (11978 distinct parts, each exact only when every c
 
 | Result | Assemblies | Share |
 |---|---:|---:|
-| **Exact** | **5926** | **71.4 %** |
-| **Incomplete (occurrences left out)** | **1270** | **15.3 %** |
+| **Exact** | **6163** | **74.2 %** |
+| **Incomplete (occurrences left out)** | **1056** | **12.7 %** |
 | **Differs** | **5** | **0.1 %** |
-| **Unchecked or failed** | **1103** | **13.3 %** |
-| &emsp;No reference | 1034 | 12.5 % |
-| &emsp;Timeout | 26 | 0.3 % |
+| **Unchecked or failed** | **1080** | **13.0 %** |
+| &emsp;No reference | 1009 | 12.2 % |
+| &emsp;Timeout | 28 | 0.3 % |
 | &emsp;Error | 43 | 0.5 % |
 
-Occurrences: 253752 read, 226785 placed, 146 suppressed (not placed, as Inventor shows them), 26393 left out; the most by reason: `part-no-solid` 14267, `part-not-found` 9682, `occurrence-no-document` 2346, `part-solid-refused` 40, `document-inside` 25, `occurrence-no-placement` 18, `weld-beads-not-placed` 15.
+Occurrences: 242829 read, 217071 placed, 146 suppressed (not placed, as Inventor shows them), 25184 left out; the most by reason: `part-no-solid` 13058, `part-not-found` 9682, `occurrence-no-document` 2346, `part-solid-refused` 40, `document-inside` 25, `occurrence-no-placement` 18, `weld-beads-not-placed` 15.
 
-Placed bodies: 336535; 281878 measured, 54090 placement only, 569 not compared.
+Placed bodies: 338106; 282200 measured, 55479 placement only, 429 not compared.
 
-Constraints: 234623 read, 67775 written, 8601 refused by SolidCraft, 158247 not imported.
+Constraints: 232525 read, 71636 written, 6058 refused by SolidCraft, 154831 not imported.
 
-Fully imported (every part in place and itself fully imported): 4262 of the 7437 that hold a solid (57.3 %); shape only 1662, not yet 1513 (of them 2 exact with a part whose answer is not known).
+Fully imported (every part in place and itself fully imported): 4539 of the 7454 that hold a solid (60.9 %); shape only 1613, not yet 1302 (of them 11 exact with a part whose answer is not known).
 
 ## All runs
 
@@ -56,6 +56,8 @@ Newest first. Shares of all parts in that run.
 
 | Run | Date | Parts | Correct | Exact | Import only | Differs | No reference | No solid | Other | Plugin gives history |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 80 | 2026-12-29 | 17716 | **80.9 %** | 46.4 % | 29.5 % | 18.0 % | 0.8 % | 4.3 % | 0.3 % | 47.1 % |
+| 79 | 2026-12-29 | 17716 | **80.9 %** | 46.4 % | 29.5 % | 18.0 % | 0.8 % | 4.3 % | 0.3 % | 47.1 % |
 | 78 | 2026-12-27 | 17716 | **75.7 %** | 41.9 % | 29.1 % | 21.4 % | 2.5 % | 4.3 % | 0.4 % | 42.2 % |
 | 77 | 2026-12-23 | 17716 | **75.5 %** | 41.6 % | 29.1 % | 21.5 % | 2.5 % | 4.3 % | 0.5 % | 42.0 % |
 | 76 | 2026-12-22 | 17716 | **75.4 %** | 41.5 % | 29.1 % | 21.6 % | 2.5 % | 4.3 % | 0.5 % | 41.9 % |
@@ -143,6 +145,8 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 | Run | Date | Assemblies | Exact | Incomplete | Differs | No reference | Timeout | Error | Occurrences placed | Bodies measured | Constraints written | Plugin exact |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 80 | 2026-12-29 | 8304 | **74.2 %** | 12.7 % | 0.1 % | 12.2 % | 0.3 % | 0.5 % | 217071 of 242829 | 282200 of 338106 | 71636 of 232525 | – |
+| 79 | 2026-12-29 | 8304 | **74.2 %** | 12.7 % | 0.1 % | 12.2 % | 0.3 % | 0.5 % | 217341 of 243102 | 282200 of 338106 | 71636 of 232825 | – |
 | 78 | 2026-12-27 | 8304 | **71.4 %** | 15.3 % | 0.1 % | 12.5 % | 0.3 % | 0.5 % | 226785 of 253752 | 281878 of 336535 | 67775 of 234623 | – |
 | 77 | 2026-12-23 | 8304 | **71.3 %** | 15.0 % | 0.1 % | 12.4 % | 0.7 % | 0.5 % | 180446 of 207459 | 200425 of 246976 | 64011 of 233174 | – |
 | 76 | 2026-12-22 | 8304 | **71.3 %** | 15.0 % | 0.1 % | 12.4 % | 0.7 % | 0.5 % | 216232 of 243579 | 200425 of 246976 | 64233 of 233860 | – |
@@ -183,6 +187,8 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 ## What changed
 
+- **Run 80** (`d94f879`): SolidCraft 0.72.1: the same results, asked again with the code of 0.6.1
+- **Run 79** (`8dfbc47`): SolidCraft 0.72.1: more sketches, patterns, revolves and moved stored solids read
 - **Run 78** (`788cc0f`): SolidCraft 0.72.1: fillet chains and constraint picks written as it reads them
 - **Run 77** (`681eccf`): a fillet that builds another body than the file's is asked edge by edge; a history that cannot be read costs the history, not the part
 - **Run 76** (`40d2477`): SolidCraft 0.68.0: the same importer; 5 parts and 6 assemblies no longer exact (4 parts built otherwise, the rest out of time), timeouts retried once
@@ -307,21 +313,22 @@ Runs 1 to 41 measured parts only.
 
 ## Fusion designs (.f3d, .f3z)
 
-A run measures the solids the importer reads from each design, as SolidCraft reads them, then each file written as a design on the command line and opened, and, when the run has that stage, what the plugin gives for each file. Latest: run 16, 28 December 2026, 2433 designs in 694 files.
+A run measures the solids the importer reads from each design, as SolidCraft reads them, then each file written as a design on the command line and opened, and, when the run has that stage, what the plugin gives for each file. Latest: run 17, 29 December 2026, 2433 designs in 694 files.
 
 | Result | Designs | Share |
 |---|---:|---:|
-| **Solids** | 2228 | 91.6 % |
-| Incomplete | 33 | 1.4 % |
-| No reference | 68 | 2.8 % |
-| No solid | 98 | 4.0 % |
-| Timeout | 5 | 0.2 % |
+| **Solids** | 2278 | 93.6 % |
+| Incomplete | 14 | 0.6 % |
+| No reference | 49 | 2.0 % |
+| No solid | 91 | 3.7 % |
+| Timeout | 0 | 0.0 % |
 | Error | 1 | <0.1 % |
 
-45702 solid bodies carried over and read by SolidCraft as written.
+50800 solid bodies carried over and read by SolidCraft as written.
 
 | Run | Date | Designs | Solids | Incomplete | No reference | No solid | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 17 | 2026-12-29 | 2433 | **93.6 %** | 0.6 % | 2.0 % | 3.7 % | 0.0 % | <0.1 % |
 | 16 | 2026-12-28 | 2433 | **91.6 %** | 1.4 % | 2.8 % | 4.0 % | 0.2 % | <0.1 % |
 | 15 | 2026-12-23 | 2433 | **90.8 %** | 1.0 % | 3.6 % | 4.0 % | 0.6 % | <0.1 % |
 | 14 | 2026-12-22 | 2433 | **90.7 %** | 1.0 % | 3.6 % | 4.0 % | 0.6 % | <0.1 % |
@@ -341,10 +348,11 @@ A run measures the solids the importer reads from each design, as SolidCraft rea
 
 ### Opened as designs
 
-Each file written as one design (a `.f3z` with its member designs) and opened in SolidCraft: 33,603 solid bodies in 55,697 places, 31,622 of 35,661 occurrences placed in run 16.
+Each file written as one design (a `.f3z` with its member designs) and opened in SolidCraft: 30,770 solid bodies in 52,671 places, 29,404 of 30,197 occurrences placed in run 17.
 
 | Run | Date | Files | Exact | Incomplete | Differs | No reference | No solid | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 17 | 2026-12-29 | 694 | **85.0 %** | 11.2 % | 0.0 % | 1.0 % | 1.0 % | 1.6 % | 0.1 % |
 | 16 | 2026-12-28 | 694 | **82.4 %** | 13.8 % | 0.0 % | 1.0 % | 1.0 % | 1.6 % | 0.1 % |
 | 15 | 2026-12-23 | 694 | **80.0 %** | 14.7 % | 0.0 % | 1.2 % | 1.0 % | 3.0 % | 0.1 % |
 | 14 | 2026-12-22 | 694 | **79.8 %** | 14.8 % | 0.0 % | 1.2 % | 1.0 % | 3.0 % | 0.1 % |
@@ -360,7 +368,7 @@ Each file written as one design (a `.f3z` with its member designs) and opened in
 | 4 | 2026-12-03 | 691 | **74.7 %** | 22.1 % | 0.0 % | 1.7 % | 1.0 % | 0.1 % | 0.3 % |
 | 3 | 2026-12-03 | 691 | **74.7 %** | 21.4 % | 1.2 % | 1.2 % | 1.0 % | 0.4 % | 0.1 % |
 
-With their feature history in run 16: 236 files whole and 152 in part (2,574 of 3,604 components with solid bodies; 4,198 more components are of base features only and 4,870 in designs that store no history; 8 of those kept equal an approximated stored solid within its tolerance, not exactly); the other files open as their exact solids.
+With their feature history in run 17: 250 files whole and 145 in part (2,651 of 3,567 components with solid bodies; 3,626 more components are of base features only and 3,554 in designs that store no history; 8 of those kept equal an approximated stored solid within its tolerance, not exactly); the other files open as their exact solids.
 
 - **Exact**: every body and occurrence of the file is in the design, each body where its chain of occurrences has it (volume, area and centre of mass of its stored solid).
 - **Incomplete**: what is placed is right; bodies or occurrences are left out, each named.
@@ -368,10 +376,11 @@ With their feature history in run 16: 236 files whole and 152 in part (2,574 of 
 
 ### Through the plugin
 
-Each file imported by the installed plugin and its bodies compared with those the command line places, counted apart from the files opened as designs: 572 of 694 files exact in run 16, 98 incomplete, 9 no reference, 7 no solid, 1 refused, 7 timeout.
+Each file imported by the installed plugin and its bodies compared with those the command line places, counted apart from the files opened as designs: 590 of 694 files exact in run 17, 71 incomplete, 7 no reference, 7 no solid, 1 refused, 18 timeout.
 
 | Run | Date | Files | Exact | Incomplete | Unchecked | Differs | No reference | No solid | Refused | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 17 | 2026-12-29 | 694 | **85.0 %** | 10.2 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 2.6 % | 0.0 % |
 | 16 | 2026-12-28 | 694 | **82.4 %** | 14.1 % | 0.0 % | 0.0 % | 1.3 % | 1.0 % | 0.1 % | 1.0 % | 0.0 % |
 | 15 | 2026-12-23 | 694 | **79.8 %** | 14.1 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 3.9 % | 0.0 % |
 | 14 | 2026-12-22 | 694 | **79.8 %** | 15.3 % | 0.0 % | 0.0 % | 1.7 % | 1.0 % | 0.1 % | 2.0 % | 0.0 % |
@@ -395,6 +404,7 @@ Each file imported by the installed plugin and its bodies compared with those th
 - **Differs**: a body that is not the command line's, or one missing that the report does not name.
 - **Refused**: the import ended with a message and no design.
 
+- **Fusion run 17** (`6a2eadf`): SolidCraft 0.72.1: a base solid that needs repair and two threads in one history, and a first import keeps such a history
 - **Fusion run 16** (`f4c4880`): SolidCraft 0.72.1: histories on healed bodies, extrudes ending at faces, regions from start faces, holes by a second point or on a plane
 - **Fusion run 15** (`681eccf`): histories of more forms: revolves, Split, extrudes of faces, chamfers of two sizes, Combine of base features and Forms, PCB boards
 - **Fusion run 14** (`5264f70`): SolidCraft 0.68.0 (design document solidcraft/96); designs saved in another workspace, a profile whose sketch was changed, blends on ellipse and spline edges, Mirrors of features and about a face; a design of many solids opened whole once

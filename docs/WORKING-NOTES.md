@@ -1091,7 +1091,7 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
   imported: excluded while recovering the remaining faces") and `volume_mm3` is null, from the
   same STEP text (`--emit step`): `2.75 Omni.ipt` (43 solids, the body of 1909 faces, 22435.03 mm³
   on 0.68.0) and `472-1111.ipt` (397 faces, 384499.97 mm³). Their assemblies are NO REFERENCE or
-  INCOMPLETE for that.
+  INCOMPLETE for that. The same on 0.72.1 and 0.76.0; reported as #43651 and #43650.
 - **A refusal costs an opening because `solidcraft-cli run` stops at it.** In one session of
   `solidcraft-cli mcp --headless --in FILE` a refused command leaves the design open and the
   next ones are answered (391 constraints asked, 11 refused, one opening). Not used: the check's
@@ -1253,6 +1253,13 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   line's answers from `out/cache/` and starts with an empty `out/sc-data` gets the
   unhealed bodies in the plugin stage: that, not a change of the importer, made the three
   copies of the file PLUGIN DIFFERS in the first full run with the run's own data folder.
+  **"needs repair" comes late in the same way**: SMLib's check of an imported solid runs on a
+  thread from the moment it is read, no reply says that it is still running, and `defects`
+  names the solid (`needs_repair`) only once it has ended. With an empty data folder, a user's first
+  import, the reply right after `stage` is silent; the same `document.inspect` asked again on the
+  staged design names it as soon as the check is through (`cover-preheat v2.f3d`: about 38000
+  replies, 4 s; `Voron2_Frame.f3d`: at once or nearly). Staged again, the solid stays silent.
+  To test it: an import with an empty `XDG_DATA_HOME`, then the same again.
 - **A STEP file opened alone names a body after the file when its product has a translator's
   name** (`Open CASCADE STEP translator 6.8 1.1.1`, what Open CASCADE writes for a shape
   without a name, and what a component made from such a STEP is called in Fusion): the body
@@ -1423,6 +1430,8 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   rows in a summary mean the cap or `--jobs` is too tight, not that the files got worse. To
   see one headless: `systemd-run --user --scope -p MemoryMax=150M -p MemorySwapMax=0 -p
   OOMPolicy=continue python3 tools/check.py FILE --jobs 1 --out DIR`.
+  A run's own scope needs `-p OOMPolicy=continue` too: without it systemd ends the whole run,
+  not the one file, and the results since its last write are lost.
 - `tools/check.py` on an overloaded machine keeps files that are not slow: run on a machine
   that does nothing else, and take a new timeout of a busy run through `--only-timeouts`.
 - **A timeout is paid in full in every run unless it is marked.** An input `solidcraft-cli` ran
@@ -2460,6 +2469,10 @@ loop".
   axis; the profile is carried along the screw as drawn. A projected sketch line given as the
   axis runs whichever way SolidCraft made it. Turns that touch along a line without overlapping are
   refused ("the result would not be a solid"). No taper and no flat ends.
+- **A coil joined to a body or cut from it is SolidCraft's dearest feature** (0.72.1): one ball
+  screw's threads (`SFU1204` of `CNC-Router v34.f3z`) take minutes and over 7 GB, the 41 features
+  before the second coil 4 s and 0.4 GB. SolidCraft builds everything behind a feature it refused, so
+  a history that is lost early is to be asked for without them first.
 - **A stored bounding box is not the box of the stored solid's edge points** (2026-11-22):
   an assembly's box of a part equals the points on the part's edges in 4 of 5 parts only; a
   sphere, a torus or a spline face reaches beyond its edges, and some boxes include bodies
