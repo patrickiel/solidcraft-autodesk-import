@@ -1918,6 +1918,8 @@ lie on the curve, e.g. where another curve crosses it (`KickplateVessel.ipt`: a 
   disagree). On a circle or on a piece of an arc it is the only thing that tells which of the
   two ways from `start` to `end` is meant.
 - A circle that is a loop by itself has no points: `start` and `end` are 0.
+- A loop can hold a line whose two ends are one place (`Cartridge Stop.ipt` two, `Rivet GB_T
+  1014-1986-2 X 4.ipt` one; about 90 names of the corpus): it adds nothing to the way round.
 - `flags` bit 0x8: set on an **outer** loop (the outline of an area that belongs to the profile),
   clear on an **inner** loop (a hole). Of 1009 inner loops 1004 lie inside an outer loop of the
   same bound. Bit 0x10 is set on some loops; its meaning is not known.
