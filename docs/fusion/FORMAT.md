@@ -3395,8 +3395,8 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
 - **A section `2F3200BA`** (176; class version 1 in 160, 0 in the 16 of older designs:
   the two Sample Files, the Halo files, `Case_Revision 1 v14.f3d`, design `…05206bfd` of
   `MOD_JOINT.f3z`),
-  from offset 19: `00 00`; u32 count and that many points of three f64, cm, in the
-  component's coordinates; in class version 1 a u32 count and that many entries; a
+  from offset 19: `00 00`; u32 count and that many points of three f64, cm (their
+  coordinates: below); in class version 1 a u32 count and that many entries; a
   reference to the loft; a reference to the section's holder `2CA5A1CD`; **u32 the kind of
   what was picked**, which the holder's one selection bears out in all 176:
 
@@ -3408,10 +3408,15 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   | 6 | 4 | `5A1BF548` with a pick `E2CEFD18`: one sketch curve (all in `Design 16 v1.f3d`) |
 
   0, 1 and 5 were not seen. **The points and entries are the points mapped by hand**: none
-  in 171 sections. `CUBIC TORCH v11.f3d` 2679 (a round section of radius 15 mm to a square of
-  20 mm) has four in each of its two sections, as the loft's count says: the quarter points
-  of the round one, each with the parameter 0.5 on one of four curves, and the square's
-  corners, with 1.0 or 0.0 on its lines. An entry is an f64, the place on a curve by the curve's own
+  in 171 sections. `CUBIC TORCH v11.f3d` 2679 (a square of 30 mm to one of
+  20 mm, 180 mm apart) has four in each of its two sections, as the loft's count says: the middles
+  of the first square's sides, each with 0.5 on one of its four lines, and the second's
+  corners, with 1.0 or 0.0 on its lines. The k-th points of all sections belong together: the
+  body it adds is 105000.0 mm³ and 17673.768 mm², exactly the loft ruled between the squares
+  from middle to corner (corner to corner it is 114000 mm³). **The points are not always in the
+  component's coordinates**: there the sketches give (-5, -10, 80) mm for the point stored as
+  (-55, -10, 60), all eight turned by half a turn about y and moved, as one; the curve's id and
+  the parameter give the place. An entry is an f64, the place on a curve by the curve's own
   parameter, a u32 J (1; 2 in one entry of `CNC-Router v34.f3z`) and J records of 40 bytes
   that name the curve as a piece of a profile does: u32 3, u64 the curve's id, u64 a second
   id or 0, three u32 (`1 1 1`; `1 3 4` in the second record of that entry), 8 zero bytes.
