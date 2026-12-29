@@ -512,6 +512,10 @@ struct Point {
     reference: bool,
 }
 
+/// How far (mm) a spline the file keeps in place of a sketch curve may lie from that curve and
+/// still be drawn: the tolerance of an approximated face of the stored solid.
+const NEAR_SPLINE: f64 = 0.01;
+
 /// An ellipse or spline of a sketch as it is drawn: in stored cm.
 struct FreeCurve<'a> {
     /// its sketch points: the ends first, then points on it
@@ -522,7 +526,9 @@ struct FreeCurve<'a> {
     /// what it is called in a loss item
     what: &'static str,
     /// what is not kept of it although it is drawn exactly
-    note: Option<&'static str>,
+    note: Option<String>,
+    /// The mm it can be off the true curve: the file keeps only a spline near that one.
+    near: f64,
     construction: bool,
     projected: bool,
 }
@@ -1254,7 +1260,7 @@ impl<'a> Converter<'a> {
     /// The curve `id` of the store of sketch curves as it lies in the sketch with `frame`
     /// (cm): the store keeps it in the part's space, a spline, and what the sketch shows is
     /// that curve seen along the sketch's normal.
-    fn curve_of_store(&self, id: u32, frame: Option<Frame>, drawn: bool) -> R<Nurbs> {
+    fn curve_of_store(&self, id: u32, frame: Option<Frame>, drawn: bool) -> R<(Nurbs, f64)> {
         let unread = "its shape is not in the sketch but in the part's store of curves";
         let Some(node) = self.m.bytes_of(crate::brep::SOLID_NODE) else {
             return Err(format!("{unread}, which the file does not have"));
@@ -1289,7 +1295,7 @@ impl<'a> Converter<'a> {
         else {
             return Err(format!("{unread}, and is not a spline there"));
         };
-        if tolerance > 0.0 {
+        if tolerance > NEAR_SPLINE {
             return Err(format!(
                 "{unread}, where only a spline near the true curve is kept (within {} mm), not the curve itself",
                 num(tolerance)
@@ -1297,12 +1303,13 @@ impl<'a> Converter<'a> {
         }
         let local: Vec<V3> = points.iter().map(|p| frame.local(*p)).collect();
         let size = local.iter().flatten().fold(1e-3f64, |s, v| s.max(v.abs()));
-        if drawn && local.iter().any(|p| p[2].abs() > 1e-7 * size) {
+        let level = (1e-7 * size).max(tolerance);
+        if drawn && local.iter().any(|p| p[2].abs() > level) {
             return Err(format!(
                 "{unread}, and does not lie in the sketch's plane there"
             ));
         }
-        Ok(Nurbs {
+        let curve = Nurbs {
             degree,
             knots: knots
                 .iter()
@@ -1311,7 +1318,36 @@ impl<'a> Converter<'a> {
                 .collect(),
             weights: weights.unwrap_or_default(),
             points: local.iter().map(|p| [p[0] / 10.0, p[1] / 10.0]).collect(),
-        })
+        };
+        Ok((curve, tolerance))
+    }
+
+    /// The piece of a spline between the two `ends` of its node, which lie on it within `off`
+    /// (cm); none when they do not. Of a closed spline it is the piece that runs from the first
+    /// end to the second the way its parameter rises, all of it when the two are one point, and
+    /// none when that piece runs across the place where the spline starts.
+    fn piece_between(curve: &Nurbs, ends: [V2; 2], off: f64) -> Option<Nurbs> {
+        let flat = Flat::new(curve.clone());
+        let (lo, hi) = flat.range();
+        let place = |p: V2| {
+            let (t, d) = flat.nearest(p, lo, hi);
+            (d <= off).then_some(t)
+        };
+        let (a, b) = (place(ends[0])?, place(ends[1])?);
+        if curve.refused().is_some() {
+            return None;
+        }
+        if flat.closed() && ends[0] == ends[1] {
+            return Some(curve.clone());
+        }
+        let (from, to) = match flat.closed() {
+            true => (a, b),
+            false => (a.min(b), a.max(b)),
+        };
+        if to - from <= 1e-9 * (hi - lo) {
+            return None;
+        }
+        Some(curve.part(from, to))
     }
 
     fn free_curve(&self, number: u32, frame: Option<Frame>) -> Option<R<FreeCurve<'a>>> {
@@ -1336,12 +1372,13 @@ impl<'a> Converter<'a> {
                         return Err("its axes could not be read".into());
                     }
                     let centre = [c.x, c.y];
-                    let common = |curve: Nurbs, ellipse, what, note| FreeCurve {
+                    let common = |curve: Nurbs, ellipse, what, note: Option<&str>| FreeCurve {
                         points,
                         ellipse,
                         curve,
                         what,
-                        note,
+                        note: note.map(str::to_string),
+                        near: 0.0,
                         construction: *construction,
                         projected: projected || *reference,
                     };
@@ -1403,9 +1440,17 @@ impl<'a> Converter<'a> {
             } => {
                 let fit = self.m.type_of(number) == Some(n::FIT_SPLINE);
                 let read = || -> R<FreeCurve<'a>> {
-                    let piece = "only a piece of the stored spline is the curve, and the piece is not worked out";
-                    let from_store;
-                    let curve = match curve {
+                    let piece = "only a piece of the stored spline is the curve, and its ends do not say which";
+                    let end = |k: usize| {
+                        let p = self.point(*points.get(k)?)?;
+                        Some([p.x, p.y])
+                    };
+                    let ends = end(0).zip(end(1));
+                    let far = |a: V2, b: V2| hypot(a[0] - b[0], a[1] - b[1]);
+                    let size_of = |c: &Nurbs| {
+                        c.points.iter().flatten().fold(1e-3f64, |s, v| s.max(v.abs()))
+                    };
+                    let (curve, near) = match curve {
                         Some(curve) => {
                             let (lo, hi) = curve.range();
                             if (range[0] - lo).abs() > 1e-12 * (hi - lo)
@@ -1413,30 +1458,28 @@ impl<'a> Converter<'a> {
                             {
                                 return Err(piece.into());
                             }
-                            curve
+                            (curve.clone(), 0.0)
                         }
                         None => {
-                            from_store =
+                            let (mut c, near) =
                                 self.curve_of_store(*stored, frame, !(projected || *reference))?;
+                            let (a, b) = ends.ok_or(piece)?;
                             // it is the whole spline when the spline ends where the node's ends are
-                            let c = &from_store.points;
-                            let size = c.iter().flatten().fold(1e-3f64, |s, v| s.max(v.abs()));
-                            let (first, last) = (c[0], c[c.len() - 1]);
-                            let at = |k: usize| {
-                                points
-                                    .get(k)
-                                    .and_then(|&p| self.point(p))
-                                    .map(|p| [p.x, p.y])
+                            let off = (1e-6 * size_of(&c)).max(near / 10.0).max(1e-6);
+                            let whole = |c: &Nurbs, a, b| {
+                                far(c.points[0], a) <= off && far(c.points[c.points.len() - 1], b) <= off
                             };
-                            let near = |a: Option<V2>, b: V2| {
-                                a.is_some_and(|a| hypot(a[0] - b[0], a[1] - b[1]) <= 1e-6 * size)
-                            };
-                            let whole = (near(at(0), first) && near(at(1), last))
-                                || (near(at(0), last) && near(at(1), first));
-                            if !whole {
-                                return Err(piece.into());
+                            if !whole(&c, a, b) && !whole(&c, b, a) {
+                                c = Self::piece_between(&c, [a, b], off).ok_or(piece)?;
                             }
-                            &from_store
+                            let last = c.points.len() - 1;
+                            if whole(&c, a, b) || whole(&c, b, a) {
+                                // the curves that go on from it do so at the node's own ends
+                                let (first, end) = if whole(&c, a, b) { (a, b) } else { (b, a) };
+                                c.points[0] = first;
+                                c.points[last] = end;
+                            }
+                            (c, near)
                         }
                     };
                     if let Some(why) = curve.refused() {
@@ -1445,9 +1488,14 @@ impl<'a> Converter<'a> {
                     Ok(FreeCurve {
                         points,
                         ellipse: None,
-                        curve: curve.clone(),
+                        curve,
                         what: "a spline",
-                        note: fit.then_some("it is drawn as the same curve by its control points; its fit points and their handles are not kept"),
+                        note: if near > 0.0 {
+                            Some(format!("the file keeps only a spline near the true curve, within {} mm, and that one is drawn", num(near)))
+                        } else {
+                            fit.then(|| "it is drawn as the same curve by its control points; its fit points and their handles are not kept".to_string())
+                        },
+                        near,
                         construction: *construction,
                         projected: projected || *reference,
                     })
@@ -2720,8 +2768,16 @@ impl<'a> Converter<'a> {
                     st,
                     what,
                     &id,
-                    "SolidCraft is not asked to project an edge that gives an ellipse or a spline"
-                        .into(),
+                    match free.near > 0.0 {
+                        true => format!(
+                            "the file keeps only a spline near the true curve, within {} mm, and \
+                             SolidCraft is not asked to project an edge that gives a spline",
+                            num(free.near)
+                        ),
+                        false => "SolidCraft is not asked to project an edge that gives an ellipse \
+                                  or a spline"
+                            .into(),
+                    },
                 );
             } else if let Some(note) = free.note {
                 self.lose(

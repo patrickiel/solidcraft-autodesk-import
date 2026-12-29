@@ -329,8 +329,13 @@ the 7 nodes of 2008 and 2009 were not compared.
   edge 375 mm above the sketch) and the sketch shows it along its normal. The record's fit
   tolerance is 0 when the spline is the curve and above 0 when it only stays near it (541
   curves in the 227 parts looked at for this, e.g. 0.0018 mm in `Base Plate.ipt`). A node with two different end points on a closed spline, or with ends
-  that are not the spline's, uses a piece of it; where the piece is said was not looked
-  for. Not read: the store of the 2013 files looked at, which lacks the text
+  that are not the spline's, uses a piece of it. The node says no more than its first two
+  points (the range in its curve tail is 0, 0): on a closed spline the piece runs from the
+  first to the second the way the parameter rises (the stored solids: `9 inch Shaft.ipt`
+  nodes 67 and 79, both exact; `korba.ipt` node 82 reads by the same rule, but its history
+  still lacks 4.7 % of the volume, not explained). Two equal ends are the whole closed
+  spline, wherever on it that point lies (`sparFull.ipt` node 188). No piece was seen that
+  runs across the spline's start. Not read: the store of the 2013 files looked at, which lacks the text
   `ASM BinaryFile4` at its start (40 curves); one store of 2019 with a tag byte `09`
   (`Lower Seat Cushion.ipt`); the definition `comp_int_cur` (10 curves).
 

@@ -217,15 +217,20 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
      another curve between the points).
    - a curve of the store of sketch curves (a curve from a formula, a projected edge): the
      store's spline, seen along the sketch's normal (its points are in the part's space),
-     under the same rules, when the store says it is the curve itself (tolerance 0) and it
-     ends at the node's two end points.
+     under the same rules. Its ends are put on the node's two end points, which lie on it
+     within the tolerance of the store (at least 1e-5 mm); when they lie elsewhere on it, it
+     is the piece between them, on a closed spline from the first to the second the way the
+     parameter rises. Where the store keeps only a spline near the true curve (tolerance
+     above 0, at most 0.01 mm) that spline is drawn and the loss (`sketch-entity`, or
+     `projection` for a stand-in, degraded) names the tolerance.
    - one that is reference geometry or has a projection link is drawn as a **stand-in**
      (below): fixed, construction unless a profile uses it, loss `projection` (degraded).
      SolidCraft is not asked to project the edge.
    Not drawn, loss `sketch-entity` (dropped) with the reason: more than 500 control points;
    degree above 9; weights with a degree other than 2; knots that do not start and end with
-   degree + 1 equal ones; only a piece of the stored spline is the curve; the store keeps
-   only a spline near the true curve (its tolerance is named); the store cannot be read or its record is of a
+   degree + 1 equal ones; the node's end points do not
+   lie on the stored spline, or the piece runs across the start of a closed one; the store
+   keeps only a spline more than 0.01 mm off the true curve (its tolerance is named); the store cannot be read or its record is of a
    kind that is not read (the reader's reason is named), or a drawn curve does not lie in
    the sketch's plane there; an
    ellipse whose centre, axes or end points cannot be read. A profile or path that uses such
