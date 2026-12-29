@@ -305,9 +305,18 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
 - `nozzle_probe.f3d`, C-Pattern1: 9084.98345 mm³ and 3338.549 mm² against 9085.03513 and 3337.227.
   The pattern repeats ribs that a later chamfer meets; the file's copies run on to the chamfer's
   cone, SolidCraft repeats the ribs' own tools, and each copy keeps a flat end of 0.052 mm².
-- `Closed_Exhaust_Plate_MM.f3d`, Extrude2 of `NewExhaustMod_M10 v8`: it takes six faces of another
-  component's body, whose outline has splines of degree 5 with weights, which SolidCraft's
-  sketch is not given; linked, they find other faces (1910.29 mm³ against 1283.46).
+- `z_tensioner_bracket_a_x2.f3d`: up to Sweep1 as the file's steps. Fillet1 and `Fillet1 (2)` build
+  16529.0913 mm³ and 6350.673 mm² against 16529.0006 and 6350.780; Fillet3 "the fillet meets a
+  corner of this kind at (-7.888, -1.800, 17.800), which SMLib's blends do not handle yet";
+  Fillet4 "larger than the faces beside its edges allow" at (-13.556, -1.800, 6.800), builds at 0.89999 mm.
+- `Housing` of `Powersports Water Pump Assembly.f3d` (8 copies): Fillet5 "Fillet Surface
+  Computation Failure" (status 1001), and Fillet8.
+- `Z_Chain_Lower_2hole` of `z_chain_lower.f3d`: Fillet20, a corner at (-20.229, -21.000, 3.000) that is
+  "not supported yet"; DeleteFace5 behind it is refused too.
+- `Spur Gear (14 teeth)` of `end effector.f3d` and `ROBOTIC ARM.f3z`: Extrude4 takes ten regions of Sketch42 (the
+  gear's outline in some hundred short splines); SolidCraft finds none at (397.376, 324.173).
+  Without it Extrude6 and Extrude8 take away what the file's steps do. Its copy `(1)`: Extrude5 "a
+  merged vertex needs tolerance 0.000109 to cover its certified gaps".
 - `GT2 Idle pulley` of `T1-toolchanger New assembly.f3z`, Extrude6 (a join): the same volume and area; the
   file has one body of two pieces, SolidCraft two bodies.
 - `SeatLeft` of `TinyEngineer`, Extrude2: the stored body is cut by a sliver region (0.455 mm³) that
