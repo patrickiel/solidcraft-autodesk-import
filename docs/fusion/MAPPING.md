@@ -2345,7 +2345,9 @@ bodies the first that fails is its reason in the report):
    SolidCraft's check of the solid, not of its measures. Such a base feature stands when 5 holds and
    the exact solid would be no sounder (`no_sounder`): each body of the opened history that
    needs repair (`kind` `needs_repair` in `defects`) equals a stored solid of the component of which
-   SolidCraft says it too, opened without the history (`stored_document`). A solid a later
+   SolidCraft says it too, opened without the history (`stored_document`). SolidCraft checks a solid it
+   reads for the first time beside what is asked next, so the plugin asks again until it says so
+   (`needing_in_time`, at most 200000 times). A solid a later
    feature used up leaves no such body. Otherwise `history-rebuild`. The loss `base-needs-repair`
    names the feature and the first failing test. Kept so on both routes: `CR1220-2`, `cover-preheat
    v2`, `Voron2_Frame_2020_core` (the exact solid needs it too), `Simplified Holder v4` of

@@ -1253,6 +1253,13 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   line's answers from `out/cache/` and starts with an empty `out/sc-data` gets the
   unhealed bodies in the plugin stage: that, not a change of the importer, made the three
   copies of the file PLUGIN DIFFERS in the first full run with the run's own data folder.
+  **"needs repair" comes late in the same way**: SMLib's check of an imported solid runs on a
+  thread from the moment it is read, no reply says that it is still running, and `defects`
+  names the solid (`needs_repair`) only once it has ended. With an empty data folder, a user's first
+  import, the reply right after `stage` is silent; the same `document.inspect` asked again on the
+  staged design names it as soon as the check is through (`cover-preheat v2.f3d`: about 38000
+  replies, 4 s; `Voron2_Frame.f3d`: at once or nearly). Staged again, the solid stays silent.
+  To test it: an import with an empty `XDG_DATA_HOME`, then the same again.
 - **A STEP file opened alone names a body after the file when its product has a translator's
   name** (`Open CASCADE STEP translator 6.8 1.1.1`, what Open CASCADE writes for a shape
   without a name, and what a component made from such a STEP is called in Fusion): the body
