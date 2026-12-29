@@ -780,6 +780,22 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 out.push(command("sheet.fold", Value::Object(params)));
             }
+            Step::CopyFaces(s) => out.push(command(
+                "surface.offset",
+                json!({ "faces": s.faces, "distance": "0", "body_name": s.name, "name": s.name }),
+            )),
+            Step::Thicken(s) => {
+                let operation = match s.operation {
+                    Operation::New => "new",
+                    Operation::Cut => "cut",
+                    Operation::Join => "join",
+                    Operation::Intersect => "intersect",
+                };
+                let mut params = object(json!({ "bodies": [s.faces], "thickness": s.thickness,
+                                                "operation": operation, "name": s.name }));
+                bodies(part, &s.name, &mut params);
+                out.push(command("surface.thicken", Value::Object(params)));
+            }
             Step::OffsetFaces(s) => out.push(command(
                 "solid.offset_face",
                 json!({ "faces": s.faces, "body": s.body, "distance": s.distance, "name": s.name }),
@@ -1754,6 +1770,48 @@ mod tests {
             Some(&json!({ "command": "solid.combine", "params": {
                 "target": "Solid1", "tools": ["Solid2", "Solid3"], "operation": "join",
                 "keep_tools": false, "name": "Combine1" } }))
+        );
+    }
+
+    /// The copy of the faces is the body the thicken names (MAPPING.md "Thicken").
+    #[test]
+    fn writes_a_thicken() {
+        use crate::model::{Operation, Step};
+        let mut part = crate::model::tests::sample();
+        for step in [
+            Step::CopyFaces(crate::model::CopyFaces {
+                name: "Thicken1_faces".into(),
+                faces: vec![[1.0, 2.0, 3.0]],
+            }),
+            Step::Thicken(crate::model::Thicken {
+                name: "Thicken1".into(),
+                faces: "Thicken1_faces".into(),
+                thickness: "-(d9)".into(),
+                operation: Operation::Cut,
+            }),
+        ] {
+            part.steps.push(step);
+        }
+        assert_eq!(part.steps.last().unwrap().needs(), ["Thicken1_faces"]);
+        part.bodies.insert(
+            "Thicken1".into(),
+            crate::model::StepBodies {
+                makes: None,
+                works_on: vec!["Solid1".into()],
+            },
+        );
+        let mut commands = super::write(&part, "p");
+        let (thicken, copy) = (commands.pop().unwrap(), commands.pop().unwrap());
+        assert_eq!(
+            copy,
+            json!({ "command": "surface.offset", "params": { "faces": [[1.0, 2.0, 3.0]],
+                    "distance": "0", "body_name": "Thicken1_faces", "name": "Thicken1_faces" } })
+        );
+        assert_eq!(
+            thicken,
+            json!({ "command": "surface.thicken", "params": { "bodies": ["Thicken1_faces"],
+                    "thickness": "-(d9)", "operation": "cut", "name": "Thicken1",
+                    "targets": ["Solid1"] } })
         );
     }
 

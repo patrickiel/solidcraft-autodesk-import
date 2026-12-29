@@ -774,7 +774,7 @@ pub fn summary(part: &model::Part) -> Value {
         "release": { "major": r.major, "year": r.year, "schema": r.schema },
         "layout": part.layout,
         "health": { "nodes": h.nodes, "decoded": h.decoded, "failed": h.failed, "failed_types": h.failed_types, "unnamed_types": h.unnamed_types },
-        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "coil": c.coil, "loft": c.loft, "split": c.split, "move": c.moved, "scale": c.scaled, "delete face": c.deleted, "move face": c.moved_faces, "offset face": c.offset_faces, "combine": c.combine, "sculpt": c.sculpt, "draft": c.draft, "unsupported": c.unsupported },
+        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "coil": c.coil, "loft": c.loft, "split": c.split, "move": c.moved, "scale": c.scaled, "delete face": c.deleted, "move face": c.moved_faces, "offset face": c.offset_faces, "thicken": c.thicken, "combine": c.combine, "sculpt": c.sculpt, "draft": c.draft, "unsupported": c.unsupported },
         "not_carried_over": not_carried_over(part),
         "bbox_only": part.file_bbox,
         // what the file gives; a design document holds it as its component's appearance

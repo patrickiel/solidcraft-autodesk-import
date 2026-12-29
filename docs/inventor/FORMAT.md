@@ -1656,7 +1656,7 @@ one, 2015 to 2026): faces moved along their own normals. 18 properties, the same
 | 12 | `90874d26` | `RDxVar…`, 10 mm: not used by what the feature does |
 | 13, 14 | `a3b0404c`, `637b1cc1` | 3, 0, as in a shell |
 | 15 | `0e6870ae` | the body the faces are on |
-| 16, 17 | `90874d28` | 1, 0 |
+| 16, 17 | `90874d28` | 1 (the faces beside the moved ones are drawn along, see "Thicken"), 0 |
 
 - **What the number means** stands in the drawn dimension `797737b1`: points and directions of
   the drawing (not worked out; 95 to 167 bytes), and at the end a u8 and the reference to the
@@ -1669,6 +1669,37 @@ one, 2015 to 2026): faces moved along their own normals. 18 properties, the same
   20 do; the other two (`FAB-P0048 - Wedge Only Mt Upper.ipt` `Size1`, 1.5 mm) are gone after it.
   The 8 features on spline faces (`plastic_case_3.2_TOP.ipt`, `plastic_case_TOP_reserve.ipt`)
   were not compared. `FAB-P0033- Filter Cube- Emission.ipt` `Size1` has no step in the history.
+
+**Thicken** (`ecf48172`, label `Thicken`; 2026-12-29, 217 features of 63 differently named parts):
+a layer of one thickness on faces, or faces moved. 18 properties laid out as those of Size
+(`OffsetSrf`, `9ef02ca8`, has the same layout; not studied):
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `eff2257a` or 0 | the faces: one set `bf8b8868` in every feature, its face collection and **its own parameter, the thickness that counts**; 0 where a whole surface is thickened |
+| 1 | `729abe28` | operation: 1 new body, 2 cut, 3 join, 4 intersect |
+| 2 | `90874d28` | 1: against the faces' outward normal, into the solid; with 2, 3 and 4 all 0: outward |
+| 3, 4 | `90874d28` | not worked out: 3 in `spoon.ipt` `Thicken1` (new body) and, with 7, `474-5906-2.ipt` `Thicken3` (intersect); 4 in the five of `mouse.ipt` (new bodies) |
+| 5 | `90874d47` or 0 | the body it works on |
+| 6 | `90874d26` or 0 | the number of the dialog: **not** the thickness where it differs from the set's |
+| 7 | `90874d28` | 1: a whole surface body is thickened, and property 0 is empty |
+| 9 | `d83ef271` | notes, as Size |
+| 12 | `90874d26` | `RDxVar…`, 10 mm, not used |
+| 13, 14 | `a3b0404c`, `637b1cc1` | as Size |
+| 15 | `0e6870ae` | bodies |
+| 16 | `90874d28` | 1 in 60, joins all: **the faces move and the ones beside them are drawn along**, as Size does; 0: a layer of straight walls stands on the faces |
+| 10, 17 | `90874d28` | 0 |
+
+- **The set's parameter counts.** In 184 of the 201 features with both numbers they are equal; in
+  the other 17 the stored solid follows the set's: `MGN9 Rail 400mm.ipt` `Thicken1` has 145 there
+  and 150 in property 6, and the new plane stands at 145; `BeamsplitterMounttoPolarisPinAdapt…`
+  `Thicken1` 5.08 against 2.54. Two parts (`Switch Mold_RG`, `CE-7.1.1_RG`) have no property 6.
+- **Sides**, by the planes new after the step: `Tread.ipt` +9.525, `AngleMount.ipt` +5.08 with no
+  flag; `grommet.ipt`, a cut with property 2, -0.25; `FAB-P0050 - Wedge Only Mt Lower.ipt`, a join
+  with property 2, -0.6 (material goes although it is a join).
+- **Property 16.** `polea sesion 2.ipt` (two of 10 mm) and `FAB-P0050` are exactly the stored solid
+  with the faces moved, and 0.3 % and 1.1 % off with a layer added or taken. Where the walls
+  beside the face stand square to it the two give the same (`MGN9 Rail 400mm.ipt`).
 
 **Combine** (`336723c0`; 2026-12-25, the 94 features of the 54 differently named parts that have
 one, 2012 to 2027): one body joined with others, cut by them or intersected with them. Four

@@ -955,6 +955,29 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     ),
                 )
             }
+            Step::CopyFaces(s) => (
+                &s.name,
+                object(
+                    json!({ "type": "surface_offset", "faces": s.faces, "distance": "0",
+                            "corners": "extended", "stays_surface": true,
+                            "body_names": [s.name], "requested_body_names": [s.name] }),
+                ),
+            ),
+            Step::Thicken(s) => {
+                let operation = match s.operation {
+                    Operation::New => "new_body",
+                    Operation::Cut => "cut",
+                    Operation::Join => "join",
+                    Operation::Intersect => "intersect",
+                };
+                (
+                    &s.name,
+                    object(
+                        json!({ "type": "thicken", "bodies": [s.faces], "thickness": s.thickness,
+                                "symmetric": false, "operation": operation }),
+                    ),
+                )
+            }
             Step::OffsetFaces(s) => (
                 &s.name,
                 object(
@@ -1127,7 +1150,12 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 feature.insert("body_names".into(), json!([body]));
             }
             if !b.works_on.is_empty() {
-                feature.insert("participants".into(), json!(b.works_on));
+                // a thicken saves them under the command's own word
+                let key = match step {
+                    Step::Thicken(_) => "targets",
+                    _ => "participants",
+                };
+                feature.insert(key.into(), json!(b.works_on));
             }
         }
         ids.insert(name, id);
@@ -2638,6 +2666,47 @@ pub(crate) mod tests {
     }
 
     /// As SolidCraft saves solid.offset_face.
+    /// As SolidCraft 0.72.1 saves the two commands of a thicken (MAPPING.md "Thicken").
+    #[test]
+    fn writes_a_thicken() {
+        let mut part = crate::model::tests::sample();
+        for step in [
+            Step::CopyFaces(crate::model::CopyFaces {
+                name: "Thicken1_faces".into(),
+                faces: vec![[1.0, 2.0, 3.0]],
+            }),
+            Step::Thicken(crate::model::Thicken {
+                name: "Thicken1".into(),
+                faces: "Thicken1_faces".into(),
+                thickness: "-(d9)".into(),
+                operation: Operation::Cut,
+            }),
+        ] {
+            part.steps.push(step);
+        }
+        assert_eq!(part.steps.last().unwrap().needs(), ["Thicken1_faces"]);
+        part.bodies.insert(
+            "Thicken1".into(),
+            crate::model::StepBodies {
+                makes: None,
+                works_on: vec!["Solid1".into()],
+            },
+        );
+        let d = write(&part, "plate").json;
+        assert_eq!(
+            d["features"][3],
+            json!({ "type": "surface_offset", "faces": [[1.0, 2.0, 3.0]], "distance": "0",
+                    "corners": "extended", "stays_surface": true, "id": 4, "name": "Thicken1_faces",
+                    "body_names": ["Thicken1_faces"], "requested_body_names": ["Thicken1_faces"] })
+        );
+        assert_eq!(
+            d["features"][4],
+            json!({ "type": "thicken", "bodies": ["Thicken1_faces"], "thickness": "-(d9)",
+                    "symmetric": false, "operation": "cut", "targets": ["Solid1"], "id": 5,
+                    "name": "Thicken1" })
+        );
+    }
+
     #[test]
     fn writes_offset_faces() {
         let mut part = crate::model::tests::sample();

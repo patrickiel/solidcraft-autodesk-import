@@ -80,6 +80,8 @@ pub const CLASS_BASE: &str = "2d11a90c";
 pub const CLASS_COMBINE: &str = "336723c0";
 /// The direct edit `Size`.
 pub const CLASS_SIZE: &str = "99316e46";
+/// `Thicken`.
+pub const CLASS_THICKEN: &str = "ecf48172";
 pub const CLASS_DERIVED_BODY: &str = "eecb298e";
 /// The history entry of an imported file and the holder of its base feature below it.
 pub const IMPORTED_FILE: &str = "fbc6c635";

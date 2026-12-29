@@ -72,6 +72,7 @@ pub struct Counts {
     pub deleted: usize,
     pub moved_faces: usize,
     pub offset_faces: usize,
+    pub thicken: usize,
     pub combine: usize,
     pub sculpt: usize,
     pub draft: usize,
@@ -299,6 +300,8 @@ pub enum Step {
     DeleteFaces(DeleteFaces),
     MoveFace(MoveFace),
     OffsetFaces(OffsetFaces),
+    CopyFaces(CopyFaces),
+    Thicken(Thicken),
     Combine(Combine),
     Draft(Draft),
     Sheet(Sheet),
@@ -848,6 +851,8 @@ impl Step {
             Step::DeleteFaces(s) => &s.name,
             Step::MoveFace(s) => &s.name,
             Step::OffsetFaces(s) => &s.name,
+            Step::CopyFaces(s) => &s.name,
+            Step::Thicken(s) => &s.name,
             Step::Combine(s) => &s.name,
             Step::Draft(s) => &s.name,
             Step::Sheet(s) => &s.name,
@@ -875,6 +880,7 @@ impl Step {
             Step::Mirror(s) => s.features.iter().map(String::as_str).collect(),
             Step::Pattern(s) => s.features.iter().map(String::as_str).collect(),
             Step::Remove(s) => vec![&s.split],
+            Step::Thicken(s) => vec![&s.faces],
             Step::Sketch(_)
             | Step::Fillet(_)
             | Step::Chamfer(_)
@@ -885,6 +891,7 @@ impl Step {
             | Step::DeleteFaces(_)
             | Step::MoveFace(_)
             | Step::OffsetFaces(_)
+            | Step::CopyFaces(_)
             | Step::Combine(_)
             | Step::Draft(_)
             | Step::Sheet(_)
@@ -923,13 +930,33 @@ pub struct Along {
     pub keeps: V3,
 }
 
-/// Bodies taken out of the part: the piece a split that trims a solid cuts off.
+/// A copy of faces of a body as a surface body of the same name (MAPPING.md "Thicken").
+#[derive(Debug, Clone, PartialEq)]
+pub struct CopyFaces {
+    pub name: String,
+    /// A point on each face.
+    pub faces: Vec<V3>,
+}
+
+/// A surface given a thickness (MAPPING.md "Thicken").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Thicken {
+    pub name: String,
+    /// The name of the surface body, which is that of the step that copies the faces.
+    pub faces: String,
+    /// An expression; negative against the normals of the faces.
+    pub thickness: String,
+    pub operation: Operation,
+}
+
+/// Bodies taken out of the part: the piece a split that trims a solid cuts off, the surface a
+/// thicken was made from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Remove {
     pub name: String,
     /// The names of the bodies.
     pub bodies: Vec<String>,
-    /// The name of the split that made them.
+    /// The name of the step that made them.
     pub split: String,
 }
 

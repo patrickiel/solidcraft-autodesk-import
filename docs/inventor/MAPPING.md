@@ -1324,6 +1324,22 @@ behind an earlier feature that is lost (22) or have no step (1). With SolidCraft
 `gt2-20t-6-5.ipt` is exact; three steps in three parts are refused, `Size3` of `ASF-10001` one of
 them (the solid is right without it).
 
+**Thicken** of a solid's faces (FORMAT.md "Thicken"), by property 16:
+
+- 1: the faces move → `solid.offset_face` as for Size, `distance` the set's parameter, negative
+  with property 2.
+- 0: three steps, for SolidCraft thickens whole surface bodies only: `NAME_faces`,
+  `surface.offset {faces, distance: "0", body_name}` (a copy of the faces); `NAME`,
+  `surface.thicken {bodies: [NAME_faces], thickness, operation}`; `NAME_done`, `solid.remove` of
+  the copy (loss `thicken-by-copy`, degraded). Document: `{"type": "surface_offset", …,
+  "stays_surface": true}` and `{"type": "thicken", …}`, the bodies it works on under `targets`.
+- Not carried over (`feature-error`): a surface thickened (surfaces are not carried over),
+  property 3 or 4, an intersection, several sets of faces, a feature after one that is lost.
+
+With SolidCraft 0.72.1 exact with history on both routes: `Tread`, `AngleMount`, `MGN9 Rail 400mm`,
+`RAMPSDrakon_Base`, `472-2921_RHALF`, `polea sesion 2`, `FAB-P0050 - Wedge Only Mt Lower`. SolidCraft
+refuses seven joined faces of `Aluminum Sheet.ipt` ("result is not a closed solid").
+
 **Face Draft** (FORMAT.md "Face Draft") → `solid.draft {faces, angle, neutral: {origin, normal},
 pull, body, name}` (document: `{"type": "draft", faces, angle, neutral: {"type": "custom", plane},
 pull, body}`). Faces, their points and the body's name as for moved faces.

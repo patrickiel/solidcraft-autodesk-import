@@ -427,6 +427,7 @@ enum Kind {
     DeleteFaces,
     MoveFaces,
     OffsetFaces,
+    Thicken,
     /// bodies joined, cut or intersected
     Combine,
     /// what lies on one side of a surface taken off a body
@@ -5625,6 +5626,8 @@ impl<'a> Converter<'a> {
             Some(Kind::MoveFaces)
         } else if class == Some(n::CLASS_SIZE) && at(0) == Some(n::THICKNESS_SETS) {
             Some(Kind::OffsetFaces)
+        } else if class == Some(n::CLASS_THICKEN) && properties.len() == 18 {
+            Some(Kind::Thicken)
         } else if class == Some(n::CLASS_COMBINE) && at(0) == Some(n::SPLIT_BODY) {
             Some(Kind::Combine)
         } else if at(0) == Some(n::SCULPT_TOOLS)
@@ -5738,7 +5741,7 @@ impl<'a> Converter<'a> {
                 Body::Feature { properties }
                     if matches!(
                         self.kind_of(r),
-                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces | Kind::Fold | Kind::BendPart)
+                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces | Kind::Thicken | Kind::Fold | Kind::BendPart)
                     ) =>
                 {
                     properties
@@ -5907,6 +5910,7 @@ impl<'a> Converter<'a> {
                 Kind::DeleteFaces => "delete face",
                 Kind::MoveFaces => "move face",
                 Kind::OffsetFaces => "direct edit, size",
+                Kind::Thicken => "thicken",
                 Kind::Combine => "combine",
                 Kind::Sculpt => "sculpt",
                 Kind::Draft => "face draft",
@@ -6018,7 +6022,11 @@ impl<'a> Converter<'a> {
                 }
                 (Kind::OffsetFaces, Body::Feature { properties }) => {
                     self.out.counts.offset_faces += 1;
-                    self.offset_faces(f.number, properties, &name)
+                    self.offset_faces(f.number, properties, &name, None)
+                }
+                (Kind::Thicken, Body::Feature { properties }) => {
+                    self.out.counts.thicken += 1;
+                    self.thicken(f.number, properties, &name)
                 }
                 (Kind::Draft, Body::Feature { properties }) => {
                     self.out.counts.draft += 1;
@@ -6086,6 +6094,8 @@ impl<'a> Converter<'a> {
                         Step::DeleteFaces(x) => Some(x.name.clone()),
                         Step::MoveFace(x) => Some(x.name.clone()),
                         Step::OffsetFaces(x) => Some(x.name.clone()),
+                        Step::CopyFaces(x) => Some(x.name.clone()),
+                        Step::Thicken(x) => Some(x.name.clone()),
                         Step::Combine(x) => Some(x.name.clone()),
                         Step::Draft(x) => Some(x.name.clone()),
                         Step::Sheet(_) | Step::Unfold(_) => None,
@@ -6225,6 +6235,7 @@ impl<'a> Converter<'a> {
                     Step::Coil(x) => Some((x.name.clone(), x.operation)),
                     Step::Sweep(x) => Some((x.name.clone(), x.operation)),
                     Step::Loft(x) => Some((x.name.clone(), x.operation)),
+                    Step::Thicken(x) => Some((x.name.clone(), x.operation)),
                     Step::Contour(x) => Some((x.name.clone(), Operation::New)),
                     Step::Hole(x) => Some((x.name.clone(), Operation::Cut)),
                     _ => None,
@@ -6262,6 +6273,7 @@ impl<'a> Converter<'a> {
                         Step::Coil(x) => x.operation = Operation::New,
                         Step::Sweep(x) => x.operation = Operation::New,
                         Step::Loft(x) => x.operation = Operation::New,
+                        Step::Thicken(x) => x.operation = Operation::New,
                         _ => {}
                     }
                 }
@@ -6410,6 +6422,7 @@ impl<'a> Converter<'a> {
                 Step::Coil(x) => Some((&x.name, x.operation)),
                 Step::Sweep(x) => Some((&x.name, x.operation)),
                 Step::Loft(x) => Some((&x.name, x.operation)),
+                Step::Thicken(x) => Some((&x.name, x.operation)),
                 _ => None,
             }
         }
@@ -6540,6 +6553,7 @@ impl<'a> Converter<'a> {
                     Some((x.name.clone(), x.profiles.len() == 1))
                 }
                 Step::Loft(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
+                Step::Thicken(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
                 Step::Coil(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
                 Step::Contour(x) => Some((x.name.clone(), true)),
                 _ => None,
@@ -7464,11 +7478,136 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// Faces of a solid given a thickness, joined to it, cut from it or made a body of their
+    /// own (FORMAT.md "Thicken", MAPPING.md the same): a copy of the faces is thickened, then
+    /// taken away.
+    fn thicken(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let unread = "the faces it thickens could not be read";
+        let flag = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(&Body::Boolean { value }) => Ok(value),
+            _ => Err("its settings could not be read".to_string()),
+        };
+        let inward = flag(2)?;
+        if flag(7)? || properties.first() == Some(&0) {
+            return Err("it thickens a surface, and surfaces are not carried over".into());
+        }
+        if flag(3)? || flag(4)? {
+            return Err("the side it thickens to is one no file seen explains".into());
+        }
+        let operation = match self.prop(properties, 1, n::OPERATION).map(|r| &r.body) {
+            Some(Body::Enum { value: 1 }) => Operation::New,
+            Some(Body::Enum { value: 2 }) => Operation::Cut,
+            Some(Body::Enum { value: 3 }) => Operation::Join,
+            _ => return Err("what it does with the solid is not understood".into()),
+        };
+        // the faces themselves move, the ones beside them drawn along
+        if flag(16)? {
+            if operation != Operation::Join {
+                return Err("what it does with the solid is not understood".into());
+            }
+            return self.offset_faces(number, properties, name, Some(inward));
+        }
+        let sets = match self.prop(properties, 0, n::THICKNESS_SETS).map(|r| &r.body) {
+            Some(Body::ThicknessSets { sets }) => sets,
+            _ => return Err(unread.into()),
+        };
+        let [set] = sets[..] else {
+            return Err(format!("it has {} sets of faces, and one is read", sets.len()));
+        };
+        let Some(&Body::FaceSet { faces, parameter }) =
+            m.get_as(set, n::FACE_SET).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        let Some(Body::FaceCollection { items }) =
+            m.get_as(faces, n::FACE_COLLECTION).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        self.parameter_value(parameter)
+            .filter(|v| *v > 0.0)
+            .ok_or("its thickness could not be read")?;
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it thickens cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "thickens")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let index = m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it thickens faces of cannot be read from the file ({why})")
+        })?;
+        if around.before.is_empty() {
+            return Err("it thickens a surface, and surfaces are not carried over".into());
+        }
+        let found = named_faces(&ids, &around.before, "thickens")?;
+        let faces: Vec<V3> = found.iter().map(|(_, _, p)| *p).collect();
+        let thickness = self.typed(Amount::Given(0), &[parameter], " mm").0;
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        // where they were there is no face any more, unless the thickness is a body of its own
+        if operation != Operation::New {
+            self.opened.extend(faces.iter().copied());
+        }
+        let (copied, removed) = (format!("{name}_faces"), format!("{name}_done"));
+        self.out.steps.push(Step::CopyFaces(CopyFaces {
+            name: copied.clone(),
+            faces,
+        }));
+        self.out.steps.push(Step::Thicken(Thicken {
+            name: name.to_string(),
+            faces: copied.clone(),
+            thickness: if inward {
+                format!("-({thickness})")
+            } else {
+                thickness
+            },
+            operation,
+        }));
+        self.out.steps.push(Step::Remove(Remove {
+            name: removed.clone(),
+            bodies: vec![copied.clone()],
+            split: copied.clone(),
+        }));
+        let mut built = Built::new(name, Kind::Thicken);
+        built.operation = Some(operation);
+        self.built.push((number, built));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is one feature in the file; here it is three steps: the faces are copied \
+                 as a surface ({copied}), the surface is thickened, and the copy is taken away \
+                 ({removed})"
+            ),
+            "thicken-by-copy",
+        );
+        Ok(())
+    }
+
     /// The direct edit `Size`: faces moved along their normals by a distance, or a cylinder
     /// given a new diameter (FORMAT.md "Direct edit Size", MAPPING.md "Size").
-    fn offset_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+    /// `thickened`: it is a thicken that moves faces instead, and whether inward.
+    fn offset_faces(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        thickened: Option<bool>,
+    ) -> R<()> {
         let m = self.m;
-        let unread = "the faces it sizes could not be read";
+        let unread = "the faces it moves could not be read";
         let sets = match self.prop(properties, 0, n::THICKNESS_SETS).map(|r| &r.body) {
             Some(Body::ThicknessSets { sets }) => sets,
             _ => return Err(unread.into()),
@@ -7511,12 +7650,12 @@ impl<'a> Converter<'a> {
         }
         if self.unfaithful {
             return Err(
-                "an earlier feature is not carried over, so the faces it sizes cannot be \
+                "an earlier feature is not carried over, so the faces it moves cannot be \
                  picked on the body"
                     .into(),
             );
         }
-        let ids = self.face_ids(items, "sizes")?;
+        let ids = self.face_ids(items, "moves")?;
         if ids.is_empty() {
             return Err("it names no face".into());
         }
@@ -7526,22 +7665,29 @@ impl<'a> Converter<'a> {
             .ok_or("it could not be read")?;
         let around = self.around_of(index);
         let around = (*around).as_ref().map_err(|why| {
-            format!("the body it sizes faces of cannot be read from the file ({why})")
+            format!("the body it moves faces of cannot be read from the file ({why})")
         })?;
-        let found = named_faces(&ids, &around.before, "sizes")?;
+        let found = named_faces(&ids, &around.before, "moves")?;
         let named = self.bodies_named(properties).unwrap_or_default();
         let body = match self.names_known(&named).as_deref() {
             Some([body]) => body.clone(),
             _ => {
                 return Err(
-                    "the body it sizes faces of has no name here that SolidCraft knows it by: \
+                    "the body it moves faces of has no name here that SolidCraft knows it by: \
                      the feature that made it is not carried over or made it in several \
                      pieces, or it was joined from several bodies"
                         .into(),
                 )
             }
         };
+        let measure = match thickened {
+            Some(_) => Some(0),
+            None => measure,
+        };
         let distance = match measure {
+            Some(0) if thickened == Some(true) => {
+                format!("-({})", self.typed(Amount::Given(0), &[parameter], " mm").0)
+            }
             Some(0) => self.typed(Amount::Given(0), &[parameter], " mm").0,
             Some(3) => {
                 let mut radii = found.iter().map(|(solid, face, _)| outward_radius(solid, face));
