@@ -786,6 +786,36 @@ fn eval_rolled_once(folder: &Path, file: &str, after: u64) -> (Result<String, St
     }
 }
 
+/// `model.faces` of each of `bodies` in the design `file` with its timeline rolled to just
+/// after the feature `after`, or why there is no answer; and whether the program ran to its end.
+fn faces_once(folder: &Path, file: &str, after: u64, bodies: &[String]) -> (Value, bool) {
+    let (script, out) = (format!("{file}.faces.json"), format!("{file}.faces.out.json"));
+    let mut commands = vec![json!({ "command": "timeline.roll_to", "params": { "feature": after } })];
+    commands.extend(bodies.iter().map(|b| json!({ "command": "model.faces", "params": { "body": b } })));
+    if let Err(e) = std::fs::write(folder.join(&script), Value::from(commands).to_string()) {
+        return (json!({ "error": format!("{script}: {e}") }), false);
+    }
+    let _ = std::fs::remove_file(folder.join(&out));
+    let run = output(Command::new(CLI).current_dir(folder).args([
+        "run", &script, "--in", file, "--results", "--json-out", &out, "--quiet", "--allow-errors",
+    ]));
+    let replies = std::fs::read(folder.join(&out))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok());
+    let _ = std::fs::remove_file(folder.join(&script));
+    let _ = std::fs::remove_file(folder.join(&out));
+    match (run, replies) {
+        (Err(e), _) => (json!({ "error": format!("{CLI}: {e}") }), false),
+        (Ok(run), Some(replies)) if replies.len() == bodies.len() + 1 => {
+            (json!({ "faces": replies[1..] }), run.status.code().is_some())
+        }
+        (Ok(run), _) => (
+            json!({ "error": failure(&run.stderr, &run.stdout) }),
+            run.status.code().is_some(),
+        ),
+    }
+}
+
 /// `solidcraft-cli` as the plugin's host (`selfcheck::Host`): the plugin stages a document
 /// through `evaluate` and asks `inspect.measure` and `document.inspect`; here `solidcraft-cli
 /// eval` opens the same document and gives the same bodies and timeline in one reply (a
@@ -847,6 +877,31 @@ impl inventor_core::selfcheck::Host for CliHost<'_> {
         })
     }
 
+    fn faces(&mut self, after: u64) -> Result<Vec<(String, Vec<Value>)>, String> {
+        let rolled = self.look(Some(after))?;
+        let bodies: Vec<String> = rolled["bodies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|b| b["name"].as_str().map(str::to_string))
+            .collect();
+        let (folder, input) = (self.folder, self.input);
+        let mut answer = asked(self.cache, folder, &format!("faces after {after}"), &self.content, || {
+            faces_once(folder, input, after, &bodies)
+        });
+        match answer["faces"].take() {
+            Value::Array(each) => Ok(bodies
+                .into_iter()
+                .zip(each)
+                .filter_map(|(name, mut reply)| match reply["faces"].take() {
+                    Value::Array(faces) => Some((name, faces)),
+                    _ => None,
+                })
+                .collect()),
+            _ => Err(answer["error"].as_str().unwrap_or("no answer").to_string()),
+        }
+    }
+
     fn solid(&mut self, step: &str, stored: bool) -> Result<Value, String> {
         if stored {
             return Self::read(evaluated(
@@ -895,7 +950,7 @@ fn as_plugin(
     let mut after = |feature: u32| source.body_after(feature, name);
     let document = inventor_core::document::write(&part, name);
     let checked = match args.exact_only {
-        true => selfcheck::unchecked(part, document, reference),
+        true => selfcheck::unchecked(part, document, name, reference),
         false => selfcheck::check(part, document, name, reference, &mut host, &mut after),
     };
     let _ = std::fs::write(args.outdir.join(input), pretty(&checked.document));

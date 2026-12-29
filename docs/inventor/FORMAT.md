@@ -1192,6 +1192,8 @@ the 83 parts that lose nothing else.
   the angle height/3 mm, to 1e-9 mm (a radius of 2.95 or 3.05 is off by 0.025 mm). The floors lie
   at radius 2.95 and the sides are radial: each of their 70 corners has one of the wall at its
   own angle.
+- Which side of the wall: the one the sketch's plane touches (`472-7320 Upper Tibia Load Cell
+  Blank.ipt`, whose centre of mass tells the sides apart).
 
 **Sheet metal plate** (class `c65f5855`, `Plate`; Inventor's Face and Flange): a feature with 17
 properties, or 15 in older files, which end before the operation. Read on the 632 plates of 297

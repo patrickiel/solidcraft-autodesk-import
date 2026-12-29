@@ -748,6 +748,28 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 }
                 (&f.name, feature)
             }
+            Step::Emboss(e) => {
+                // without `face` it would be a flat emboss; a wall SolidCraft was not yet asked
+                // the name of has a stand-in, and the feature is suppressed (`selfcheck`)
+                let named = e.wall.named.clone();
+                let (body, face) =
+                    named.unwrap_or_else(|| ("Body1".to_string(), String::new()));
+                let mut feature = object(json!({
+                    "type": "emboss",
+                    "sketch": ids.get(e.sketch.as_str()).copied().unwrap_or(0),
+                    "profiles": { "type": "points", "points": e.profiles },
+                    "depth": e.depth,
+                    "face": { "body": body, "at": vec3(e.wall.at) },
+                    "face_names": [face],
+                }));
+                if e.sunk {
+                    feature.insert("deboss".into(), json!(true));
+                }
+                if e.wall.named.is_none() {
+                    feature.insert("suppressed".into(), json!(true));
+                }
+                (&e.name, feature)
+            }
             Step::Coil(c) => {
                 let operation = match c.operation {
                     Operation::New => "new_body",

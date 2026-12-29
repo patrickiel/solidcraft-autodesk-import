@@ -264,6 +264,9 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "operation": operation(r.operation), "direction": direction(r.direction), "axis": axis,
                     "angle": opt(&r.angle).unwrap_or_else(|| "full turn".into()), "sketch": r.sketch, "regions": r.profiles.len() })
         }
+        Step::Emboss(e) => {
+            json!({ "depth": v(&e.depth), "sunk": e.sunk, "sketch": e.sketch, "regions": e.profiles.len() })
+        }
         Step::Coil(c) => {
             let (pitch, turns) = c.pitch_and_turns();
             json!({ "operation": operation(c.operation), "pitch": v(&pitch), "turns": v(&turns),

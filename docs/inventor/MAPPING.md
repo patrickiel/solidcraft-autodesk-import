@@ -1020,14 +1020,21 @@ along it (the document and the command as for an extrude).
 
 - SolidCraft's own `solid.emboss` is not used on a flat face: it asks for the face by a point on
   it, and the extrude gives the file's solid without one.
-- Not carried over (`feature-error`): one wrapped around a face; an angle; a direction that is
-  not the sketch's normal; a depth of zero or below; properties 4 or 7 true.
-- A lead for the wrapped ones, tried by hand and not built: `solid.emboss` with a point of the
-  cylinder gives the stored solid (volume, area, box, centre within the limits of EXACT) in the
-  two parts whose sketch plane touches the cylinder. In the five `Capacitor … UF.ipt` the plane
-  stands off it: two tried differ (`Capacitor 1000 UF.ipt` cuts 0.5387 mm³ where the file cuts
-  0.5222), and with the plane of that one moved onto the wall SolidCraft refuses, "profile
-  crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)".
+- Wrapped (property 8) around a circular cylinder which the plane of the sketch touches:
+  `solid.emboss` with `face`, the point where the plane touches it. The wall is the face of
+  property 9 on the stored solid before the feature. SolidCraft picks the side by that point.
+- A document asks for the wall by SolidCraft's own name (`face_names`), which only
+  `model.faces` gives, with the timeline before the feature. The check writes the feature
+  suppressed, asks, and opens the design again with the name of the one face that lies on the
+  cylinder (`selfcheck`, `Host::faces`); again after a step before it is left out or divided,
+  because the names hold the ids of the features. No such face, several, or a history that is
+  not opened (no reference, the option `exact`): left out and named (`feature-refused`).
+- Not carried over (`feature-error`): a wrapped one whose sketch stands off the wall (SolidCraft
+  projects it: `Capacitor 1000 UF.ipt` cuts 0.5387 mm³ where the file cuts 0.5222; with the plane
+  moved onto the wall it refuses, "profile crosses an edge of the cylindrical face (a cut's, a
+  seam's or an endcap's)"), one around another kind of face or around several faces
+  (`PI Ashcroft TC 1.5in.ipt`: 8); an angle; a direction that is not the sketch's normal; a
+  depth of zero or below; properties 4 or 7 true.
 
 **Sheet metal plate** (FORMAT.md "Sheet metal plate") → an extrude of its profile by the parameter
 of the thickness, to the side the file names or half to each side, new or join.

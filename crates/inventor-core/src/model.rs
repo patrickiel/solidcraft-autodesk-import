@@ -282,6 +282,7 @@ pub enum Step {
     Extrude(Extrude),
     Revolve(Revolve),
     Coil(Coil),
+    Emboss(Emboss),
     Fillet(Fillet),
     Chamfer(Chamfer),
     Mirror(Mirror),
@@ -319,6 +320,15 @@ pub struct Import {
 }
 
 impl Part {
+    /// Drops SolidCraft's names of the walls: they hold the ids of the steps before them.
+    pub fn forget_walls(&mut self) {
+        for step in &mut self.steps {
+            if let Step::Emboss(e) = step {
+                e.wall.named = None;
+            }
+        }
+    }
+
     /// The bodies the steps bring in whole, in their order.
     pub fn imports(&self) -> impl Iterator<Item = &Import> {
         self.steps.iter().filter_map(|s| match s {
@@ -807,6 +817,7 @@ impl Part {
             message: said,
             code: "fillet-way",
         });
+        part.forget_walls();
         Some(part)
     }
 }
@@ -819,6 +830,7 @@ impl Step {
             Step::Extrude(s) => &s.name,
             Step::Revolve(s) => &s.name,
             Step::Coil(s) => &s.name,
+            Step::Emboss(s) => &s.name,
             Step::Fillet(s) => &s.name,
             Step::Chamfer(s) => &s.name,
             Step::Mirror(s) => &s.name,
@@ -878,6 +890,7 @@ impl Step {
             | Step::Flange(_)
             | Step::Fold(_) => Vec::new(),
             Step::Contour(s) => vec![&s.sketch],
+            Step::Emboss(s) => vec![&s.sketch],
         }
     }
 }
@@ -1031,6 +1044,60 @@ pub struct Flange {
     pub height_from: &'static str,
     /// How far the flange stops short of the edge's start and end (mm); 0: not at all.
     pub setback: [f64; 2],
+}
+
+/// Profiles raised or sunk on the round wall their sketch touches (MAPPING.md "Emboss").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Emboss {
+    pub name: String,
+    pub sketch: String,
+    pub profiles: Vec<V2>,
+    pub depth: String,
+    pub sunk: bool,
+    pub wall: Wall,
+}
+
+/// The round wall of an [`Emboss`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wall {
+    /// The point where the plane of the sketch touches it: SolidCraft wraps on that side.
+    pub at: V3,
+    pub centre: V3,
+    pub axis: V3,
+    pub radius: f64,
+    /// The body it is on and SolidCraft's own name for it, which a document asks for; known
+    /// once SolidCraft was asked (`selfcheck`), and only while no step before it changes.
+    pub named: Option<(String, String)>,
+}
+
+impl Wall {
+    /// Whether `face`, as `model.faces` gives it, is a piece of this cylinder.
+    fn is(&self, face: &serde_json::Value) -> bool {
+        let v3 = |v: &serde_json::Value| -> Option<V3> {
+            Some([v.get(0)?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?])
+        };
+        let round = &face["cylinder"];
+        let (Some(origin), Some(axis), Some(radius)) =
+            (v3(&round["origin"]), v3(&round["axis"]), round["radius"].as_f64())
+        else {
+            return false;
+        };
+        let across = |v: V3| {
+            let along: f64 = (0..3).map(|i| v[i] * self.axis[i]).sum();
+            (0..3).map(|i| (v[i] - along * self.axis[i]).powi(2)).sum::<f64>().sqrt()
+        };
+        let off = std::array::from_fn(|i| origin[i] - self.centre[i]);
+        (radius - self.radius).abs() < 1e-6 && across(axis) < 1e-9 && across(off) < 1e-6
+    }
+
+    /// Finds the wall among the `faces` of each body; `None` when none or several fit.
+    pub fn find(&self, faces: &[(String, Vec<serde_json::Value>)]) -> Option<(String, String)> {
+        let mut found = faces.iter().flat_map(|(body, faces)| {
+            let fit = faces.iter().filter(|f| self.is(f));
+            fit.filter_map(move |f| Some((body.clone(), f["name"].as_str()?.to_string())))
+        });
+        found.next().filter(|_| found.next().is_none())
+    }
 }
 
 /// A sheet bent at a line drawn on it (MAPPING.md "Sheet metal fold").

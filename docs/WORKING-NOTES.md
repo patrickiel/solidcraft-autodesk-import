@@ -575,6 +575,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   (`F11:side`, `F51:bottom#[...]`, as `model.faces` gives it after the features before it). A
   point alone fails: "selected emboss face has no persistent identity"; another name: "no
   longer exists as it was picked; reselect it". An extrude from a face takes the point.
+- **An `emboss` without `face` is a flat one, without a word**: always in a document, and by
+  the command when it finds no round wall the sketch touches (`472-7320`). With `face` it
+  wraps, on the side of the cylinder that `face.at` is on: a point a quarter turn away put the
+  letters on the opposite side (`472-7320`, same volume, centre of mass mirrored). Give the
+  point where the sketch's plane touches the wall.
 - **`sheet.recognize` drops a fillet along a plate's edge without a word** (0.72.1).
   `472-3413.ipt`, a 3.2 mm plate: 16708.75 mm³ and 11677.77 mm² before it, 17402.90 and 12125.69
   after it (+4.2 %), no error. The fold after it gives the same solid with and without the fillet's

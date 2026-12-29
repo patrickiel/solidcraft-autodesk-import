@@ -125,6 +125,10 @@ impl selfcheck::Host for Recording<'_> {
         self.inner.solid(step, stored)
     }
 
+    fn faces(&mut self, after: u64) -> Result<Vec<(String, Vec<Value>)>, String> {
+        self.inner.faces(after)
+    }
+
     fn cancelled(&mut self) -> bool {
         self.inner.cancelled()
     }

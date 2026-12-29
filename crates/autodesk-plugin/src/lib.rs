@@ -382,6 +382,20 @@ impl selfcheck::Host for Evaluate<'_> {
         Ok(reply)
     }
 
+    fn faces(&mut self, after: u64) -> Result<Vec<(String, Vec<Value>)>, String> {
+        run("timeline.roll_to", &json!({ "feature": after }).to_string())?;
+        self.rolled = true;
+        let mut out = Vec::new();
+        for body in measure_bodies()? {
+            let name = body["name"].as_str().unwrap_or_default();
+            let mut reply = run("model.faces", &json!({ "body": name }).to_string())?;
+            if let Value::Array(faces) = reply["faces"].take() {
+                out.push((name.to_string(), faces));
+            }
+        }
+        Ok(out)
+    }
+
     fn solid(&mut self, step: &str, stored: bool) -> Result<Value, String> {
         self.rolled = false;
         match self.exact.filter(|_| stored) {
@@ -853,7 +867,7 @@ impl Guest for Plugin {
         };
         // with the option nothing is staged and `evaluate` is not called
         let mut checked = match exact_only {
-            true => selfcheck::unchecked(part, document, &reference),
+            true => selfcheck::unchecked(part, document, name, &reference),
             false => selfcheck::check(part, document, name, &reference, &mut host, &mut after),
         };
         if !exact_only {
@@ -1123,7 +1137,7 @@ mod tests {
         let part = part();
         let run = |reference: &Result<inventor_core::Reference, Vec<String>>| {
             let document = inventor_core::document::write(&part, "verbinder");
-            selfcheck::unchecked(part.clone(), document, reference)
+            selfcheck::unchecked(part.clone(), document, "verbinder", reference)
         };
         let solid = Ok(inventor_core::Reference {
             step: String::new(),

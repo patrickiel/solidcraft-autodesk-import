@@ -557,6 +557,15 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 out.push(command("solid.fillet", params));
             }
+            Step::Emboss(e) => {
+                let profiles: Vec<Value> =
+                    e.profiles.iter().map(|p| json!({ "point": p })).collect();
+                let mode = if e.sunk { "deboss" } else { "emboss" };
+                out.push(command(
+                    "solid.emboss",
+                    json!({ "sketch": e.sketch, "profiles": profiles, "depth": e.depth, "mode": mode, "face": vec3(e.wall.at), "name": e.name }),
+                ));
+            }
             Step::Coil(c) => {
                 let profiles: Vec<Value> =
                     c.profiles.iter().map(|p| json!({ "point": p })).collect();

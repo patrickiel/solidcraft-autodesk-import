@@ -5818,6 +5818,7 @@ impl<'a> Converter<'a> {
                         Step::Sheet(_) => None,
                         Step::Flange(x) => Some(x.name.clone()),
                         Step::Fold(x) => Some(x.name.clone()),
+                        Step::Emboss(x) => Some(x.name.clone()),
                         Step::Contour(x) => Some(x.name.clone()),
                     })
                     .collect();
@@ -9302,7 +9303,8 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// An Emboss on a flat face: a cut or a join of the profile by its depth
+    /// An Emboss: on a flat face a cut or a join of the profile by its depth, around a round
+    /// one SolidCraft's own
     /// (FORMAT.md "Emboss", MAPPING.md "Emboss").
     fn emboss_on(
         &mut self,
@@ -9318,9 +9320,7 @@ impl<'a> Converter<'a> {
                 Some(Body::Boolean { value: true })
             )
         };
-        if flag(8) {
-            return Err("it is wrapped around a face, which is not carried over yet".into());
-        }
+        let wrapped = flag(8);
         if flag(4) || flag(7) {
             return Err("it has a form that is not understood".into());
         }
@@ -9342,6 +9342,24 @@ impl<'a> Converter<'a> {
         let d = self.parameter_value(depth).unwrap_or(0.0) * 10.0;
         if d <= 0.0 {
             return Err("its depth is not above 0".into());
+        }
+        if wrapped {
+            let sunk = match operation {
+                Operation::Cut => true,
+                Operation::Join => false,
+                _ => return Err("it neither cuts nor joins".into()),
+            };
+            let wall = self.wrapped_wall(number, properties, &frame)?;
+            self.out.steps.push(Step::Emboss(Emboss {
+                name: name.to_string(),
+                sketch: st.name.clone(),
+                profiles,
+                depth: distance,
+                sunk,
+                wall,
+            }));
+            self.built.push((number, Built::new(name, Kind::Emboss)));
+            return Ok(());
         }
         // a cut goes against the direction, a join along it, whichever way round the
         // direction was picked
@@ -9378,6 +9396,48 @@ impl<'a> Converter<'a> {
         }));
         self.keep_extrude(number, b, &frame, operation);
         Ok(())
+    }
+
+    /// The cylinder a wrapped emboss lies on, which the plane of its sketch has to touch:
+    /// SolidCraft wraps only then, and projects onto the wall otherwise.
+    fn wrapped_wall(&self, number: u32, properties: &[u32], frame: &Frame) -> R<Wall> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the face it is wrapped \
+                        around cannot be picked on the body"
+                .into());
+        }
+        let Some(Body::FaceCollection { items }) =
+            self.prop(properties, 9, n::FACE_COLLECTION).map(|r| &r.body)
+        else {
+            return Err("the face it is wrapped around could not be read".into());
+        };
+        let index = self.m.get(number).and_then(|r| r.index).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it is wrapped around cannot be read from the file ({why})")
+        })?;
+        let found = named_faces(&self.face_ids(items, "is wrapped around")?, &around.before, "is wrapped around")?;
+        let [(solid, face, at)] = found[..] else {
+            return Err("it is wrapped around several faces".into());
+        };
+        let (centre, axis, radius) = match solid.surfaces[face.surface] {
+            Surface::Cone { centre, axis, radius, ratio, sine, .. }
+                if sine.abs() < 1e-9 && (ratio - 1.0).abs() < 1e-9 =>
+            {
+                (centre, axis, radius)
+            }
+            _ => return Err("it is wrapped around a face that is not a cylinder".into()),
+        };
+        let off = dot(sub(frame.origin, centre), frame.normal);
+        if dot(axis, frame.normal).abs() > 1e-9 || (off.abs() - radius).abs() > 1e-6 {
+            return Err("its sketch does not touch the cylinder it is wrapped around; \
+                        SolidCraft wraps only a sketch that does"
+                .into());
+        }
+        // where the plane touches it: a document's emboss goes to the side its point is on
+        let along = dot(sub(at, centre), axis) / dot(axis, axis);
+        let at = std::array::from_fn(|i| centre[i] + along * axis[i] + off * frame.normal[i]);
+        Ok(Wall { at, centre, axis, radius, named: None })
     }
 
     /// Whether an extrude is a cut made in the unfolded sheet ("Cut Across Bend").
