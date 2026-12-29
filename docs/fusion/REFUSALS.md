@@ -351,6 +351,12 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `BKHM12_BF12_Risers.f3d`: `BF12` DeleteFace1 ("the gap left by face 11 cannot close"; the file's step has
   34946.851 mm³), MoveFace1 of `HM12-57` and MoveFace3 of `BKHM12 Riser` ("the face can't be moved by this
   amount"; the second changes nothing in the file's step).
+- `DecorativeVase.f3d`, Thicken1 (1.2 mm): SolidCraft's patch of the Form's rim and its stitch give the
+  file's open body (21457.180354 mm²), and the Thicken fails on that body and on the stored one, to
+  either side ("wall is thicker than the face curves", at most 0.6 and 0.28 mm).
+- `2-17 Surface Modeling Example File.f3d` SurfacePatch and `BiomecanichalLegProsthesisPrototype.f3d` 398: a patch
+  through curves inside its outline. `surface.patch` takes `points` and no curves. Not tried:
+  `surface.boundary`; the point inside of 398.
 
 ## Would need a feature the design does not have
 

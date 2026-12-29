@@ -675,7 +675,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   54/31; `5F40832C` WorkPoint 47/15; `D0F69AAA` GeometricRelationship 44/10; `B0EEF272` PCB
   40/36; `7C5886AE` SplitFace 37/8; `85B1FC69` CircularComponentPattern 36/13; `29098FE8`
   MotionLink 30/16. Rarer (26 and fewer), by their name text: `BCE0AD0E` Thicken ("Thicken"),
-  `16722593` SurfaceStitch, `1589BC73` SurfaceOffset,
+  `16722593` SurfaceStitch ("Stitch"), `BF77AE1A` SurfacePatch ("Patch"), `1589BC73` SurfaceOffset,
   `D2BCAE08` SurfaceExtend, `FF1741AE` SurfaceTrim, `BB4EDD5D` SurfaceRuled, `82824A10`
   CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit,
   `49004167` BoundaryFill, `68691143` MeshRepair, `04CA8901` Lip,
@@ -3524,8 +3524,8 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   one straight sketch line each as a rail, from the outline to the point, which is a line of
   the cone already. SolidCraft's loft of the section to that point takes 22.30 mm³ for a tooth where
   the file's steps take 24.29; why is open.
-- **A section that is a patch**: the last section of `BiomecanichalLegProsthesisPrototype_Version2.f3d`
-  2153 is the spline face of a SurfacePatch (`BF77AE1A`, object 398) over a closed spline that
+- **A section that is a patch**: the last section of the loft 578 of `BiomecanichalLegProsthesisPrototype.f3d`
+  is the spline face of a SurfacePatch (`BF77AE1A`, object 398) over a closed spline that
   lies in no plane (z -0.97 to 7 mm).
 - **Open**: f1, f2, f4 and the byte of field 7; A; whether a rail's holder is a rail or a
   centre line (no field was found that tells them: the one loft with a single rail,
@@ -5932,6 +5932,72 @@ to 325 in the others), version 1 in stream 8 (11 objects: 331 to 401 bytes).
 - Smallest: `7-5 Example File.f3d` 5408 (320 bytes; the Thicken is the one thing its
   history waits for, as in `7-6 Example File.f3d`). A join: `Casing.f3z` 364784. Both
   sides: `Design 16 v1.f3d` 722 (220 KB).
+
+#### Patch
+
+A feature `BF77AE1A` (name text `SurfacePatch`, `Flächenbearbeitung` in a German file): a closed
+outline filled with a surface, always a surface body of its own. 22 objects in 9 files, 20
+without the two both `7-7` files share. Class version 5 in stream 4, 6 in the streams 5 and 8.
+
+- **The record**, all 22 read so (from offset 19): `00`; a u8 and, when it is 1, a u32 number
+  of named values (0 in all); 6 zero bytes; a u32, **the operation** (4, a new body, in all);
+  a u32 count of **outlines**, each a u32 count and references to edge entries `7A1DDA31`; a
+  u32 count and references to the **regions** (holders `2CA5A1CD`, each with a sketch region
+  `4BD53E5A`); a u32 0; *in version 6 one more u32 0*; a u32 count and references to the
+  holders of **what lies inside** (curves and points the surface runs through); a u32 0; *in
+  version 6 one more*; a reference to `E17B013D`; *in version 6 a u32 0*; a u32 count and
+  references to the body records `D26351F0` **made** (one for each region or outline); 8 zero
+  bytes; an s16 GUID (zeros); the list of its parts; a u32 number of its place; the name text
+  and the common end of a feature. The user's name is there when given (`Spacer Top Patch`).
+- **An entry `7A1DDA31`** (version 0): `00 00`; a u8 F, 0 or 1; a u32, **the continuity** to the
+  face beside the edge; a u32, 2 or 0; an f64 -1; a reference to a holder `2CA5A1CD`, which has
+  one edge `5662F619`, one sketch curve (`5A1BF548` with `E2CEFD18`) or, inside, a sketch point
+  (`D95DBAC0`).
+- **The continuity** is 0 in all but one Patch, `7-7` 12659, which has 1: tangent. SolidCraft's patch
+  of that outline with `g1`, stitched as in the file, is the stored solid ("Stitch"); with
+  `g0` it is so too, so the files support the reading and do not prove it. 2 (the dialog's
+  curvature) was not seen.
+- **The forms**:
+
+  | Outline | Patches |
+  |---|---|
+  | regions of a planar sketch | `Monitor_5-Zoll.f3d` 2028, 3084, 16008, 19975 |
+  | one run of straight edges | `Monitor_5-Zoll.f3d` 16863, 16981, 17060, 17139 (4 edges), 61957 (8); `kbd67-case-minimalist-v7.f3d` 402522, 402785 (8) |
+  | one closed spline edge of a Form's surface | `7-7 Example File.f3d` 12659, 12693; `7-7 End File.f3d` the same and 14914, 14948; `DecorativeVase.f3d` 8915 |
+  | one run of 7 edges of several kinds | `butane torch v2.f3z` 1472 |
+  | sketch curves, with curves or a point inside | `2-17 Surface Modeling Example File.f3d` 1166 (4 lines, 2 splines inside); `BiomecanichalLegProsthesisPrototype.f3d` 398 (a spline in space, a sketch point inside) |
+  | 5 regions, 13 holders inside, 4 bodies | `vz200.f3d` 61525 |
+
+- **What takes the surface**: a Stitch in both `7-7` files and the Vase; nothing in `2-17`, whose Patch is
+  the last feature; other features in the rest.
+- **Open**: F; the u32 that is 2, or 0 in `kbd67` and in `Monitor` 61957; the f64 -1; which of
+  what lies inside is a rail and which a point beyond its class; `vz200`'s 5 regions
+  against 4 bodies.
+- Smallest: `2-17 Surface Modeling Example File.f3d`; with a Stitch, `7-7 Example File.f3d`.
+
+#### Stitch
+
+A feature `16722593` (name text `SurfaceStitch`): surface bodies joined along their edges to one
+body, a solid when they close. 18 objects, copies of a design counted, in `7-7 Example File.f3d`
+12723, `7-7 End File.f3d` 12723 and 14978, `DecorativeVase.f3d` 8945, `Monitor_5-Zoll.f3d` (4),
+`vz200.f3d`, `Motorcycle Suspension Linkage.f3d` 9907, `SMBeeHive1.2.f3z` (5) and
+`Air_Quality_Sensor_Assembly.f3z` 26724, 27588, 28452. Class version 0 in all.
+
+- **The record** (from offset 19): `00`; a u8 and, when it is 1, a u32 0; a u32, the operation
+  (4, a new body, in all); a u32 0; **a u8, whether the result is a solid**; a u32 count (1)
+  of references, null or to a `2E3AC990` (Vase, Motorcycle); a u32 number of its place; a u32
+  0; a reference to `1B3B4C67`; a u32 count and references to the **holders** `2CA5A1CD`, each
+  with one selection `9716F783` of a body; a reference to the parameter item `D91D429C` of **the
+  tolerance** (role `StitchingTolerence`, so spelled; 0.10 mm where looked at); *in stream 8 a
+  u32 0*; a u32 count and references to the body **made**; a u32 count and references to the
+  bodies **used up**, the ones the holders name; a u32 0; an s16 GUID (zeros); the list of its
+  parts; the name text and the common end.
+- **The u8** is 1 in the three of `7-7` and the three of `Air_Quality_Sensor_Assembly.f3z` (77 bodies
+  each), 0 in the other 12. Compared with the stored bodies in `7-7` (solids) and the Vase (open).
+- **Checked by the solids**: SolidCraft's patches of the two rims of `7-7`'s Form, stitched with the
+  Form's surface at 0.1 mm, give the file's body: 50861.664309 mm³ and 12222.786001 mm² (12723),
+  9694.920209 mm³ and 7858.384856 mm² (14978).
+- **Open**: `2E3AC990` and `1B3B4C67`; a Stitch into anything but a new body.
 
 #### Split
 

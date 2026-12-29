@@ -2561,6 +2561,12 @@ loop".
   surface body, the feature's step the solid: the command alone on the one, measured
   against the other. `--history-steps` of a large `.f3z` writes every component's steps
   (`Prusawire`: 3.8 GB, 4 minutes): keep the one file needed.
+- **`surface.patch` and `surface.stitch`** (0.72.1). `continuity` (`g0` to `g4`) is asked for at every
+  edge and can be refused by the shape: "not supported yet: a patch on these edges within the
+  tolerances: normals within 0.0894°" (`g1` on the wider rim of `7-7 Example File.f3d`; the other
+  rim builds with `g1` and `g2`). A stitch that does not close gives an
+  open body without a word, with `allow_open` false too: look at the volume. The solid of a
+  stitch does not tell the continuity: `g0` and `g1` gave the same volume to 10⁻⁶ mm³.
 - **Where a part departs (2026-11-21).** `python3 tools/depart.py PART...` compares the
   rebuilt body after each feature with the body the file kept after that feature's step
   (MAPPING.md "Where a rebuild departs"). Traps met while building it:
