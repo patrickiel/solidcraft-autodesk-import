@@ -401,6 +401,27 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 `leave` with the angle 0 changes nothing at any strength, so it is not Fusion's `direction`.
 `kbd67-case-minimalist-v7.f3d` 323694 has 19 rails, SolidCraft takes 16.
 
+## The Lip of the Device Stand
+
+`Device Stand.f3d` and `Completed Device Stand.f3d` are the only files of the corpus with a Lip (FORMAT.md "Lip"), one
+pair in `Base`, repeated in the lists of `Bottom` and `Top`. The rims are splines, the cut of a loft of three
+sections by a plane. Measured on 0.72.1, headless, on the bodies of `Device Stand.f3d`:
+
+- **`plastic.lip`** on the file's lower half: "raising a band: not supported yet: a rim edge that is a spline; a lip
+  follows only lines and arcs". It has no angle for its walls either.
+- **On the file's own halves nothing joins or cuts**: the lip as a sketch swept round the rim's edge builds as a new
+  body (652.852 mm³), but its join is refused, "SMLib's check refuses the result: 1 failed tests: SmFace::Test #36
+  Face Near missing Seam", and the groove's cut, "SMLib's result is not a closed solid". With the STEP's uncertainty at
+  0.01 to 0.00001 mm in place of 0.1 both are refused too ("relating the operands' entities failed").
+- **The Split before the Lip is refused already** on the solid `Base` starts with (94355.52 mm³): "the first operand
+  already fails it", Test #36, at 0.1, 0.01, 0.004, 0.001 and 0.0001 mm. So reading the Lip gives `Base` no history.
+- **On SolidCraft's own body** (its Shell of the file's step before, 94057.096 against 94355.519 mm³, then its split) the
+  swept join and cut build, in 1 to 2 s: 43619.669 to 44272.498 mm³. The offset of the projected rim is refused
+  there: "free-form offset has a nonsmooth source junction". So the Lip is worth reading once SolidCraft builds
+  the loft of three sections ("Forms of a Loft" above), whose body it needs.
+- Behind it stands the Mirror of a SnapFit (8860), which the importer does not read; `Bottom` and `Top` have the
+  loft itself and bodies of other components as well.
+
 ## Looked at and not to be had from the history
 
 - `Bottom Shell` of `Casing.f3z` and `all together.f3z` (0.72.1): the booleans on its bodies, from Extrude1 (a cut) on and
