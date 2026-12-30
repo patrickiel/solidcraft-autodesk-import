@@ -1900,6 +1900,12 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       face whose spline edges run along the sketch's curves. Its regions are the right ones: the
       body after Extrude23, 24 and Combine1 is that of the file's steps 3, 4 and 5 (15074.0546,
       19705.9563, 26861.1333 mm³).
+    - **A blob that keeps the body at two times can hold two start faces, whole and cut**, and the cut
+      one can have as many edges as there are numbers by chance: `body.f3z` Extrude2 (1099), 72
+      side faces of 32 numbers, start faces of 36 edges (351.65 mm², the file's ring of 703.31 mm³
+      over 2 mm) and of 32 (237.78 mm², the footprints of the four pillars it was joined to gone).
+      An edge cut in two makes two side faces of one number, so the share of the side faces one body
+      has (72 / 2 = 36) tells the whole one.
     - **A start face kept beside others that are gone does not tell the whole profile.** The
       side faces are numbered from 3, one for each edge of the profile, so the highest number
       less 2 says how many edges it has at least. Of the refused profiles whose kept start
@@ -1907,7 +1913,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       (21757) 14 of 16, `Case_Revision 1 v52.f3d` Extrude9 (1729, five versions) 34 of 42,
       `Iteration 1.f3z` Extrude13 (63395; one face touches itself at a corner) 29 of 39,
       `Main.f3z` Extrude8 (7794) 6 of 7, `PrintNC V4 Metalcutter V4.0.39-B2.f3d` 4567283 37
-      of 65; `body.f3z` Extrude2 (1099) alone has them all (68 for 33). Tried on the kept faces
+      of 65. Tried on the kept faces
       alone, Extrude1 of `XY Cable Chain Bridge` (PrintNC) is 1126.4 mm³ short of the file's
       step 2. **Alone it does tell where its edges all lie in the extrude's own side faces**:
       `SINGLE Encoder.f3d` Extrude16, 28 edges, the numbers 3 to 29 without 27. Its sketch was changed

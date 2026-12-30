@@ -291,7 +291,16 @@ impl Kept<'_> {
         let caps: Vec<&StoredFace> = self.caps.iter().filter(|cap| !walled || self.around(cap)).copied().collect();
         match whole(&caps) {
             Some(all) => vec![all],
-            None => caps.iter().filter_map(|cap| whole(&[*cap])).collect(),
+            None => {
+                // a body kept at several times: one of them has its share of all the side
+                // faces, and more of them than numbers where an edge was cut in two. That
+                // share tells the whole face from one that lost edges and has as many as
+                // there are numbers by chance.
+                let share = Some(self.walls.len()).filter(|n| caps.len() > 1 && n % caps.len() == 0).map(|n| n / caps.len());
+                let one = |cap: &&StoredFace| outline_of(&[*cap], plane, drawn, loops).ok().filter(|o| share == Some(o.curves.len()) && self.around(cap));
+                let shared: Vec<Outline> = caps.iter().filter_map(one).collect();
+                if shared.is_empty() { caps.iter().filter_map(|cap| whole(&[*cap])).collect() } else { shared }
+            }
         }
     }
 
@@ -688,6 +697,14 @@ mod tests {
         let split = [[0.0, 0.0], [1.0, 0.0], [3.0, 0.0], [3.0, 3.0], [0.0, 3.0]];
         let mut faces = vec![cap("a", OWN, &[&split], 0.0)];
         faces.extend(sides("a", [3, 3, 4, 5, 6]));
+        assert_eq!(traced(&faces, &made, PLANE).map(|o| o.curves.len()), Some(5));
+        // a body kept at two times: the start face that lost an edge has as many as there are
+        // numbers, the whole one its share of all the side faces
+        let mut faces = vec![cap("a", OWN, &[&cut], 0.0), cap("a", OWN, &[&split], 0.0)];
+        for twice in 0..2 {
+            faces.extend(walls("a", 0.0));
+            faces.push(faces[2 + 5 * twice].clone());
+        }
         assert_eq!(traced(&faces, &made, PLANE).map(|o| o.curves.len()), Some(5));
         // a later feature took one side face away, its plane goes on in another one: the start
         // face alone, not where an edge lies in none or a higher number tells of more edges
