@@ -31,6 +31,9 @@ Answered (owner, 2026-12-29), in force:
 
 Taken, and can be undone:
 
+- A Fusion fillet with a tangency weight or a chord length, which SolidCraft's fillet does not have, is not written as a
+  sketch and a cut along each edge: that would be features the designer never made. Such components stay exact solids. Tried on the
+  local branch `parked-fillet-conic`: one component more with its history (`gt2-test` of `the-circuit-graver-ii v42.f3z`), no file whole.
 - Fusion's full run gives each file 900 s instead of 300, so that the largest designs (the
   `PrintNC V4` files) are measured and not kept as timeouts: the plugin sets a user no limit
   either. It can make that run up to about four hours longer.
