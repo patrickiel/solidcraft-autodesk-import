@@ -135,6 +135,7 @@ impl Loss {
             "profile-sliver" => "Thin region left out of a profile",
             "pattern-points" => "Pattern no longer follows the points of its sketch",
             "pattern-count" => "Pattern count no longer follows its parameter",
+            "coil-as-sweep" => "Coil with flat ends carried over as a sweep along a drawn path",
             "coil-turns" => "A coil's number of turns no longer follows its parameter",
             "bend-as-extrude" => "Bend between two plates carried over as an extrude",
             "contour-as-extrude" => "Contour flange on a sheet carried over as an extrude",
@@ -393,6 +394,8 @@ pub enum Wire {
         radius: f64,
     },
     Point(V3),
+    /// A cubic spline by its control points, over even knots; it starts and ends at the outer two.
+    Spline { points: Vec<V3> },
 }
 
 /// A position in a sketch: an existing point by its id, or coordinates for a new one.
@@ -723,6 +726,9 @@ pub struct Sweep {
     pub path_sketch: String,
     /// The ids of the path's curves in that sketch, end to end; each is used whole.
     pub path: Vec<String>,
+    /// The direction that fixes how the profile turns about the path (the axis of a coil);
+    /// `None`: SolidCraft's own rule.
+    pub upright: Option<V3>,
 }
 
 /// A body through the profiles of several sketches, in their order.

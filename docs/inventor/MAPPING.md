@@ -1090,7 +1090,18 @@ base, pitch, turns, section: "circular", operation}`)
 - `reversed` when the coil runs against the axis as it is given; `clockwise` for a left-handed
   one. SolidCraft measures the height from centre to centre and cuts an end in the plane of the
   profile, as Inventor's natural end is.
-- Not carried over (`feature-error`): an end that runs out flat, a taper, a flat spiral, a size
+- **Flat ends**: SolidCraft's coil has none. Where the start runs out flat the coil is one
+  `solid.sweep` of all regions, loss `coil-as-sweep` (degraded: it no longer follows its pitch,
+  height and turns).
+  - The path is a 3D sketch `NAME_path`, hidden, through the middle of the profile (FORMAT
+    "Coil"): arcs of half a turn at most for the flat angles, cubic splines by control points for
+    the transitions and the turns. Their even knots are at least 12 to a turn and close enough
+    for 0.0001 mm; a longer one is cut into pieces of 480 spans (SolidCraft takes 500 points).
+  - The sweep's `orientation` is the direction of the axis, so that a profile that is not round
+    keeps its side to it.
+  - Not carried over: flat angles without a transition, an axis outside the profile's plane, and
+    a start that is not flat before an end that is.
+- Not carried over (`feature-error`): a taper, a flat spiral, a size
   of zero or below, a profile with a hole, an intersect of several regions.
 - SolidCraft refuses a coil whose neighbouring turns only touch along a line (threads drawn with
   a profile as wide as the pitch: `sleeve.ipt`, `light base.ipt`): `feature-refused`.

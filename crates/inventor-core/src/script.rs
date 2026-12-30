@@ -277,6 +277,10 @@ fn sketch_3d(s: &Sketch, out: &mut Vec<Value>) {
                 "sketch.arc3d",
                 json!({ "start": v(start), "through": v(through), "end": v(end) }),
             ),
+            Wire::Spline { points } => {
+                let points: Vec<V3> = points.iter().map(v).collect();
+                command("sketch.spline3d.control_point", json!({ "points": points }))
+            }
             Wire::Point(p) => command("sketch.point3d", json!({ "point": v(p) })),
         });
     }
@@ -671,6 +675,9 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 );
                 if s.operation == Operation::Join && on_face.contains(&s.sketch.as_str()) {
                     params.insert("targets".into(), every_body());
+                }
+                if let Some(d) = s.upright {
+                    params.insert("orientation".into(), json!(vec3(d)));
                 }
                 bodies(part, &s.name, &mut params);
                 out.push(command("solid.sweep", Value::Object(params)));
@@ -1663,7 +1670,13 @@ mod tests {
             operation: Operation::Join,
             path_sketch: "Sketch6".into(),
             path: vec!["l3".into(), "a3".into()],
+            upright: None,
         };
+        let turned = Sweep { upright: Some([0.0, 0.0, 1.0]), ..sweep.clone() };
+        part.steps.push(Step::Sweep(turned));
+        let last = super::write(&part, "p").pop().unwrap();
+        assert_eq!(last["params"]["orientation"], json!([0.0, 0.0, 1.0]));
+        part.steps.pop();
         part.steps.push(Step::Sweep(sweep));
         let last = super::write(&part, "p").pop().unwrap();
         assert_eq!(last["command"], "solid.sweep");

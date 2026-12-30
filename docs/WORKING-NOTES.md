@@ -2566,7 +2566,8 @@ loop".
 - **`solid.coil`** (0.68.0): takes one closed profile without holes, in a plane at any angle to the
   axis; the profile is carried along the screw as drawn. A projected sketch line given as the
   axis runs whichever way SolidCraft made it. Turns that touch along a line without overlapping are
-  refused ("the result would not be a solid"). No taper and no flat ends.
+  refused ("the result would not be a solid"). No taper and no flat ends. (An end that
+  runs out flat: a sweep along a drawn path, `docs/inventor/MAPPING.md` "Coil".)
 - **A coil joined to a body or cut from it is SolidCraft's dearest feature** (0.72.1): one ball
   screw's threads (`SFU1204` of `CNC-Router v34.f3z`) take minutes and over 7 GB, the 41 features
   before the second coil 4 s and 0.4 GB. SolidCraft builds everything behind a feature it refused, so
