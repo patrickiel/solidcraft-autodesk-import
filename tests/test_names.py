@@ -16,13 +16,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import autodesk2sc  # noqa: E402
 
-SOURCE = os.path.join(ROOT, 'crates', 'inventor-core', 'src', 'convert.rs')
+SOURCE = os.path.join(ROOT, 'crates', 'autodesk-core', 'src', 'names.rs')
 
 
 def kept():
-    """The importer's list."""
+    """The list of both importers."""
     with open(SOURCE, encoding='utf-8') as f:
-        body = re.search(r'const RESERVED_NAMES: &\[&str\] = &\[(.*?)\];', f.read(), re.S).group(1)
+        body = re.search(r'pub const RESERVED_NAMES: &\[&str\] = &\[(.*?)\];', f.read(), re.S).group(1)
     return re.findall(r'"(\w+)"', body)
 
 

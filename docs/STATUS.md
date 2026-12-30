@@ -31,6 +31,9 @@ Answered (owner, 2026-12-29), in force:
 
 Taken, and can be undone:
 
+- A Fusion fillet with a tangency weight or a chord length, which SolidCraft's fillet does not have, is not written as a
+  sketch and a cut along each edge: that would be features the designer never made. Such components stay exact solids. Tried on the
+  local branch `parked-fillet-conic`: one component more with its history (`gt2-test` of `the-circuit-graver-ii v42.f3z`), no file whole.
 - Fusion's full run gives each file 900 s instead of 300, so that the largest designs (the
   `PrintNC V4` files) are measured and not kept as timeouts: the plugin sets a user no limit
   either. It can make that run up to about four hours longer.
@@ -102,9 +105,9 @@ only after minutes). It is a TIMEOUT in a full run.
 **Order of the history work, by whole files** (owner: a file should open with its whole
 history). Measured on run 17 with the reading of today
 (`tools/fusion_blockers.py --whole`): 548 files hold a history, in 4030 components that can have one;
-**250 files are whole**, 2646 components hold their history. The others are held by the check
-alone 160, the reading alone 35, both 35, bodies with no chain, alone or beside others, 54.
-**At most 299 files are whole once the reading is complete, 494 were SolidCraft to
+**250 files are whole** in run 17, 2646 components hold their history (22 files more are read since, and not
+checked). The others are held by the check alone 161, the reading alone 28, both 34, bodies with no chain, alone
+or beside others, 53. **At most 300 files are whole once the reading is complete, 495 were SolidCraft to
 keep every history read**: the check comes first, the reading second, and a newer SolidCraft
 is the next chance for the check.
 
@@ -147,7 +150,7 @@ left of each step (upper bounds are in the tool's output):
 - PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each
 - Profile regions, the rest (a sketch changed under an extrude has the regions the extrude's start faces show, where the file keeps them: about 34 components read): a loop not closed by whole curves, pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves, of regions, of two sides and of a sketch whose component stood elsewhere are read: 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build). 16 files are left with such a component, each held by something else too; the lead for start faces of which some are gone is in `docs/fusion/FORMAT.md`
 - Loft, the rest: the 4 files it alone holds cannot be had from SolidCraft's loft (rails, three sections, a direction at an end: measured, another surface; `Biomecanichal...` a section that is no plane); left are a point, mapped points, a Loft's body moved, combined or brought into another component. A region with a hole and a mirror or pattern of a Loft are read: no file gained, the two components stop at fillets SolidCraft refuses (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured; a planar face as a section too: 4 components read, all still exact solids, three because SolidCraft refuses a shell, fillets or chamfers, `z_chain_guide.f3d` 4 mm³ off)
-- Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers)
+- Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides, a text round a cylinder (its outline is there only as splines in space; `LM8LUU v17` and `LM8UU v14` of `Prusawire.2026.R1_Modeled_Belts.f3z`) (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers) Text read, held by another step: `front_grill v2` (Prusawire; R-Pattern1 behind a second new body gives 21 bodies for 2), `mcu_base_einsy v2` (Prusawire) and `key caps` (`macro keyboard v2.f3z`): a Combine of the operation 2 (`combine-kind: intersect`), not proved
 - Thicken (`BCE0AD0E`), the rest: one of a Form's surface body, and of a surface a Loft, an extrude or a revolve of sketch curves makes, is written (`7-5`, `7-6 Example File.f3d` and `Turbine.f3d` have their history; `Design 16 v1.f3d` is read whole, but SolidCraft does not build its fillets). Left: a SurfaceOffset 11, two extrudes held by other features too; and a ComponentFromBodies of a body a Thicken made (4 components of `Micro Class Drone.f3d`)
 - Patch and Stitch: a Patch of one run of edges and a Stitch that closes to a solid are written, a Patch nothing takes is left out by name (3 files have their history: `2-17`, `7-7 Example`, `7-7 End File.f3d`). Left: a patch of sketch regions (`Monitor_5-Zoll.f3d`), one through curves inside, a surface another feature takes, an open Stitch; each file is held by other features too (SurfaceDeleteFace `2C122D9F` 4 files, SurfaceExtend `D2BCAE08` 3) or by a Thicken SolidCraft refuses (`DecorativeVase.f3d`)
 - Bodies of another component, the rest: the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, those Fusion only kept a copy of, and a Combine whose result goes into a new component are read as their exact solids: 51 and 11 components read, 3 whole files measured)
@@ -274,7 +277,7 @@ Also open:
   extrude becomes which body);
 - position snapshots and timeline groups are skipped without a proof on a stored solid (the
   self-check decides each component);
-- a thread's hand is not read (written right-handed); a modelled thread is refused (`thread-modelled`).
+- a thread's hand is not read (written right-handed).
 
 After it the milestone "Inventor parts: history that matches": the histories that differ.
 Of the parts that differ where a hole is the first feature to depart from the stored history
