@@ -441,7 +441,11 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `Echelon Mount` of `bike mount v4.f3d`, Fillet2: its edge turns 13.72° only, SolidCraft takes the round
   for nothing.
 - `Top` of `Minimalist Wallet_CAM.f3d` and of the imperial wallet, Extrude5: a thin cut whose "wall is
-  thicker than the radius of a curve it follows" (whether the wall is read right was not looked at).
+  thicker than the radius of a curve it follows". The wall (0.127 mm, inside three closed chains) is
+  read right: without it our history has 18.743 mm³ more than the stored body; inside it takes 18.71
+  (inner corners round, a little more when sharp), centred at least 18.90, outside at least 18.87.
+  Four of the outline's splines end with a radius of 0.013 to 0.077 mm, below the wall: SolidCraft
+  refuses any such free-form curve, Fusion trims the offset there.
 - `Hook` of `Chip Hook.f3d`, Thread1 (size): the bent pipe from radius 3.175 to 3.1242 mm, "SMLib cannot
   recover its radius law".
 - `BKHM12_BF12_Risers.f3d`: `BF12` DeleteFace1 ("the gap left by face 11 cannot close"; the file's step has
