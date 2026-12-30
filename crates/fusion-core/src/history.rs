@@ -2315,16 +2315,16 @@ impl History {
         self.features.iter().any(|f| matches!(f, Feature::Sheet { .. }))
     }
 
-    /// Of the one history of a file: its fillets and chamfers name no body, nor does the
+    /// Of the one history of a file: its fillets, chamfers and face offsets name no body, nor does the
     /// feature that makes it, when it makes one body only and nothing else names it. No
-    /// other body can take their edges, and the body keeps the name SolidCraft gives it.
+    /// other body can take their edges and faces, and the body keeps the name SolidCraft gives it.
     pub fn alone(&mut self) {
         let mut makers = 0;
         for f in &mut self.features {
             match f {
                 Feature::Extrude { operation, .. } | Feature::Revolve { operation, .. } | Feature::Sweep { operation, .. } | Feature::Pipe { operation, .. } | Feature::Loft { operation, .. } | Feature::Primitive { operation, .. } if *operation == "new_body" => makers += 1,
                 Feature::Base { .. } | Feature::Sheet { .. } => makers += 1,
-                Feature::Fillet { .. } | Feature::Chamfer { .. } => {}
+                Feature::Fillet { .. } | Feature::Chamfer { .. } | Feature::Offset { .. } => {}
                 f => {
                     if !f.body_names().is_empty() {
                         return;
@@ -2339,7 +2339,7 @@ impl History {
             match f {
                 Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Pipe { bodies, .. } | Feature::Sheet { bodies, .. } | Feature::Loft { bodies, .. } | Feature::Primitive { bodies, .. } if bodies.len() < 2 => bodies.clear(),
                 Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Sheet { .. } | Feature::Loft { .. } | Feature::Primitive { .. } => return,
-                Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Base { named: body, .. } => *body = None,
+                Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Offset { body, .. } | Feature::Base { named: body, .. } => *body = None,
                 _ => {}
             }
         }
@@ -10892,6 +10892,19 @@ impl Known<'_> {
         }
         self.named(design, &[record], features).ok()?.pop()
     }
+
+    /// As [`Known::edged`], for the faces an OffsetFaces names. A body that no join before
+    /// names keeps its name whatever other bodies were joined.
+    fn faced(&self, design: &Design, only: Option<&BTreeSet<u64>>, holder: u64, features: &mut [Feature]) -> Option<String> {
+        let picked = of_bodies(design, only, held(design, holder)?);
+        let joins = self.before.iter().filter_map(|f| sweep(design, *f)).filter(|s| s.0 == 1);
+        // the bodies each join names; `None`: they are not read
+        let joined: Option<Vec<u64>> = joins.map(|(_, acts)| acts.map(|a| a.holders.iter().filter_map(|h| selections(design, *h)).flatten().flat_map(|s| design.refs_of(s, BODY_RECORD)).chain(a.used).collect::<Vec<u64>>())).collect::<Option<Vec<_>>>().map(|j| j.concat());
+        match (one_record(design, &picked), joined) {
+            (Some(record), Some(joined)) if !joined.contains(&record) => self.named(design, &[record], features).ok()?.pop(),
+            _ => self.edged(design, only, [Some(holder), None], features),
+        }
+    }
 }
 
 /// A join that took bodies in whole (docs/fusion/FORMAT.md "The bodies an extrude or a
@@ -13903,6 +13916,17 @@ fn of_bodies(design: &Design, only: Option<&BTreeSet<u64>>, mut list: Vec<u64>) 
     list
 }
 
+/// The one body record all the selections `list` name; `None` where one names none or several,
+/// or two name different ones.
+fn one_record(design: &Design, list: &[u64]) -> Option<u64> {
+    let mut records = list.iter().map(|s| match design.refs_of(*s, BODY_RECORD)[..] {
+        [record] => Some(record),
+        _ => None,
+    });
+    let first = records.next()??;
+    records.all(|r| r == Some(first)).then_some(first)
+}
+
 /// Whether the selection `s` counts where only the bodies `only` do: one that names no body
 /// record does.
 fn counts(design: &Design, only: Option<&BTreeSet<u64>>, s: u64) -> bool {
@@ -15834,6 +15858,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("offset-faces", "record not read", me("has a distance whose parameter is not read")));
             };
             let faces = offset_faces(&design, shared, home, only, holder).map_err(|(what, why)| refusal("offset-faces", what, me(why)))?;
+            // the body is named where it can be: a face may lie in one place with another
+            // body's, and SolidCraft takes the first body its point lies on
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let body = known.faced(design, only, holder, &mut out.features);
             if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
                 wanted.push(distance);
             }
@@ -15845,7 +15873,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             for (k, faces) in parts.into_iter().enumerate() {
                 let name = named(d, "OffsetFaces", place);
                 face_moves.push((out.features.len(), distance));
-                out.features.push(Feature::Offset { name: unique(if divided { format!("{name} ({})", k + 1) } else { name }), body: None, faces, distance: String::new() });
+                out.features.push(Feature::Offset { name: unique(if divided { format!("{name} ({})", k + 1) } else { name }), body: body.clone(), faces, distance: String::new() });
             }
             continue;
         }
@@ -23797,6 +23825,25 @@ mod tests {
     }
 
     #[test]
+    fn a_face_offset_names_a_body_no_join_before_names() {
+        // the join 10 names the bodies 32 and 33 and took in the 32; 34 is a body beside them
+        let faced = |operation, holder: u64| {
+            let (meta, bulk) = sweeps(EXTRUDE, sweep(false, operation, &[&[], &[32], &[14]], 0), &[], &[32]);
+            let design = Design::new(&meta, &bulk).unwrap();
+            let (none, makers) = (BTreeSet::new(), HashMap::from([(10, 0)]));
+            let records = HashMap::from([(10, vec![34])]);
+            let mut features = vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false, more: Sides::default() }];
+            let known = Known { before: &[10], gone: &none, makers: &makers, records: &records, mirrored: &none, patterned: &none, taken: &[], told: &none };
+            [known.faced(&design, None, holder, &mut features), known.edged(&design, None, [Some(holder), None], &mut features)]
+        };
+        assert_eq!(faced(1, 16), [Some("Body 34".to_string()), None]);
+        // the joined body, the faces of two bodies, one that names no body
+        assert_eq!(faced(1, 15), [None, None]);
+        assert_eq!(faced(1, 14), [None, None]);
+        assert_eq!(faced(1, 17), [None, None]);
+    }
+
+    #[test]
     fn a_cut_or_a_join_names_its_bodies_where_there_are_others() {
         let acted = |operation, lists: &[&[u64]], gone: &[u64], several| {
             let (meta, bulk) = sweeps(EXTRUDE, vec![0, 0], &[(EXTRUDE, 11, sweep(false, operation, lists, 0))], &[]);
@@ -26027,6 +26074,16 @@ mod tests {
             ..History::default()
         };
         assert_eq!(h.written(7, 2)[0], json!({ "type": "offset_face", "id": 7, "name": "OffsetFaces1", "faces": [points[3], points[4]], "distance": "-d3", "component": 2 }));
+        // it names its body where the file has another, and none where it has one alone
+        let sketch = Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: json!({}) };
+        let of = |makers: usize| {
+            let offset = Feature::Offset { name: "OffsetFaces1".into(), body: Some("Body 9".into()), faces: points[3..].to_vec(), distance: "-d3".into() };
+            let made = (0..makers).map(|k| Feature::Base { name: format!("Base{k}"), body: k as u64, kept: None, step: String::new(), named: Some(format!("Body {}", 9 + k)), surfaces: [0, 0] });
+            let mut h = History { features: made.chain([sketch.clone(), offset]).collect(), ..History::default() };
+            h.alone();
+            h.written(7, 2).last().unwrap().get("body").cloned()
+        };
+        assert_eq!((of(1), of(2)), (None, Some(json!("Body 9"))));
     }
 
     #[test]

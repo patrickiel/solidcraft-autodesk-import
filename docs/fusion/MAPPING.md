@@ -2139,7 +2139,9 @@ component stays its solids):
 - **OffsetFaces** → `offset_face` (FORMAT.md "OffsetFaces"), in its place, under its name
   (made unique): `faces` one point inside each picked face as it was before the feature,
   `distance` the parameter's name (its value with its sign, in mm, when the parameter is not
-  written), `component`. Both programs count along the face's outward normal; a distance
+  written), `body` as a fillet's, and behind a join that took bodies in whole also when no
+  join before names this body, `component`. A face can lie in one place with another body's, and SolidCraft takes the first body the point lies on (`Microfluidic.f3d`: a side of the insert on the
+  frame's cavity wall). Both programs count along the face's outward normal; a distance
   of zero is written and moves nothing. A tangent neighbour that is not picked (a fillet)
   moves along in both.
   - Behind a SplitFace an OffsetFaces of several faces is one feature for each (`OffsetFaces1
