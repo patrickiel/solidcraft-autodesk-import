@@ -6663,6 +6663,29 @@ into the round corners of the frame (REFUSALS.md "Builds, and is not the stored 
   material goes (C + K fits, A + K does not: 10652 has A 1.1 and C 1; all go through the wall); a
   transition width that is not the base width, a root blend that is not 0.
 
+#### Lip
+
+`04CA8901`, class version 2, 2 in each of 2 files with the same records: `Device Stand.f3d` and
+`Completed Device Stand.f3d` 1694 (the lip, on the lower half) and 1751 (the groove, in the upper), one pair with
+one GUID. Decoded, not read by the importer: SolidCraft refuses it (REFUSALS.md "The Lip of the Device Stand").
+
+- **The record**, from byte 15: a u32 0; a u8 0; a u8 1 with a u32 0 behind it; a u32 0; a u8 1; a u32 0 (what
+  the zeros and the two 1 say is open); a u32 **0 for the lip, 1 for the groove**, the only difference
+  between the two but the references; the items of E, A and a1; a u32 0; the holder `2CA5A1CD` of the **rim face**
+  (`5662F619`, a face recipe); a u32 1 and the holder of the **edges** (`5662F619`, an edge recipe: the rim's inner
+  edge); the item of a2; `F2A7590D` (-> the plane `5A1BF548` -> its frame `CC54ECAD`: here the split's, z 57.15 mm,
+  normal +z); the items of D, C and B; 12 zeros; a u32 1 and the holder of the **body** (`9716F783`); an s16 GUID;
+  `00 00 00`; a u32 count and the parts again; a u32; the name and the common end.
+- **The seven items**, by role: `Height (A)` 0.1 in, `Width (B)` 0.045 in, `Shoulder Width (C)` 0, `Inside Angle (a1)`
+  0°, `Outside Angle (a2)` 2°, `Reveal Height (D)` 0, `Clearance (E)` 0.002 in. Both records have the same values.
+- **The lip**, from the bodies before and after (`Base`, steps 5 and 6: 43747.935611 to 44400.737041 mm³): a band along
+  the inner edge, its section, outward from the edge and up from the rim: (0, 0), (B, 0), (B - A tan a2, A), (0, A).
+  Swept round the stored body's edge by SolidCraft it is 652.852 mm³; the file added 652.801.
+- **The groove** (step 7: 50607.583846 to 49896.435182 mm³): the rim face goes back by E (z 57.2008), and the pocket is
+  the lip with E added on both sides (at x 37.871 and 36.629) and at its end (z 59.7408 = 57.15 + A + E). Not
+  confirmed by a build: so drawn on SolidCraft's own half it takes 706.669 mm³, the file took 711.149.
+- Open: C, D and a1 (0 in all), which way the edge's side is told, and an edge that is not the inner one.
+
 #### Draft
 
 A feature `F4163A07` (class version 2 in stream versions 3 and 4, 5 in 4, 5 and 8) turns
