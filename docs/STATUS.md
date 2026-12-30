@@ -42,7 +42,8 @@ Taken, and can be undone:
   written so and the report names it: a face taken away with a picked one is picked too
   (`delete-face-more`), a pattern of faces takes the faces that close them (`pattern-faces-more`), an extrude
   whose sketch has a curve twice takes its regions' outline as plain curves that no longer follow the sketch (`doubled-outlines`), an emboss round a cylinder has its profile in a
-  copy of the sketch that touches the wall (`emboss-wrapped`). A step that changed nothing is left
+  copy of the sketch that touches the wall (`emboss-wrapped`), a loft between a circle and an outline of
+  several pieces has connectors that pair the two as the file does (`loft-pairing`). A step that changed nothing is left
   out (`cut-of-nothing`, `split-face-nothing`).
 
 ## Where it stands
