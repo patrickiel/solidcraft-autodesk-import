@@ -377,6 +377,13 @@ fn sketch(s: &Sketch, sketches: &HashMap<&str, u64>, losses: &mut Vec<Loss>) -> 
                     let id = format!("p{}", t.linked_points);
                     t.add_point(&id, at, true, Some(&link))
                 };
+                // an edge seen end on is one point
+                if item.is_edge_on() {
+                    t.edge_lines.pop();
+                    let p = end(&mut t, ends[0]);
+                    t.edge_points.push(p);
+                    continue;
+                }
                 let (pa, pb) = (end(&mut t, ends[0]), end(&mut t, ends[1]));
                 if t.edge_lines.contains(&t.curves.len()) {
                     t.edge_points.extend([pa, pb]);
@@ -2409,6 +2416,30 @@ pub(crate) mod tests {
         // the circle's centre is the fourth projected point
         assert_eq!(sketch["points"][6]["id"], "p4");
         assert_eq!(sketch["points"][6]["link"], "j2");
+    }
+
+    #[test]
+    fn an_edge_seen_end_on_is_one_linked_point() {
+        let mut part = crate::model::tests::sample();
+        let Step::Sketch(s) = &mut part.steps[0] else {
+            unreachable!()
+        };
+        s.items.clear();
+        s.items.push(Item::Projection {
+            id: "p1".into(),
+            source: ProjectionSource::Edge([1.0, 2.0, 3.0]),
+            ends: [[5.0, 6.0], [5.0, 6.0]],
+            construction: true,
+            body: None,
+        });
+        let d = write(&part, "plate").json;
+        let sketch = &d["features"][0]["sketch"];
+        assert_eq!(sketch["curves"], json!([]));
+        assert_eq!(
+            sketch["points"][1],
+            json!({ "id": "p1", "pos": [5.0, 6.0], "fixed": true, "link": "j1" })
+        );
+        assert_eq!(sketch["points"].as_array().unwrap().len(), 2);
     }
 
     #[test]

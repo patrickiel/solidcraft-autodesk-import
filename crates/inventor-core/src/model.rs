@@ -518,6 +518,15 @@ pub enum Item {
     Constraint(Constraint),
 }
 
+impl Item {
+    /// Whether it is a projected edge that the sketch sees end on: SolidCraft makes one point
+    /// of it, named like the points of projections (`p1`, ...), and no line.
+    pub(crate) fn is_edge_on(&self) -> bool {
+        matches!(self, Item::Projection { source: ProjectionSource::Edge(_), ends, .. }
+            if !crate::drawn::has_length(ends))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measure {
     Distance,

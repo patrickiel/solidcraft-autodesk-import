@@ -1627,11 +1627,14 @@ mod tests {
     /// is refused all the same it is left out and the edge stays projected.
     #[test]
     fn an_edge_is_drawn_when_the_profile_is_not_found() {
-        for helps in [true, false] {
+        let point = "unknown profile at [1, 2]";
+        let count = "2 profile points are given, but Sketch1 has 1 profiles";
+        let none = "Sketch1 has no closed profiles";
+        for (helps, error) in [(true, point), (true, count), (true, none), (false, point)] {
             let says = |d: &Value, after: Option<u64>| {
                 let refused = !(helps && drawn_in(d));
                 let timeline = timeline(d, after, |f| {
-                    (refused && f["type"] == "extrude").then_some("unknown profile at [1, 2]")
+                    (refused && f["type"] == "extrude").then_some(error)
                 });
                 Ok(json!({ "bodies": [body(100.0)], "timeline": timeline }))
             };

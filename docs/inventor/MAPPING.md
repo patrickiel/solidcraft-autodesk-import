@@ -1729,8 +1729,13 @@ starts*, below, says; a revolved cut never.
     the stored one.
 - **No sketch** (a placement by distances from edges, concentric, or on a point) →
   `position` = the origin of the hole's frame and `direction`, plus loss `hole-placement`
-  (degraded): the hole is fixed where it was and no longer follows the edges. SolidCraft wants
-  that point on a face of the body and refuses the hole otherwise (`feature-refused`).
+  (degraded): the hole is fixed where it was and no longer follows the edges. SolidCraft's
+  command wants that point on a face of a body; a design document needs none. When the command
+  refuses it ("`position` ... is not on a face of a body": the centre is in a bore made
+  before), the script route drills the hole at the point of a sketch made for it, `NAME centre`,
+  whose normal is against the direction, `single` (loss `hole-placement`;
+  `drawn::hole_at_a_point`, `474-4544.ipt` Hole2). `474-3384-1.ipt` Hole2 and `474-3385-1.ipt`
+  still build another solid: open.
 - A tapped hole → loss `hole-thread` (degraded) naming the designation. The hole is not given
   as `thread`: SolidCraft takes a drill from the thread's minor diameter upwards and refuses
   Inventor's rounded value just below it (M4x0.7: 3.242 against 3.2422). The thread is
@@ -2475,20 +2480,34 @@ feature by feature.
 The script file written is the one that ran. A design document is not stopped: SolidCraft
 opens it and marks the features it cannot build.
 
+### Lines and edges without a length
+
+- SolidCraft refuses a line shorter than 1e-6 mm, and with it the sketch: such a line is left
+  out, loss `sketch-entity` (Sketch1 of the Content Center screws holds one of 5e-8 mm beside
+  its profile, `ISO 7045 - M3 x 8_ - 4.8 - H - ISO.ipt`).
+- Of a projected edge that the sketch sees end on SolidCraft makes one point (`pN`) and no line:
+  it takes no line's number, and what names the line or an end of it names that point
+  (`1inStageFinal.0032.ipt` Sketch3; `Item::is_edge_on`).
+
 ### A profile SolidCraft does not find
 
 SolidCraft can project another curve than the one the file stores, although the point given
 lies on the right edge: an arc where the file has the whole circle (`3690-02.ipt` Sketch7).
 The region is then not closed, or a drawn curve is moved by its constraints to the wrong one,
-and the extrude is refused with "unknown profile at ...". The curve is known exactly, so for an
-extrude or revolution refused with those words, and only then, **every body edge its sketch
+and the extrude is refused with "unknown profile at ..." or, when the sketch has fewer regions
+than the profile has points, "N profile points are given, but SKETCH has M profiles"
+(`Ring B1.ipt` Sketch5) or "SKETCH has no closed profiles" (`Aluminum Sheet.ipt` Sketch13). The curve is known exactly, so for an extrude or revolution refused
+with those words, and only then, **every body edge its sketch
 projects is drawn** as the file stores it and fixed (`inventor_core::drawn`): the same curve
-ids, the points renamed (`p1`, `p2`, ... count only projections, ellipses and splines).
+ids, the points renamed (`p1`, `p2`, ... count only projections, ellipses and splines), also
+where a hole stands on them (`FAB-P0038 - BS2 Optics Mount.ipt` Sketch4).
 Projected axes and arcs of other sketches stay. Loss `projection` (degraded): the edges no
 longer follow the model. A sketch without a projected edge is left as it is.
 
 - Script route: once for each refused feature; the script is written again and runs from the
-  start. A sketch once drawn stays drawn when the part is converted again.
+  start. A sketch once drawn stays drawn when the part is converted again. The same for a
+  sketch refused with "unknown sketch point": SolidCraft projected an edge as another kind of
+  curve, so the lines after it have other numbers (`Headrest Bar.ipt` Sketch4).
 - Plugin: kept only when the feature is then built (*The plugin's loop*, below). It also tries
   all sketches drawn, in one design, when a whole history differs (`selfcheck::edges_drawn`),
   kept only when the bodies equal the stored solid.
