@@ -680,7 +680,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit, `0D9CECE3` Web ("Web"),
   `6050B41C` the older base mesh feature ("Mesh"),
   `49004167` BoundaryFill, `68691143` MeshRepair, `04CA8901` Lip,
-  `BE693D4C` MeshReduce, `99F375B3` unfold group, `827B3935` a package's custom feature,
+  `BE693D4C` MeshReduce, `99F375B3` unfold group ("Unfold and Refold"), `827B3935` a package's custom feature,
   `8DBAF917` (no name, 11). `7AFA0A65` ContourFlange is read ("ContourFlange"), so is
   `74479086` MoveBody ("Move").
 - **Within reach**: the feature list holds only Sketch and Extrude in 49 designs (all of
@@ -2383,6 +2383,15 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     is 0, the 8 bytes behind the Side1Offset item and m0 are zeros, as in extrudes that end on
     their one face (14436, 17945). The profile here is wider than the picked face. Looked at
     in this one sample.
+  - **A start on a slanted face**: the extrude starts in the face's plane and ends in that plane
+    moved along the extrude, as on a curved face (next). `Mount` of `EnderWire-Open-Initial.f3z`
+    Extrude12 (9328): written so it is the file's step to the last digit kept. `Dial Caliper Case`
+    `Dial Caliper Box v10` starts one so too (the component keeps no body to compare with).
+  - **The picked face can be gone while the end it made is not**: `CW2 Chain Anchor 3 Hole SW Short v0`
+    of `EnderWire-Open-Initial.f3z` Extrude8 (3944, a join of a face, direction +z, ended below
+    it: P = 1) goes to a face with the tags 19 [-300, -358, -350]; no blob has a face with just
+    these. Faces with 19 and more operations, and the end faces with its own 2 [359], lie in one
+    slanted plane, normal (0.0848, 0.2909, -0.9530).
   - **A start on a curved face** (10 looked at, all with ProfileOffset 0): the extrude has no taper
     angle item, and its end is the start's surface moved along the extrude, not one at a
     distance from it: `Tire.f3d` 486 from a cylinder of radius 50 by 3.5 mm ends at x =
@@ -2422,6 +2431,12 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     up with 0.4, against −1.5: planes at −4.715 and 1.5. Of 34 such extrudes 16 have both
     ends on stored planes, 5 of them with P = 1, which so changes nothing. To an object with
     the other side through all: none seen.
+  - **The first of two sides whose object is gone** (its reference null) ends where its faces are.
+    `deck_panel_rear_right_silverpsu-meanwellpsu v9` of `Prusawire.2026.R1_Modeled_Belts.f3z`
+    Extrude1 (873), from the face in z = 34.5, the second side to the face in z = 37.5: the end faces
+    with its first operation (2 [17400]) lie in z = 34.5, those with its second (2 [17401]) in z = 37.5.
+    So each side has an operation of its own here, in order, and this first side adds nothing;
+    written so the extrude is the file's step 3. Seen in this one sample.
   - **An object that is a plane**: the selection `5A1BF548` with a frame `CC54ECAD`, as a
     Mirror's ("Mirror", "The plane"): an origin plane `8D424E29` or a construction plane. The
     extrude's stored plane lies in it in 5 of 5 (`the-circuit-graver-ii v42.f3z` 120285,
@@ -3099,13 +3114,16 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
        whose vector, field 5, is not the normal of the profile's sketch: their dot is
        0.715; the path is an edge of a body), design `523b08ae…` of
        `CENTERSTAGE_Off_Season_Fusion360.f3z` 1937 (a twist of 58.2°) and `prop_v1.f3d`
-       49075. What it says is not known: how the profile is held to the path, by the look.
+       49075. **The profile is carried as with 1**: in component `locker-test` of the first file
+       both sweeps, a cut and a join square to an arc of 13 mm, give the file's own steps
+       (3980.24004 and 3994.15092 mm³). What it says besides is not known.
      - a1 = 1 only in design `97e49969…` of `body.f3z` 5926, the one with a guide surface.
      - K is 0 (7), 1 (1), 2 (11) or 3 (16), one value in each file but `prop_v1.f3d`: a
        mark of the release that wrote the object by the look; nothing of the body follows
        it.
      - `3-8 Sample File.f3d` 7805 has `00 00 61` here and `01 2c 22` in field 4, with every
-       optional reference null: bytes that were never set, by the look.
+       optional reference null: **bytes that were never set**. Its solid is an ordinary sweep's
+       ("Checked by the solids"), so where b1 and b2 are above 1 neither field says anything.
   4. Three bytes b0 b1 b2: `01 01 01` in 94. **b0 = 0: a surface body** in the 3 whose
      profile is single sketch curves (`WonderWomanTiara.f3d` 2466,
      `BiomecanichalLegProsthesisPrototype_Version2.f3d` 950 and 1031).
@@ -3127,12 +3145,12 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
         of `DECODE_Differential_Turret_Fusion360.f3z`, −4.6° to 6.5°; `Sideswipe_V3_Fusion360.f3z`
         12705, 3.5°). No taper but 0 is in the corpus.
   7. **u32 the kind: 2 (84) the profile square to the path; 3 (9) with a guide rail; 5 (1)
-     with a guide surface;** 1 (4). 3 and 5 stand exactly where the rail and the surface
-     are set; 2 is proved by the solids (below). 1: design `78e8bf9f…` and `cdacaee4…` of
-     `EnderWire-Open-Initial.f3z` 19344 (a cut) and the two surfaces of
-     `BiomecanichalLegProsthesisPrototype_Version2.f3d`. What 1 says is not proved: no
-     component with one has a history that is read to its end (the lead at the end of this
-     section calls it "parallel to itself").
+     with a guide surface;** **1 (4) the profile held parallel to itself**. 3 and 5
+     stand exactly where the rail and the surface are set; 2 is proved by the solids (below), 1
+     by a cut: `Y Idler` of the designs `78e8bf9f…` and `cdacaee4…` of
+     `EnderWire-Open-Initial.f3z` (19344), with the profile kept parallel the body after Sweep1
+     is the file's own step 17, and the nine steps after it are too. The other two are the
+     surfaces of `BiomecanichalLegProsthesisPrototype_Version2.f3d`.
   8. u32 count (1 in all) and **the holders `2CA5A1CD` of the profile**: regions of a
      sketch (`4BD53E5A`, as an extrude's) in 83, faces of a body (`5662F619`) in 12 (the six
      of `ArmBot v1.f3d`, `5360 Mag Connector (3-pin, Right Angle, Pads).f3d`, five of
@@ -3148,6 +3166,15 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     `safety pin v2.f3d`: holder 501, eight selections, all of the sketch object 178
     (Sketch1), numbers 0x67, 0x77, 0x6b, 0x7b, 0x6f, 0x79, 0x73, 0x7d: four lines and four
     arcs that chain in that order from the profile's point to the pin's other end.
+  - **In an older file the pick leads to a name `90055C05`** in place of `E2CEFD18`, as an axis's
+    does ("Revolve", "The axis"): its u64 at 21 is **the object id of the sketch's curve
+    itself**. `3-8 Sample File.f3d` 7805: pick 9143, name 9145, u64 7136 = the spline
+    `D82E012F` of the sketch.
+  - **Several curves picked at once**: one selection `9FAA93B5`, laid out as `5A1BF548` but
+    for two places: its first reference leads to a list `E2B2D4F5` (`00 00`; a reference
+    back to the selection; u32 n; n references to picks `E2CEFD18`), and in place of the one
+    copy it has u32 n and n of them, in the picks' order. Two in the files up to 150 MB, both of
+    a ContourFlange: `Teaching+Wall+IND (1).f3z` 34815 (3 lines) and 34956 (2 lines).
   - **Edges of a body** (21 sweeps): selections `5662F619`, the class that selects faces
     for an extrude, each with a recipe `7ACC2A03` (327 to 506 bytes) and a copy `C46D3EEB`
     of 200 bytes, and a reference to the body record `D26351F0`. One selection in 12
@@ -3205,7 +3232,7 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   12, Against 1 with Along 0 in 15; others: 0.75 and 0.75 (`8-2`, `8-3 Sample File.f3d`,
   `6-12 Example File.f3d`, `6-12 END File.f3d`: one open arc, the profile in its middle),
   0 and 0.5 (the six of
-  `MGB_3.f3z`), 0 and 1.03 (2), 0 and 0.688 (1), 0.18 and 0.18 (1). The two rail distances
+  `MGB_3.f3z`), 0 and 1.03 (2, both of `ba_drive_units.f3d`), 0 and 0.688 (1), 0.18 and 0.18 (1). The two rail distances
   are 1 in every object that has them. **Proved by the stored solids for one form**
   ("Checked by the solids" below): with the profile at one end of an open path, 1 and 0
   as well as 0 and 1 give the whole path (`safety pin v2.f3d` has Against 1,
@@ -3238,7 +3265,24 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   (0.1 mm inside, its component's solids are not carried over) and `5906 Proto Doubler
   PiCowBell.f3d` 5785 (0.23 mm inside).
 
-  Not proved: both 1 from outside the path, a closed path (taken as the whole of it, which the
+  **A share from one end of an open path of edges is of the path's own length, and above 1 the
+  path runs on straight**:
+  - `macro keyboard v2.f3z` 71537 (0 and 0.688, a straight edge, the profile at its end):
+    the component's stored solid, exactly.
+  - `[a]_y_endstop_pod` of `ba_drive_units.f3d` 253531 and 253688 (cuts, 0 and 1.03; a line, an
+    arc of 3 mm, a line, 13.885 mm in all). **The profile stands 0.4 mm in front of the path
+    and is carried from there as it stands to the path's end: always 0.4 mm behind.** The
+    solid shows it: the cut's round walls begin at z = 14.0514 where the path's arc begins at
+    14.4514, their end lies 0.4 mm before the arc's end, and the cut ends 0.0166 mm past the
+    path's end = 0.03 · 13.885 − 0.4. SolidCraft carries a profile the same way, so the path
+    is drawn from its own end and 0.4166 mm further than it goes: on the file's body of step 22
+    the two sweeps then give its steps 23 and 24 (6244.25293 and 6243.43202 mm³; the areas to
+    0.00001 mm²). A path run back to the profile's plane instead takes 0.0036 mm³ too much.
+
+  **Which of the two items stands first is not fixed**: `HapCompass.f3z` 93350 (Belt) has them
+  the other way round. The role each item names says which it is.
+
+  Not proved: a part of a sketch's path (no sample), both 1 from outside the path, a closed path (taken as the whole of it, which the
   check of the solids decides: no sample with one opens whole), a profile that stands at no end and not in the middle, two shares that
   differ (the middle and equal shares do not tell "of the part on its side" from "of half
   the path", nor which way is along). Not settled: which way along
@@ -3273,18 +3317,20 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     the fillets that follow (Fillet1 of six edges: "Unable to Process Rollover"), so the
     component stays its exact solid, as do `8-3 Sample File.f3d` (the same) and `6-12 END
     File.f3d` (its `Fillet1 (2)` and Fillet4 are not built).
+  - `3-8 Sample File.f3d` (Cord, 7805: a spline of a sketch, the bytes that were never set):
+    its stored solid within that solid's tolerance (0.0096 mm).
   - **A face as the profile** (`5662F619`): the six links of `ArmBot v1.f3d`, each of the
     face at the end of the component before it (`base_link`, then the link before) and
     along a sketch of the root component: exact, all six.
-  - **No cut is checked by a whole component**, only by what one takes away (`z_tensioner_bracket_a_x2.f3d`
-    Sweep1, above): the 29 are in components that other features hold back. Not measured:
-    `locker` and `Tool_DCET0702V3L-SN v0` of `the-circuit-graver-ii v42.f3z`, whose cuts along edges
-    were all that held them (the file takes more than 500 s).
-- **Open**: what a0, K, b1 and b2 say; the object `B3E4AB56`; the rail distances; which
-  end of the path Along counts to; a share between 0 and 1 (no sample opens: all six
-  sweeps of `MGB_3.f3z` have a rail) but two equal ones from the middle of an arc; a share above
-  1 (Against 1.03, Along 0: `[a]_y_endstop_pod` of `ba_drive_units.f3d` 253531, a cut: whether it
-  runs on past the path's end); a path of edges that are splines or lie in no one plane; the copies of 240 bytes; the vector when
+  - **Cuts**: `base` of `macro keyboard v2.f3z` whole (above); by the file's own steps
+    (`tools/fusion_depart.py`) `z_tensioner_bracket_a_x2.f3d`, `Y Idler`, `[a]_y_endstop_pod`
+    and `locker-test`, whose fillets and chamfers SolidCraft does not build (REFUSALS.md). Not
+    measured: `Tool_DCET0702V3L-SN v0` of `the-circuit-graver-ii v42.f3z`.
+- **Open**: what a0 = 0, K, b1 and b2 say; the object `B3E4AB56`; the rail distances; which
+  end of the path Along counts to; a share of a sketch's path (all six sweeps of `MGB_3.f3z`
+  have a rail) or of a closed one (`Annelise.f3z` 31795: 0.18 and 0.18 of 28 edges, splines
+  and ellipses of the ratio 0.996 among them); a path in space (`Rover_Full.f3d` Sweep7); a
+  twist; the copies of 240 bytes; the vector when
   it is not the sketch's normal; why `5906 Proto Doubler PiCowBell` 5785 is in no feature
   list. A lead that was compared and not used as a source: issue 20 of this project's
   repository describes the same header on a sample of its own (a u32 0 or 3 where K
@@ -3295,8 +3341,8 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
 
 #### ContourFlange
 
-`7AFA0A65` (`ContourFlange`), 84 objects in 3 files: `FlangeCutter.f3z` (issue 16's file),
-`sheet metal v1.f3d` and `Motor design v3.f3d`. Fusion's Flange command makes it in
+`7AFA0A65` (`ContourFlange`), 86 objects in 4 files: `FlangeCutter.f3z` (issue 16's file),
+`sheet metal v1.f3d`, `Motor design v3.f3d` and `Teaching+Wall+IND (1).f3z`. Fusion's Flange command makes it in
 three forms: a flat sheet from closed profiles, a bent sheet along an open profile, and flanges
 along the edges of a sheet. Class versions 4 (streams of version 5 and 7), 6 and 7 (stream
 version 8). From offset 19 (**new** = class versions 6 and 7 only):
@@ -3333,12 +3379,53 @@ version 8). From offset 19 (**new** = class versions 6 and 7 only):
   double value in cm): bend radius, relief width, relief depth, relief remnant; u32 0; the
   3-bend value; in newer files identifiers of nothing (three to five, each u32 36 and 36 ASCII
   bytes); u32 bend kind (6 with a K factor, 0 without); u32 5, 4 or 3 (not explained); the
-  corner relief; a double K factor for kind 6, u32 0 for kind 0; the rule's name; the gap; the
-  thickness. In every sample radius, relief width and 3-bend value are the thickness, the relief
+  corner relief; what the next table says; the rule's name; the gap; the thickness.
+
+  | Bend kind | Build in the rule's header | Behind the corner relief |
+  |---|---|---|
+  | 6 | all | the K factor, a double |
+  | 0 | `1700000040004c2a` (`FlangeCutter.f3z`) | u32 0, no K factor; behind the reference to `7A6A3D31` one more, to `B4439D38` (a lead: the K factor may be there) |
+  | 0 | `1400000040003c2a` (`KOEGlike__hackxpansion` `Main.f3z` 3225) | u32 0, the K factor 0.44 |
+  | 0 | `160000004000b828` (`Teaching+Wall+IND (1).f3z` 34809) | the K factor 0.44 |
+
+  All rules of kind 0 have class version 1, stream version 8 and five identifiers. Only one of
+  the three ways leaves a name, a gap and a thickness that read. In every sample radius, relief width and 3-bend value are the thickness, the relief
   depth half of it, the remnant twice, the corner relief four times it.
 - **Where two bends meet at a corner** the gap goes on as a slot through both bends, closed by
   one face where the sheet begins (read off the stored solid of `Angle_Adjustable_Support v11`:
   a slot 1.18745 mm wide, the rule's gap).
+- **An open profile picked as one chain**: its holder has one selection `9FAA93B5` ("Sweep", "The
+  path"). Both flanges of `Plinth Foot` in `Teaching+Wall+IND (1).f3z` (34811, 34952).
+
+#### Unfold and Refold
+
+One of each in the samples, in `sheet metal v1.f3d`: Unfold1 709, Refold1 1335 and the group 791
+round them. References are written with the class they lead to.
+
+**Unfold `EC187027`**, class version 0, from offset 19:
+
+| Bytes | Content |
+|---|---|
+| `00 00`, u8 1 | taken as "all bends": the holder that follows lists every one |
+| reference `2CA5A1CD` | the bends: 14 selections of faces, the inner and outer face of the 7 bends |
+| reference `E75C86D6` | holds the sheet metal rule `B42ED662` |
+| reference `2E3AC990` | |
+| reference `2CA5A1CD` | one selection: **the face that stays where it is** (713; copy 1417, number 159, a face of a whole body in the plane z = 1.5) |
+| the lists of bodies as an extrude's | nothing made, nothing used, one holder with one selection `9716F783` of the body |
+| s16 GUID, 3 bytes 0, u32 20, references, name, ... | as an extrude's; the last reference is the component's item list |
+
+**Refold `483D584F`**, class version 1, from offset 19: `00 00`; the holder `2CA5A1CD` of the body;
+the rule holder `E75C86D6`; the lists of bodies, whose holder is that same one; the rest as the
+Unfold's. It names no face.
+
+**The group `99F375B3`** (class version 0, 232 bytes) from offset 19: `00`, the property
+`UnfoldRefoldGroupMode`, u32 11 and a reference to each member (Unfold, three
+sketches, three extrudes, three mirrors, Refold: 709, 814, 890, 933, 980, 1038, 1115, 1162, 1245, 1288
+and 1335). It ends with a reference to `FA21074E`, which leads to the root component, not with
+an item list. In the feature list it stands in front of its members, which the list holds too.
+
+Checked by building it in SolidCraft: the flat sheet has the file's box (±94.7858, ±57.3929, 0 to
+1.5 mm) with K 0.44 and the picked face in its place, and the cuts made in it take the same volume.
 
 #### Pipe
 
@@ -3540,7 +3627,7 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   **A face as a section**: `z_chain_guide.f3d` object 1070 (a cut from a square of 14 mm with
   corners of 2 mm radius to the circle of 11 mm that is the bottom of a hole) leaves
   6637.786 mm³ in the file and 6642.057 mm³ in SolidCraft, which pairs 8 pieces with one
-  circle in another way; every other step of the part adds and takes the same. Its section's copy
+  circle in another way (below); every other step of the part adds and takes the same. Its section's copy
   (counter 113) is record 44, a root face of a whole body with the selection's one tag; the
   copies alone under that tag (records 40 and 41) have one tag more and are of later picks.
   `VacuumCleanerNozzle.f3d` object 515, face to face (tags (`2`, 301) and (`1`, 305), root
@@ -3551,6 +3638,15 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   component), `ptfe_plate.f3d` 22946 (a cut whose second section has a circle within:
   SolidCraft builds it, but not the fillets in front of it). `entire assembly v5.f3z` 2476
   names a curve (218) its sketch no longer holds.
+  **A circle and an outline of several pieces** (`z_chain_guide.f3d` 1070, `VacuumCleanerNozzle.f3d`
+  515): one spline face around the whole section, whose lines along the loft join the points at
+  the same share of the length of both outlines. The shares count from the point where the last
+  section's outline starts and the point of the first section nearest to it. Seen in the spline
+  face of both files, and by the volumes of SolidCraft's loft with connectors at those shares:
+  `z_chain_guide` 6642.23 mm³ with one at each of the 8 joints, 6637.774 with 24, 6637.4955 with
+  64 (the file: 6637.786); `VacuumCleanerNozzle` 44799.78 without, 44995.3 with 28 to 32 (the
+  file: 44993.066). Two files are all there is: where the shares start for outlines that are not
+  symmetric is not proved.
 - **Through three sections** (`2-14 Sample File v1.f3d`: circles at z = 0 and between, a
   rectangle on top; from the stored spline faces): along the loft every curve is the parabola
   through its three section points, written as a cubic, with the middle section at one
@@ -3825,6 +3921,11 @@ sets.
   v1` (`FlangeCutter.f3z`, 3.175 mm, 8 edges, F = 1) ends at the foot of the box's four upright edges;
   the 0.635 mm edges of the flange below, which run on from them, stay sharp in the file's step 29
   (97809.4552 mm³). The picks hold the whole chain, so they tell it.
+- **A picked edge can stay sharp**: Fusion rounds the edges it can and keeps the others in the
+  list. `door_hinge_x4.f3d`: Fillet3 (object 2376) picks two straight edges of 1.8 mm (selections 2385 and
+  2389) that are sharp in the file's step behind it; SolidCraft refuses the fillet with them and builds
+  the stored solid without them. Its Fillet1 has the chain on (F = 1) and leaves four edges sharp that
+  run on smoothly. No byte found that tells such an edge: the edge set's lead is as in any other.
 - **An edge that a feature before the fillet parted** is listed once for each of its pieces,
   each time with the same copy, the whole edge as it was before it was parted. Proved by Chamfer5
   of `ptfe_holder.f3d` (a chamfer's selections are the same): four selections of two edges, one of them
@@ -4427,11 +4528,16 @@ tag, no text, the id 301; `single chanel pipette holder (spring).f3d` recipe 195
 two items, of 5 and of 7 ids. The ids are those of the entries' tags by the look; what
 the list says is not known. 74 of the 675 face selections of profiles counted below have
 one (59 one item, 15 two); their first entry finds the kept face as the others' does.
-Two forms of a profile's face are not read (`face not read`):
+Two forms of a profile's face are not read by their tags (`face not read`):
 - `FlangeCutter.f3z` (sheet metal) recipes 2041, 2309 and 540057: the u32 behind a tag's ids is
   not 0 but `0x04000022`, `0x04000042`, `0x04000102`, `0x04000200`, `0x04000222` or `0x04000242`.
   Read over it, the rest is laid out as ever, but the faces so named have no copy alone or
-  none at all; what the marks say is not known.
+  none at all; what the marks say is not known. The number of the selection's copy finds these
+  faces: `Y-AxisDragChainShelf` (extrudes 539366 and 539699) then gives exactly its stored solid. The faces of bends and of what an Unfold laid flat
+  carry them in the tag attribute of the model blob too (144 of the 194 tagged faces of the blob of
+  `sheet metal v1.f3d`). In a recipe whose first entry has none, marks in the entries behind it
+  (its neighbours) do not change which face it is: recipe 716 there, tag `2` [303] first, has
+  `0x04000200`, `0x04001002`, `0x04002020`, `0x04002040` and `0x04000222` behind it.
 - `HapCompass.f3z` Extrude3 (700, selection 260): recipe 263 is a `face_recipe_data` of one entry with
   a negative id (tag `74`, −300). The kept face with that tag is the ring from radius 6 to
   11.3665, and it is **not** what the extrude cut: the step removes 112.33 mm³, which are the four rings
@@ -6579,6 +6685,11 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   several pieces is a lead), 44 have 1 and 43 of them made none (one made 1 from 2
   selections, `VZ330-AluZ-BedWago.f3d` object 2272). Fusion's dialog offers the
   operations Join and New Body for a mirror of bodies; the byte is that choice.
+  **Joined, a copy that touches no body is a body of its own and has a record.** Object 2272
+  mirrors the bodies of records 342 and 1152 and lists the one record 2323. The bodies the
+  file keeps of its step: before it two, 12584.787380 and 2900.842777 mm³; after it three,
+  13680.666956 (the first, joined with its copy that overlaps it), 2900.842777 where it was
+  and 2900.842777 at x 118.7 to 128.7 mm (the copy of the second, which touches nothing).
 - **A holder** `2CA5A1CD` lists its selections (`selections` in "Combine") and holds a
   u32 type behind them (after two zero bytes, a u32 1, a reference to `2DF7DA30` and a
   u32 0): 8 for bodies, 4 for features, 16 for faces, 5 for the plane.
@@ -6611,6 +6722,12 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   `.smb`, all in z = 0); in `UAV_V1.f3d` recipe 6433 no stored face carries the tags;
   recipe 29094 of `Shifter Cover.f3d` has a second list and its two tags stand on two
   stored faces apart and together with others on a third, none with exactly the two.
+  **The picked face's kept copy gives the plane without the tags**: the selection's
+  `C46D3EEB` names it as every face selection's does ("The roots: which kept face is a
+  selection's"). In `Shifter Cover.f3d` (Mirror 29070) it is the plane x = 0.0002 mm, about
+  which the bodies the file keeps of the Mirror's step are symmetrical. In `UAV_V1.f3d` the copy gives a
+  plane too. In the 21 other Mirrors about a face of the files up to 30 MB whose plane was
+  asked for (15 files), the copy and the tagged stored faces lie in one plane.
   The plane is that of the faces as the file stores them: where the face stood when the
   Mirror was made is inferred to be the same, and the solids decide (below).
 - **The result map** `8DB90DAE`: two zero bytes; a u32 2 and two references to
@@ -6625,7 +6742,8 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   Mirror, a Move of the copy; both stored bodies equal); joined about the origin plane
   YZ, `EnderWire-Open-Initial.f3z` component `2040 Forward Bed Beam Spacer` (the one
   stored body equal). No more of the corpus's Mirrors of bodies stand in a timeline
-  that is read whole, so the join of a copy that does not touch its source is unseen.
+  that is read whole. A joined copy that does not touch its source: "Join or new bodies"
+  above.
 - **Mirrors of features, checked against the stored solids** (SolidCraft's mirror of the
   features the selections name, about the plane, the histories built whole; each
   component's solids equal the stored ones): about an origin plane or a construction
@@ -6664,6 +6782,10 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
 - Open: the u32 in front of the kind; the parameter item; which copy is which body
   record when a Mirror copies several bodies (the result map would say); the Mirrors
   that made more records than they have selections; kind 0 with the type 8.
+- A Mirror brought into a new component with the body it made (`O-ring-bottom` of
+  `HapCompass.f3z`: Mirror 132154 stands in the timeline in front of the ComponentFromBodies 31561
+  that takes its source away and of 50721 that takes its copy) copies the source as it was
+  then; the component equals its stored solid so.
 
 #### RectangularPattern
 

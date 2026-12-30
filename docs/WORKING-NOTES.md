@@ -198,6 +198,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `to_offset` beside `to` (0.68.0; saved in `extent`, an expression) moves the face itself, a
   cylinder of 15 mm to 14 or 16; positive is further along the way the extrude runs, from
   inside and outside alike.
+- `from` and `to` in a slanted plane without a feature for it (0.72.1): beside the point, `from_ref`
+  or `to_ref` `{"type": "plane", "plane": {"type": "custom", "plane": {"origin", "x_dir", "y_dir"}}}`
+  in `extent`; the point is then a hint only and may lie off every face. With `from` and a `distance`
+  (either way, with `distance2` or `start_offset` too) the end is the start's plane moved along the
+  extrude. A plane within 5° of the extrude's direction, a taper or through all starts level (by its
+  source), without a word; so does `from` a point on a cylinder.
 - `extend_to_face: true` beside `to` (0.68.0; saved in `extent`) takes the face's surface past
   its edges, so a profile wider than the face ends on it; without it "the To face does not lie
   over the whole profile". The volume is the same where the face covers the profile. Refused
@@ -420,7 +426,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `combine`, no `body_names`) replays each step about the plane: a cut cuts, a join joins, a
   new body is one more body. It took extrudes, revolves, holes, fillets, chamfers, a cylinder
   and another mirror (Fusion's `Cardan Joint v1.f3d` `Yoke`, `Advance Design 1 v1.f3d` `Base`,
-  both equal to their stored solids). **A mirror or pattern inside another** stands for its
+  both equal to their stored solids), and, as `features` of a rectangular pattern too, on designs
+  of our own with the volumes worked out by hand: a sweep, a pipe, a rib, a draft, an
+  offset face and a Combine (alone, or with the feature that made its tool: a joined tool is
+  joined again, a cutting tool made again cuts nothing and stays as one spare body for each
+  copy). **A mirror or pattern inside another** stands for its
   copies alone, not their source: six designs of a plate with holes, mirrors and patterns in
   each other, gave the volume and centre of mass worked out by hand. A document may hold it;
   the commands `solid.mirror` and `solid.pattern.*` refuse one in `features`. When the source
@@ -430,6 +440,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   SMLib's check refuses the result ... Face Near missing Seam" (`Bracket` of Fusion's
   `Roof+Mounted+Solar+Panel+Array+IND.f3d` behind `Front Rail`'s extrude; with `Bracket`
   first, or `Front Rail` imported behind it, it builds).
+- **`mirror` with `bodies` and `combine: true`** joins a copy to the body it touches; a copy that
+  touches none becomes a body of its own (`B (2)`), no refusal. `body_names` beside it names
+  those alone, in their order.
 - `solid.chamfer` with one distance does not always build Inventor's cut: where the file's cut
   measures 0.12695 and 0.127 mm along its faces for a 0.127 mm chamfer (`screw.ipt`), the body
   differs (volume -0.02 %); the importer keeps the loss "the cut in the file's body ... is not
@@ -1335,6 +1348,16 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   staged design names it as soon as the check is through (`cover-preheat v2.f3d`: about 38000
   replies, 4 s; `Voron2_Frame.f3d`: at once or nearly). Staged again, the solid stays silent.
   To test it: an import with an empty `XDG_DATA_HOME`, then the same again.
+  **A solid SolidCraft cannot read is refused in a STEP file opened alone ("no bodies ... not
+  imported") but "imported as surfaces" as an import feature of a design**: its loose faces are
+  stitched, the body is closed and measures right, and the feature can still fail afterwards
+  ("SMLib stitch: SMLib's check refuses the result"). The staged design showed that failure in
+  some imports and not in others (`Neck` of `3-8 Sample File.f3d`, 0.72.1; the saved design
+  opened with an empty data folder fails, with a used one it only warns); that the stitch's
+  check ends too late, like the one above, is inferred. So `measure::unusable` refuses a solid
+  with that remark, on both routes. With an empty data folder the exact body of
+  `Tuned Pipe.ipt` fails so at the first open and is there from the second on (a torus face:
+  "the seam edit left a trim crossing the base period").
 - **A STEP file opened alone names a body after the file when its product has a translator's
   name** (`Open CASCADE STEP translator 6.8 1.1.1`, what Open CASCADE writes for a shape
   without a name, and what a component made from such a STEP is called in Fusion): the body
@@ -2626,6 +2649,14 @@ loop".
   feature of a component refused for others (a new kind, to be measured before it is
   mapped) is measured by a switch of the moment that keeps the component's sketches and that
   feature alone, as a new body, against the bodies of its step (`--history-steps`).
+- **A refused feature on the file's own body.** `autodesk2sc FILE --history-steps` gives the body the
+  file keeps of each step; that solid as an import feature, and the refused feature behind it in the
+  words of `NAME.history.json` (its `body` the import's), tells whose fault a refusal is. Refused
+  there too: SolidCraft's. Built there: our body has other faces, though volume and area agree, or the
+  feature names a body wrongly. Count the faces of both.
+- **SolidCraft's revolve keeps a face for each piece of the profile**: two lines in one line, or a line
+  another region's corner parts, give two faces on one plane; its extrude joins such lines to one
+  face. A later boolean on the body joins them too. A shell refuses the parted body.
 - **Fusion: a feature on a surface body** (a Thicken; the same for a stitch, a patch, an
   offset) is measured on the bodies the file keeps of each step: the shared reader refuses
   an open body ("solid body is not closed") unless asked by `Bodies::read_open`, so a switch

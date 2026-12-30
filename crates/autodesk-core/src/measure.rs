@@ -161,15 +161,35 @@ impl Measure {
     }
 }
 
+/// What SolidCraft says of a solid it could not read as one: opened alone, such a STEP file
+/// gives no body; as an import feature of a design its faces are stitched, and SMLib's check
+/// of the stitch, which can fail the feature, ends after SolidCraft has answered
+/// (docs/WORKING-NOTES.md "Reading our STEP"). So what is measured of it is no proof.
+const AS_SURFACES: &str = "imported as surfaces";
+
+/// The reason [`unusable`] gives for such a solid.
+const LOOSE: &str = "SolidCraft reads the stored solid as loose surfaces";
+
+/// Whether the stitched faces are all that stands against the reference (`why`:
+/// [`unusable`]'s reasons): the body is closed, with every solid and face. That proves no
+/// history right, but a history that differs from it is wrong.
+pub fn only_loose(why: &[String]) -> bool {
+    matches!(why, [one] if one == LOOSE)
+}
+
 /// Why SolidCraft's reading of the stored solid's STEP (`stored`, measured) cannot be the
-/// reference although the STEP is written: an open body, another number of bodies or fewer
-/// faces than were written (`solids`, `faces`), or faces turned over. Empty when it can.
+/// reference although the STEP is written: an open body, loose surfaces in the solid's place,
+/// another number of bodies or fewer faces than were written (`solids`, `faces`), or faces
+/// turned over. Empty when it can.
 /// The faces counted are the kernel's when SolidCraft gives them: its own count takes
 /// neighbouring faces on one surface as one face, so it is smaller for a body that is whole.
 pub fn unusable(stored: &Measure, solids: usize, faces: usize) -> Vec<String> {
     let mut why = Vec::new();
     if stored.open > 0 {
         why.push("SolidCraft reads the stored solid as an open body".to_string());
+    }
+    if stored.notes.iter().any(|n| n.contains(AS_SURFACES)) {
+        why.push(LOOSE.to_string());
     }
     // the reasons are the same words for every part, so they can be counted
     if stored.bodies != solids {
