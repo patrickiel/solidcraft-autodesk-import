@@ -2611,6 +2611,14 @@ loop".
   feature of a component refused for others (a new kind, to be measured before it is
   mapped) is measured by a switch of the moment that keeps the component's sketches and that
   feature alone, as a new body, against the bodies of its step (`--history-steps`).
+- **A refused feature on the file's own body.** `autodesk2sc FILE --history-steps` gives the body the
+  file keeps of each step; that solid as an import feature, and the refused feature behind it in the
+  words of `NAME.history.json` (its `body` the import's), tells whose fault a refusal is. Refused
+  there too: SolidCraft's. Built there: our body has other faces, though volume and area agree, or the
+  feature names a body wrongly. Count the faces of both.
+- **SolidCraft's revolve keeps a face for each piece of the profile**: two lines in one line, or a line
+  another region's corner parts, give two faces on one plane; its extrude joins such lines to one
+  face. A later boolean on the body joins them too. A shell refuses the parted body.
 - **Fusion: a feature on a surface body** (a Thicken; the same for a stitch, a patch, an
   offset) is measured on the bodies the file keeps of each step: the shared reader refuses
   an open body ("solid body is not closed") unless asked by `Bodies::read_open`, so a switch

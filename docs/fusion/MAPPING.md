@@ -2485,13 +2485,18 @@ bodies the first that fails is its reason in the report):
    - "healed SMLib's check failures: ..." when it ends with 0 failing tests and each step is
      one of: tolerances tightened, curve pieces of no length cut out (both only with "nothing
      moved more than X mm; no tolerance raised", X at most the 0.001 mm of 5), faces split at
-     their seam.
+     their seam;
+   - "N faces between two edges that lie within X mm of each other left out, the two edges made
+     one ...", X at most 0.00001 mm (`selfcheck::no_width`: a face of no area), and "face #n not
+     imported: / N faces not imported: its coincident boundary edges were collapsed within
+     tolerance" (`collapsed`) while the first remark of the same `solid #` counts at least as many
+     (loss `faces-of-no-width`; 4 VEX files, `20 - 1x1 Angle (Thick 5-Wide)`, `24 - 3x C-Chan`).
 
    A warning shows three remarks and "(+N more)". The rest is read from `defects` of
    `document.inspect` (`selfcheck::all_words`, both routes); when the remarks of one body there
    do not begin with the warning's words and count as many, the warning is not known whole and
-   refuses. Any other heal (sliver faces removed, edges trimmed, folds taken out), faces left
-   out or turned over, "not imported", "imported as surfaces", "pcurves failed" and
+   refuses. Any other heal (sliver faces removed, edges trimmed, folds taken out), other faces left
+   out or turned over, any other "not imported", "imported as surfaces", "pcurves failed" and
    words not known stay `history-rebuild`.
 
    "needs repair before it can be modelled: SMLib's check fails it: N failed tests: ..."
@@ -2500,7 +2505,10 @@ bodies the first that fails is its reason in the report):
    SolidCraft's check of the solid, not of its measures. Such a base feature stands when 5 holds and
    the exact solid would be no sounder (`no_sounder`): each body of the opened history that
    needs repair (`kind` `needs_repair` in `defects`) equals a stored solid of the component of which
-   SolidCraft says it too, opened without the history (`stored_document`). SolidCraft checks a solid it
+   SolidCraft says it too, opened without the history (`stored_document`). SolidCraft repeats the
+   remark on an imported solid word for word on each piece a later feature makes of it (a Split
+   of `20 - 1x1 Angle (Thick 5-Wide)`: also on a box of six planes), so one piece that passes
+   stands for the others with the same words, which 5 compares as every body. SolidCraft checks a solid it
    reads for the first time beside what is asked next, so the plugin asks again until it says so
    (`needing_in_time`, at most 200000 times). A solid a later
    feature used up leaves no such body. Otherwise `history-rebuild`. The loss `base-needs-repair`
@@ -2675,7 +2683,8 @@ tried in SolidCraft.
    (FORMAT.md has the counts). Lists that are not read use nothing up.
 2. **A join or cut names its bodies**: `participants` the names of the bodies list 3 names,
    only where the component has other bodies at that step, a body of a base feature or of another
-   design among them (`history::finds_bodies`); their makers get `body_names` as for a Combine. A join of named bodies keeps the first one's name (a command's
+   design among them (`history::finds_bodies`); their makers get `body_names` as for a Combine,
+   also when an OffsetFaces is the one feature that names a body (`Button` of `Four Button Module.f3d`). A join of named bodies keeps the first one's name (a command's
    `targets` and a document's `participants`, docs/WORKING-NOTES.md "Bodies by name"), so
    the survivor, the one not in list 2, is written first.
    **In force** (`history::Known::acted`) for every joining, cutting or intersecting extrude, revolve,
@@ -2802,7 +2811,11 @@ that limit PrintNC V4 Metalcutter B1 took much longer and gained nothing. Both
 at once gave no component of the samples its history and is not asked for. Last, for
 a later set of a fillet, all its sets up to this one without their chains
 (`History::sets_asked_again`): the chain of the first can take the edges of the second (Fillet5 of
-`ButtonPocket` in `TinyEngineerBellButton.f3d`). The
+`ButtonPocket` in `TinyEngineerBellButton.f3d`). When
+all of these are refused, the picked edges alone without those SolidCraft refuses alone too
+(`History::with_edges`, of at most 8 edges; loss `picked-edges-left-sharp`, degraded, with their
+count): Fusion leaves a picked edge sharp that it cannot blend and rounds the others (FORMAT.md
+"Fillet"). `door_hinge_x4.f3d`, Fillet3. The
 first way that builds is kept, and the next refused blend has its turn. When one is refused in every
 way, or something else is refused, the history stays as it was, refused. The edges and the size are
 the file's in every way and the solids are compared all the same. A pattern or mirror that repeats
@@ -2836,7 +2849,10 @@ whole history, until one equals the stored solids:
    of one set is parted into `Fillet1 hollow edges` and `Fillet1`. Loss `hollow-edges-first`
    (degraded). `Hat` of `TinyEngineer.f3d`, both `Arm Steering`;
 2. every chain off (`History::picked_alone`; loss `tangent-chain-off`, degraded): the picks hold the
-   file's whole chains. `AC_Power EMI Filter v1` of `FlangeCutter.f3z`;
+   file's whole chains. `AC_Power EMI Filter v1` of `FlangeCutter.f3z`. Asked too for a history
+   that is refused, when SolidCraft warns, up to the refused feature, that a blend without its chain
+   leaves edges sharp (`selfcheck::chains_before`): the chain gave that feature another body.
+   `door_hinge_x4.f3d`: the chain of Fillet1 runs over 4 edges Fusion left sharp;
 3. a picked face's edges as the body has them when it is built (`selfcheck::bordered_as_built`): the
    kept copy can be older than a change of the face. `Chanfrein6` of `Component` in
    `Closed_Exhaust_Plate_MM.f3d`. Only for a set of picked faces alone, all on one flat face.

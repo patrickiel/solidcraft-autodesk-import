@@ -1235,6 +1235,8 @@ pub struct History {
     /// How SolidCraft is asked for a fillet or chamfer it refuses as it is usually asked, by the
     /// feature's name ([`History::asked_again`]).
     pub turns: BTreeMap<String, AnotherWay>,
+    /// The fillets and chamfers that name only some of their picked edges ([`History::with_edges`]).
+    pub partly: BTreeSet<String>,
     /// The fillets of several edge sets asked for as one feature ([`History::sets_as_one`]), by
     /// the name of their first set.
     pub as_one: BTreeMap<String, AsOne>,
@@ -1542,6 +1544,46 @@ impl History {
         let mut out = self.clone();
         out.turns.insert(name.to_string(), turn);
         out
+    }
+
+    /// How many edges the fillet or chamfer `name` picks when each is worth asking for alone, as
+    /// [`AnotherWay::Each`] is; else 0.
+    pub fn edges_of_blend(&self, name: &str) -> usize {
+        let edges = self.features.iter().find_map(|f| match f {
+            Feature::Fillet { name: n, edges, .. } | Feature::Chamfer { name: n, edges, .. } if n == name => Some(edges.len()),
+            _ => None,
+        });
+        edges.filter(|n| (2..=EACH_EDGES).contains(n)).unwrap_or(0)
+    }
+
+    /// The history whose fillet or chamfer `name` names only the edges `keep` holds for (by their
+    /// place among the picked ones), without tangent chain. Fusion leaves a picked edge sharp that
+    /// it cannot blend, and rounds the others; SolidCraft refuses the feature. `None`: that keeps
+    /// all or none.
+    pub fn with_edges(&self, name: &str, keep: impl Fn(usize) -> bool) -> Option<History> {
+        let mut out = self.asked_again(name, AnotherWay::Picked);
+        let edges = out.features.iter_mut().find_map(|f| match f {
+            Feature::Fillet { name: n, edges, .. } | Feature::Chamfer { name: n, edges, .. } if n == name => Some(edges),
+            _ => None,
+        })?;
+        let kept: Vec<[f64; 3]> = edges.iter().enumerate().filter(|(k, _)| keep(*k)).map(|(_, e)| *e).collect();
+        let sharp = edges.len() - kept.len();
+        if kept.is_empty() || sharp == 0 {
+            return None;
+        }
+        *edges = kept;
+        let message = "an edge a fillet or a chamfer picks that Fusion left sharp is not named by it: SolidCraft refuses the feature with it";
+        match out.losses.iter_mut().find(|l| l.code == "picked-edges-left-sharp") {
+            Some(l) => l.count += sharp,
+            None => out.losses.push(Loss { code: "picked-edges-left-sharp", count: sharp, message: message.to_string() }),
+        }
+        out.partly.insert(name.to_string());
+        Some(out)
+    }
+
+    /// Whether the fillet or chamfer `name` names only some of its picked edges ([`History::with_edges`]).
+    pub fn left_sharp(&self, name: &str) -> bool {
+        self.partly.contains(name)
     }
 
     /// The history with every edge set of the fillet or chamfer that `name` is one of asked for
@@ -20844,6 +20886,20 @@ mod tests {
         assert_eq!(written[4]["features"], json!([5, 8, 9, 6]));
         each.tell_turns();
         assert_eq!(each.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("tangent-chain-default", 1), ("blend-by-edge", 1)]);
+    }
+
+    #[test]
+    fn a_blend_can_name_only_some_of_its_picked_edges() {
+        let fillet = |name: &str, edges: usize| Feature::Fillet { name: name.into(), edges: (0..edges).map(|k| [k as f64, 0.0, 0.0]).collect(), radius: "d6".into(), body: None };
+        let h = History { features: vec![fillet("Fillet1", 3), fillet("Fillet2", 1), fillet("Fillet3", 9)], ..Default::default() };
+        assert_eq!(["Fillet1", "Fillet2", "Fillet3", "Fillet4"].map(|n| h.edges_of_blend(n)), [3, 0, 0, 0]);
+        let some = h.with_edges("Fillet1", |k| k != 1).unwrap();
+        let written = some.written(5, 2);
+        assert_eq!((&written[0]["edges"], &written[0]["tangent_chain"]), (&json!([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]]), &json!(false)));
+        assert_eq!((written[1].get("tangent_chain"), some.left_sharp("Fillet1"), some.left_sharp("Fillet2")), (None, true, false));
+        assert_eq!(some.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("picked-edges-left-sharp", 1)]);
+        // all of them, none of them, no blend
+        assert!(h.with_edges("Fillet1", |_| true).is_none() && h.with_edges("Fillet1", |_| false).is_none() && h.with_edges("Extrude1", |k| k == 0).is_none());
     }
 
     #[test]

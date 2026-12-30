@@ -139,11 +139,16 @@ fn of_each_body(folder: &Path, input: &str, command: &str, key: &str) -> (Value,
 }
 
 /// Whether an answer lacks what `defects` says of its imports, the remarks a warning leaves out
-/// ("(+N more)") and the bodies that need repair: one kept before that was asked for does.
+/// ("(+N more)") and the bodies that need repair: one kept before that was asked for does, and
+/// one that names these bodies without the remark.
 fn words_missing(answer: &Value) -> bool {
     let warns = |w: &str| w.ends_with(" more)") || w.contains("needs repair");
     let mut timeline = answer["reply"]["timeline"].as_array().into_iter().flatten();
-    answer["reply"]["repair"].is_null() && timeline.any(|f| f["type"] == "BaseFeature" && f["warning"].as_str().is_some_and(warns))
+    let repair = &answer["reply"]["repair"];
+    if repair.as_array().is_some_and(|r| r.iter().any(Value::is_string)) {
+        return true;
+    }
+    repair.is_null() && timeline.any(|f| f["type"] == "BaseFeature" && f["warning"].as_str().is_some_and(warns))
 }
 
 impl CliHost<'_> {
