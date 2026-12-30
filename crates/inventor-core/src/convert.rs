@@ -7121,12 +7121,16 @@ impl<'a> Converter<'a> {
             }
         }
         let solid = (self.as_made)(index, None)?;
+        let step = crate::step::write(&solid, name);
+        if stitched.is_some() {
+            stitch_can_be_checked(step.len())?;
+        }
         self.brought.insert(index, name.to_string());
         let k = self.out.counts.import;
         self.out.steps.push(Step::Import(Import {
             name: name.to_string(),
             file: format!("imported/{k}.step"),
-            step: crate::step::write(&solid, name),
+            step,
         }));
         for p in solid.reach() {
             self.grow(p);
@@ -16073,8 +16077,29 @@ fn split_distance(drawn: &[V2], p: V2) -> f64 {
     off
 }
 
+/// Whether SolidCraft opens a design that holds a stitched solid of `bytes` of STEP text: one
+/// it does not open cannot be compared with the stored solid.
+fn stitch_can_be_checked(bytes: usize) -> R<()> {
+    use autodesk_core::design::OPEN_LIMIT_BYTES as LIMIT;
+    if bytes <= LIMIT {
+        return Ok(());
+    }
+    Err(format!(
+        "the solid it makes is {} MB of STEP text; SolidCraft opens designs up to {} MB, so its history could not be checked",
+        bytes >> 20,
+        LIMIT >> 20
+    ))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stitched_solid_too_large_to_open_is_lost() {
+        assert!(super::stitch_can_be_checked(256 << 20).is_ok());
+        let e = super::stitch_can_be_checked(273 << 20).unwrap_err();
+        assert!(e.starts_with("the solid it makes is 273 MB") && e.contains("up to 256 MB"), "{e}");
+    }
+
     #[test]
     fn a_split_goes_on_along_its_end_tangents() {
         let off = |p| super::split_distance(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], p);
