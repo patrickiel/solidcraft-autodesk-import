@@ -993,15 +993,18 @@ pub fn check(
     let compared = match (stored, want) {
         (Some(r), Some(Ok(want))) => {
             let why = oracle::unusable(&want, r.solids, r.faces);
-            if why.is_empty() {
-                let want = want.with_pieces(r.pieces);
-                let (verdict, differences) = oracle::verdict(&want, got.as_ref(), &r.tolerance);
+            let want = want.with_pieces(r.pieces);
+            let (verdict, differences) = oracle::verdict(&want, got.as_ref(), &r.tolerance);
+            // loose surfaces prove no history right, but one that differs from them is wrong
+            let refuted = oracle::only_loose(&why) && verdict == oracle::Verdict::Differs;
+            if why.is_empty() || refuted {
                 // the tolerance the verdict used: with the gap SolidCraft reports on the stored body
                 checked.tolerance_mm = oracle::tolerance_mm(&want, &r.tolerance);
                 checked.edge_gap_mm = oracle::edge_gap(&want, &r.tolerance);
                 let notes: Vec<String> = oracle::note(&want, got.as_ref(), verdict)
                     .into_iter()
                     .chain(oracle::gap_note(&want, got.as_ref(), &r.tolerance))
+                    .chain(why)
                     .collect();
                 let note = Some(notes.join("; ")).filter(|n| !n.is_empty());
                 Compared::Solid {
@@ -1733,5 +1736,49 @@ mod tests {
             Compared::Failed("the history could not be measured: no".into())
         );
         assert_eq!(checked.document, document().json);
+    }
+
+    /// SolidCraft that reads the stored solid as loose surfaces and builds `built` mm³.
+    struct Stitches {
+        built: f64,
+    }
+
+    impl Host for Stitches {
+        fn open(&mut self, _: &Value, _: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+        fn look(&mut self, _: Option<u64>) -> Result<Value, String> {
+            Ok(json!({ "bodies": [body(self.built)], "timeline": [] }))
+        }
+        fn solid(&mut self, step: &str, _: bool) -> Result<Value, String> {
+            Ok(
+                json!({ "bodies": [body(step.len() as f64)], "timeline": [{ "id": 1, "name": "Solid1",
+                "type": "import", "warning": "solid #1: imported as surfaces: a face" }] }),
+            )
+        }
+    }
+
+    #[test]
+    fn a_history_that_differs_from_the_stitched_surfaces_gives_the_exact_body() {
+        let part = sample(None, 1);
+        let given = |built: f64| {
+            let document = document::write(&part, "plate");
+            check(
+                part.clone(),
+                document,
+                "plate",
+                &Ok(stored(100)),
+                &mut Stitches { built },
+                &mut |_: u32| Err(vec![]),
+            )
+        };
+        let wrong = given(99.0);
+        assert_eq!(wrong.given(), oracle::Given::ExactBodyDiffers);
+        let Compared::Solid { note, .. } = &wrong.compared else {
+            panic!("{:?}", wrong.compared)
+        };
+        assert!(note.as_ref().unwrap().contains("loose surfaces"));
+        // equal numbers prove nothing: the history is given, unchecked
+        assert_eq!(given(100.0).given(), oracle::Given::HistoryNoReference);
     }
 }

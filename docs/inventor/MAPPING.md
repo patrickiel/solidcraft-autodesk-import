@@ -2341,7 +2341,10 @@ reader (next section). A STEP that SolidCraft does not read right is no referenc
 (`oracle::unusable`): no body, a body not closed or skipped as open, another number of bodies, fewer faces
 in its kernel than were written (more is fine: a closed face may be split at its seam), the
 remark that faces were turned over, or the remark "imported as surfaces" (SolidCraft did not
-read the solid and stitched its loose faces: `docs/WORKING-NOTES.md`). The faces are the kernel's (`kernel.faces` of each body):
+read the solid and stitched its loose faces: `docs/WORKING-NOTES.md`). In the plugin's check
+(`selfcheck::check`) the last one alone (`measure::only_loose`) still refutes: the stitched body
+is closed and has every solid and face, so a history that differs from it is wrong and the user
+gets the exact body (`Tuned Pipe.ipt`); one that agrees is given unchecked. The faces are the kernel's (`kernel.faces` of each body):
 the body's own `faces` counts neighbouring faces on one surface as one (the two halves of a hole,
 a plane cut in two by a later feature), so it is smaller for a body that is whole; it is used
 only when the kernel's count is missing. What the import says about a STEP file stands on its

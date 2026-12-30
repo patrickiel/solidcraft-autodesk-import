@@ -1317,7 +1317,9 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   some imports and not in others (`Neck` of `3-8 Sample File.f3d`, 0.72.1; the saved design
   opened with an empty data folder fails, with a used one it only warns); that the stitch's
   check ends too late, like the one above, is inferred. So `measure::unusable` refuses a solid
-  with that remark, on both routes.
+  with that remark, on both routes. With an empty data folder the exact body of
+  `Tuned Pipe.ipt` fails so at the first open and is there from the second on (a torus face:
+  "the seam edit left a trim crossing the base period").
 - **A STEP file opened alone names a body after the file when its product has a translator's
   name** (`Open CASCADE STEP translator 6.8 1.1.1`, what Open CASCADE writes for a shape
   without a name, and what a component made from such a STEP is called in Fusion): the body

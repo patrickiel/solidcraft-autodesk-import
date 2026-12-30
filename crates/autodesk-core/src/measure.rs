@@ -167,6 +167,16 @@ impl Measure {
 /// (docs/WORKING-NOTES.md "Reading our STEP"). So what is measured of it is no proof.
 const AS_SURFACES: &str = "imported as surfaces";
 
+/// The reason [`unusable`] gives for such a solid.
+const LOOSE: &str = "SolidCraft reads the stored solid as loose surfaces";
+
+/// Whether the stitched faces are all that stands against the reference (`why`:
+/// [`unusable`]'s reasons): the body is closed, with every solid and face. That proves no
+/// history right, but a history that differs from it is wrong.
+pub fn only_loose(why: &[String]) -> bool {
+    matches!(why, [one] if one == LOOSE)
+}
+
 /// Why SolidCraft's reading of the stored solid's STEP (`stored`, measured) cannot be the
 /// reference although the STEP is written: an open body, loose surfaces in the solid's place,
 /// another number of bodies or fewer faces than were written (`solids`, `faces`), or faces
@@ -179,7 +189,7 @@ pub fn unusable(stored: &Measure, solids: usize, faces: usize) -> Vec<String> {
         why.push("SolidCraft reads the stored solid as an open body".to_string());
     }
     if stored.notes.iter().any(|n| n.contains(AS_SURFACES)) {
-        why.push("SolidCraft reads the stored solid as loose surfaces".to_string());
+        why.push(LOOSE.to_string());
     }
     // the reasons are the same words for every part, so they can be counted
     if stored.bodies != solids {
