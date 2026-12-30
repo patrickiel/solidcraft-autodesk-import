@@ -1866,6 +1866,13 @@ have at most 4 files, 90 % at most 18, a few more than 500 (largest 1485); none 
   not taken ("read at ...": a quarter of that edge), and a u near the smallest edge can give
   another body. An exact body measures the same with any u; the area of a body with gaps moves in
   its 6th to 7th digit with u. MAPPING.md "The uncertainty written".
+- **SolidCraft refuses every cut and join on a body with an edge tolerance above 500 times u** ("SMLib's
+  check refuses the result (the first operand already fails it)", `SmBrep::Test #59 Tolerance ... offset=0.0127,
+  tolerance=0.005`): with u = 1.E-5 a body with gaps above 0.005 mm. Before calling such a refusal
+  SolidCraft's, write a larger u: Case Top of `Dial Caliper Case.f3d` builds with every u from 1.E-4 to 0.028.
+  Not for every body: some that SolidCraft reads as they are it then heals, and names so (`90065A113` of
+  SmartSpin2k's `Case_Revision 1 v19.f3d` with 3 · d / 100). So a Fusion history is asked with its base features'
+  solids at 3 · d / 100 only after that refusal (`step::write_operand`, `History::with_raised_bases`).
 - A u at or above the size of one thin face reads the body open or with another volume (a band
   0.001 mm wide, a nearly flat cone, a degenerate torus); faces on a closed spline surface broke
   at u from 1.5E-4 to 0.01 ("seam edit left a trim crossing the base period"), yet a loft body

@@ -115,6 +115,8 @@ const EMBOSS: &str = "C3A9ECCE";
 const RIB: &str = "3ADC8F37";
 /// A web: walls from sketch curves along the sketch's normal, to the body.
 const WEB: &str = "0D9CECE3";
+/// A SnapFit: the hooks or the grooves of one connection.
+const SNAP_FIT: &str = "E9290048";
 const TRANSFORM: &str = "84E6245F";
 const MIRROR: &str = "D1728651";
 const MIRROR_DEFINITION: &str = "C444E6AD";
@@ -375,7 +377,7 @@ const KINDS: [(&str, &str); 90] = [
     ("8ADB24F3", "Arrange"),
     (MOVE_BODY, "MoveBody"),
     ("04CA8901", "Lip"),
-    ("E9290048", "SnapFit"),
+    (SNAP_FIT, "SnapFit"),
     ("221EA5C3", "ReparentDecal"),
     (FORM, "Form"),
     (THICKEN, "Thicken"),
@@ -473,8 +475,9 @@ pub struct FaceEnd {
     pub point: [f64; 3],
     /// How far past the face it goes on, the face moved along its normal.
     pub past: f64,
-    /// A spline surface, which SolidCraft takes only as far as the face goes.
-    pub spline: bool,
+    /// SolidCraft is to take the face only as far as it goes: a spline surface, which it does not
+    /// extend, or a part of a cylinder whose other side it would meet first ([`met_before`]).
+    pub bounded: bool,
     /// The axes of the slanted plane through `point` it ends in, where no stored face is known
     /// to stand at the point.
     pub plane: Option<[[f64; 3]; 2]>,
@@ -492,7 +495,7 @@ impl Sides {
             extent["distance2"] = json!("0");
             extent["through_all2"] = json!(true);
         }
-        if let Some(FaceEnd { point, past, spline, plane }) = self.onto {
+        if let Some(FaceEnd { point, past, bounded, plane }) = self.onto {
             // as SolidCraft saves it
             extent["distance"] = json!("0");
             extent["to"] = json!(point);
@@ -503,7 +506,7 @@ impl Sides {
                 extent["to_ref"] = custom_plane(point, x, y);
             }
             // it does not take the two together
-            if self.taper.is_none() && !spline && plane.is_none() {
+            if self.taper.is_none() && !bounded && plane.is_none() {
                 extent["extend_to_face"] = json!(true);
             }
         }
@@ -1245,6 +1248,9 @@ pub struct History {
     /// The edge sets of one radius that stand one after the other in a fillet, or its one set of
     /// several edges, by their names ([`History::sets_of_one_radius`]).
     pub one_radius: Vec<Vec<String>>,
+    /// Bodies of base features whose cuts and joins SolidCraft may refuse for the gaps of their
+    /// edges, each with its solid written for that ([`History::with_raised_bases`]).
+    pub raised_bases: Vec<(u64, String)>,
     /// The fillets, and the chamfers of one distance, whose edges are those of picked faces alone
     /// ([`History::bordering`]).
     pub bordered: BTreeSet<String>,
@@ -1748,6 +1754,16 @@ impl History {
             out.turns.entry(name.clone()).or_insert(AnotherWay::Picked);
         }
         (out.turns != self.turns).then_some(out)
+    }
+
+    /// The history with its base features' solids saying how far their edges are off
+    /// (`autodesk_core::step::write_operand`). `None`: none of them has another text for it.
+    pub fn with_raised_bases(&self) -> Option<History> {
+        let mut out = self.clone();
+        for (body, text) in std::mem::take(&mut out.raised_bases) {
+            out.set_base(body, Some(text));
+        }
+        (!self.raised_bases.is_empty()).then_some(out)
     }
 
     /// The history with every fillet and chamfer asked for without its tangent chain, the
@@ -7044,7 +7060,7 @@ fn slanted_end(plane: HeldPlane, from: &[[f64; 3]], way: [f64; 3]) -> Option<Fac
     let lean = dot(plane.normal, way);
     let ahead = |p: &[f64; 3]| dot([0, 1, 2].map(|k| plane.point[k] - p[k]), plane.normal) / lean;
     let point = from.first().filter(|_| from.iter().all(|p| ahead(p) > 1e-6)).map(|p| [0, 1, 2].map(|k| num(p[k] + ahead(p) * way[k])))?;
-    Some(FaceEnd { point, past: 0.0, spline: false, plane: Some([x, y]) })
+    Some(FaceEnd { point, past: 0.0, bounded: false, plane: Some([x, y]) })
 }
 
 /// How far along `way` from the plane through `start` square to it the side faces the extrude
@@ -8238,6 +8254,302 @@ fn rib_record(design: &Design, id: u64) -> Option<RibRecord> {
     let body = design.reference(&mut c)?.id()?;
     let known = [angle, radius, thickness].iter().all(|i| design.group(*i) == ITEM) && curves.iter().chain([&body]).all(|h| design.group(*h) == PROFILE);
     known.then_some(RibRecord { curves, shaped: [angle, radius], thickness })
+}
+
+/// A SnapFit's record (docs/fusion/FORMAT.md "SnapFit").
+#[derive(Debug, PartialEq)]
+struct SnapRecord {
+    /// Its 39 items in the record's order ([`SnapSize`]).
+    items: Vec<u64>,
+    /// Its placement: z along the beam, y the way the hook catches.
+    placement: u64,
+    /// The points it stands at.
+    points: Vec<u64>,
+    /// Whether it is the hooks; else the grooves.
+    hook: bool,
+    /// The holder of its body.
+    body: u64,
+}
+
+fn snap_record(design: &Design, id: u64) -> Option<SnapRecord> {
+    if design.class_version(id) != 6 {
+        return None;
+    }
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    // the same in all; presumably the kind of connection is among them
+    if c.take(18)? != [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1] {
+        return None;
+    }
+    let count = c.count(11)?;
+    for _ in 0..count {
+        // the picked sketch point, then its number
+        design.reference(&mut c)?.id()?;
+        c.take(8)?;
+    }
+    if c.u8()? != 0 {
+        return None;
+    }
+    let mut items = Vec::new();
+    for _ in 0..12 {
+        items.push(design.reference(&mut c)?.id()?);
+    }
+    let placement = design.reference(&mut c)?.id()?;
+    if c.u8()? != 0 || count == 0 || c.count(11)? != count {
+        return None;
+    }
+    let points: Vec<u64> = (0..count).map(|_| design.reference(&mut c)?.id()).collect::<Option<_>>()?;
+    for _ in 0..27 {
+        items.push(design.reference(&mut c)?.id()?);
+    }
+    let hook = match c.u8()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    if c.take(14)?.iter().any(|b| *b != 0) || c.u32()? != 1 {
+        return None;
+    }
+    let body = design.reference(&mut c)?.id()?;
+    let of = |ids: &[u64], group: &str| ids.iter().all(|i| design.group(*i) == group);
+    let known = of(&items, ITEM) && of(&[placement], PLACEMENT) && of(&points, HOLE_POINT) && of(&[body], PROFILE);
+    known.then_some(SnapRecord { items, placement, points, hook, body })
+}
+
+/// The sizes of a SnapFit's cantilever hook and its groove: place among its items, role.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SnapSize {
+    Beam,
+    UpperDepth,
+    BaseDepth,
+    UpperWidth,
+    Width,
+    Sunk,
+    Entry,
+    Deflection,
+    Corner,
+    GrooveDepth,
+    GrooveLength,
+    GrooveWidth,
+    Exit,
+    Tip,
+    HookLength,
+    HookDepth,
+    Root,
+    Rotation,
+}
+
+impl SnapSize {
+    fn place(self) -> (usize, &'static str) {
+        match self {
+            Self::Beam => (0, "Beam Length (B)"),
+            Self::UpperDepth => (1, "Transition Depth (C)"),
+            Self::BaseDepth => (2, "Base Depth (A)"),
+            Self::UpperWidth => (3, "Transition Width (E)"),
+            Self::Width => (4, "Base Width (D)"),
+            Self::Sunk => (12, "Depth (DD)"),
+            Self::Entry => (13, "Entry Angle (a2)"),
+            Self::Deflection => (19, "Deflection Clearance (K)"),
+            Self::Corner => (20, "Corner Radius (R)"),
+            Self::GrooveDepth => (21, "Groove Depth (J)"),
+            Self::GrooveLength => (22, "Length Clearance (M)"),
+            Self::GrooveWidth => (23, "Groove Width (L)"),
+            Self::Exit => (30, "Exit Angle (a1)"),
+            Self::Tip => (31, "Tip Length (G)"),
+            Self::HookLength => (32, "Hook Length (H)"),
+            Self::HookDepth => (33, "Hook Depth (F)"),
+            Self::Root => (34, "Root Blend Radius (RBR)"),
+            Self::Rotation => (35, "Rotation (RR)"),
+        }
+    }
+}
+
+/// The sketch of a snap fit's outline: points, the lines and arcs between them, and what
+/// holds them; a dimension takes a parameter's name when it has one.
+#[derive(Default)]
+struct SnapSketch {
+    points: Vec<Value>,
+    curves: Vec<Value>,
+    constraints: Vec<Value>,
+}
+
+impl SnapSketch {
+    fn point(&mut self, [x, y]: [f64; 2]) -> usize {
+        let k = self.points.len();
+        self.points.push(json!({ "id": if k == 0 { "origin".into() } else { format!("p{k}") }, "pos": [num(x), num(y)], "fixed": k == 0 }));
+        k
+    }
+
+    fn line(&mut self, a: usize, b: usize) -> usize {
+        let k = self.curves.len();
+        self.curves.push(json!({ "type": "line", "a": a, "b": b, "id": format!("c{}", k + 1), "construction": false }));
+        k
+    }
+
+    fn arc(&mut self, c: usize, a: usize, b: usize) -> usize {
+        let k = self.curves.len();
+        self.curves.push(json!({ "type": "arc", "c": c, "a": a, "b": b, "id": format!("c{}", k + 1), "construction": false }));
+        k
+    }
+
+    fn hold(&mut self, mut constraint: Value) {
+        constraint["id"] = json!(format!("k{}", self.constraints.len() + 1));
+        self.constraints.push(constraint);
+    }
+
+    /// `constraint` with the value of `size`.
+    fn size(&mut self, mut constraint: Value, (value, param): &(f64, Option<String>)) {
+        constraint["value"] = json!(num(*value));
+        if let Some(param) = param {
+            constraint["param"] = json!(param);
+        }
+        self.hold(constraint);
+    }
+
+    fn done(self) -> Value {
+        json!({ "points": self.points, "curves": self.curves, "constraints": self.constraints })
+    }
+}
+
+/// A size of a snap fit in mm or radians, with the parameter it follows.
+type SnapValue<'a> = &'a dyn Fn(SnapSize) -> (f64, Option<String>);
+
+/// The outline of a cantilever hook, x the way it catches and y along its beam: the beam from
+/// below its foot, the exit slope, the flat tip, the entry slope and the slanted back
+/// (docs/fusion/FORMAT.md "SnapFit"). None: sizes that leave no such outline.
+fn hook_outline(size: SnapValue) -> Option<Value> {
+    use SnapSize::*;
+    let v = |s| size(s).0;
+    let (beam, sunk, depth, length, tip) = (v(Beam), v(Sunk), v(HookDepth), v(HookLength), v(Tip));
+    let slopes = [v(Exit), v(Entry)];
+    if [beam, depth, length, tip, v(BaseDepth), v(UpperDepth)].iter().any(|s| *s <= 1e-6) || sunk < 0.0 || slopes.iter().any(|a| !(0.01..1.56).contains(a)) {
+        return None;
+    }
+    let under = depth / slopes[0].tan();
+    let over = length - under - tip;
+    let top = depth - over * slopes[1].tan();
+    let back = |y: f64| -v(BaseDepth) + (v(BaseDepth) - v(UpperDepth)) * y / beam;
+    let end = beam + length;
+    if over <= 1e-6 || back(end) >= top - 1e-6 || back(-sunk) >= -1e-6 || back(end) >= -1e-6 {
+        return None;
+    }
+    let mut s = SnapSketch::default();
+    // the outline is the points 1 to 7; 8 and 9 are where the depths of the beam are measured
+    let outline = [[0.0, -sunk], [0.0, beam], [depth, beam + under], [depth, beam + under + tip], [top, end], [back(end), end], [back(-sunk), -sunk]];
+    for p in std::iter::once([0.0; 2]).chain(outline).chain([[-v(BaseDepth), 0.0], [-v(UpperDepth), beam]]) {
+        s.point(p);
+    }
+    for k in 1..=7 {
+        s.line(k, k % 7 + 1);
+    }
+    s.hold(json!({ "type": "vertical_points", "p": 0, "q": 1 }));
+    s.hold(json!({ "type": "vertical_points", "p": 0, "q": 2 }));
+    s.hold(json!({ "type": "vertical", "l": 2 }));
+    s.hold(json!({ "type": "horizontal", "l": 4 }));
+    s.hold(json!({ "type": "horizontal", "l": 6 }));
+    s.hold(json!({ "type": "horizontal_points", "p": 0, "q": 8 }));
+    s.hold(json!({ "type": "horizontal_points", "p": 2, "q": 9 }));
+    s.hold(json!({ "type": "point_on_curve", "p": 8, "c": 5 }));
+    s.hold(json!({ "type": "point_on_curve", "p": 9, "c": 5 }));
+    s.size(json!({ "type": "distance_y", "p": 0, "q": 1 }), &size(Sunk));
+    s.size(json!({ "type": "distance_y", "p": 0, "q": 2 }), &size(Beam));
+    s.size(json!({ "type": "distance_x", "p": 2, "q": 3 }), &size(HookDepth));
+    s.size(json!({ "type": "length", "l": 2 }), &size(Tip));
+    s.size(json!({ "type": "distance_y", "p": 2, "q": 5 }), &size(HookLength));
+    s.size(json!({ "type": "distance_x", "p": 0, "q": 8 }), &size(BaseDepth));
+    s.size(json!({ "type": "distance_x", "p": 2, "q": 9 }), &size(UpperDepth));
+    // counterclockwise from the first line to the second
+    s.size(json!({ "type": "angle", "a": 1, "b": 0 }), &size(Exit));
+    s.size(json!({ "type": "angle", "a": 0, "b": 3 }), &size(Entry));
+    Some(s.done())
+}
+
+/// The two outlines of a cantilever hook's groove, x across it and y along the beam: the
+/// opening the beam comes through and the pocket behind it, with round corners.
+fn groove_outlines(size: SnapValue) -> Option<[Value; 2]> {
+    use SnapSize::*;
+    let v = |s| size(s).0;
+    let (beam, width, wide, r) = (v(Beam), v(Width), v(GrooveWidth) / 2.0, v(Corner));
+    let (hook, end) = (beam + v(HookLength), beam + v(HookLength) + v(GrooveLength));
+    if [beam, width, wide, v(HookLength), v(GrooveLength)].iter().any(|s| *s <= 1e-6) || r < 0.0 || 2.0 * r >= (2.0 * wide).min(end - beam) - 1e-6 {
+        return None;
+    }
+    let mut opening = SnapSketch::default();
+    for p in [[0.0, 0.0], [-width / 2.0, 0.0], [width / 2.0, 0.0], [width / 2.0, beam], [-width / 2.0, beam]] {
+        opening.point(p);
+    }
+    for k in 1..=4 {
+        opening.line(k, k % 4 + 1);
+    }
+    opening.hold(json!({ "type": "midpoint", "p": 0, "l": 0 }));
+    opening.hold(json!({ "type": "horizontal", "l": 0 }));
+    opening.hold(json!({ "type": "vertical", "l": 1 }));
+    opening.hold(json!({ "type": "horizontal", "l": 2 }));
+    opening.hold(json!({ "type": "vertical", "l": 3 }));
+    opening.size(json!({ "type": "length", "l": 0 }), &size(Width));
+    opening.size(json!({ "type": "length", "l": 1 }), &size(Beam));
+
+    let mut pocket = SnapSketch::default();
+    // where the beam ends and where the hook does
+    for p in [[0.0, 0.0], [0.0, beam], [0.0, hook]] {
+        pocket.point(p);
+    }
+    let corners = [[wide, beam], [wide, end], [-wide, end], [-wide, beam]];
+    let round = r > 1e-6;
+    // the sides: bottom, right, top, left
+    let mut sides = [0; 4];
+    if round {
+        let ends: Vec<[usize; 2]> = (0..4)
+            .map(|k| {
+                let ([x, y], [px, py], [nx, ny]) = (corners[k], corners[(k + 3) % 4], corners[(k + 1) % 4]);
+                let toward = |to: [f64; 2]| [x + r * (to[0] - x).signum() * f64::from(to[0] != x), y + r * (to[1] - y).signum() * f64::from(to[1] != y)];
+                [pocket.point(toward([px, py])), pocket.point(toward([nx, ny]))]
+            })
+            .collect();
+        for k in 0..4 {
+            sides[k] = pocket.line(ends[(k + 3) % 4][1], ends[k][0]);
+        }
+        let arcs: Vec<usize> = (0..4)
+            .map(|k| {
+                let [x, y] = corners[k];
+                let centre = pocket.point([x - r * x.signum(), if k == 0 || k == 3 { y + r } else { y - r }]);
+                pocket.arc(centre, ends[k][0], ends[k][1])
+            })
+            .collect();
+        for k in 0..4 {
+            pocket.hold(json!({ "type": "tangent", "a": sides[k], "b": arcs[k] }));
+            pocket.hold(json!({ "type": "tangent", "a": arcs[k], "b": sides[(k + 1) % 4] }));
+            if k > 0 {
+                pocket.hold(json!({ "type": "equal", "a": arcs[0], "b": arcs[k] }));
+            }
+        }
+        pocket.size(json!({ "type": "radius", "c": arcs[0] }), &size(Corner));
+    } else {
+        let at = corners.map(|p| pocket.point(p));
+        for k in 0..4 {
+            sides[k] = pocket.line(at[(k + 3) % 4], at[k]);
+        }
+    }
+    for (k, side) in sides.into_iter().enumerate() {
+        pocket.hold(json!({ "type": if k % 2 == 0 { "horizontal" } else { "vertical" }, "l": side }));
+    }
+    pocket.hold(json!({ "type": "vertical_points", "p": 0, "q": 1 }));
+    pocket.hold(json!({ "type": "vertical_points", "p": 0, "q": 2 }));
+    pocket.hold(json!({ "type": "midpoint", "p": 1, "l": sides[0] }));
+    pocket.size(json!({ "type": "distance_y", "p": 0, "q": 1 }), &size(Beam));
+    pocket.size(json!({ "type": "distance_y", "p": 1, "q": 2 }), &size(HookLength));
+    pocket.size(json!({ "type": "point_line_distance", "p": 2, "l": sides[2] }), &size(GrooveLength));
+    let right = pocket.curves[sides[1]]["a"].clone();
+    let left = pocket.curves[sides[3]]["a"].clone();
+    pocket.size(json!({ "type": "distance_x", "p": left, "q": right }), &size(GrooveWidth));
+    Some([opening.done(), pocket.done()])
 }
 
 /// The face of an Emboss among the faces `copies` it names: the one, or of several (Fusion
@@ -9473,7 +9785,7 @@ fn held_goal(design: &Design, shared: &Shared, component: u64, holder: Option<u6
 
 /// The one face the object `holder` of an extrude lists, for an extrude that starts at
 /// `from`, points of its profile, and runs along `way`: a point where it meets the face, mm, the
-/// face's outward normal there where it is told, and whether it is a spline surface; else (what, the sentence's end). SolidCraft ends an extrude
+/// face's outward normal there where it is told, and whether SolidCraft is to take the face only as far as it goes ([`FaceEnd::bounded`]); else (what, the sentence's end). SolidCraft ends an extrude
 /// given a point of a face on the face itself, at the place the point is.
 fn face_end(design: &Design, shared: &Shared, component: u64, holder: Option<u64>, from: &[[f64; 3]], way: [f64; 3]) -> Result<([f64; 3], Option<[f64; 3]>, bool), (&'static str, &'static str)> {
     let copies = end_copies(design, shared, component, holder)?;
@@ -9529,10 +9841,37 @@ fn face_end(design: &Design, shared: &Shared, component: u64, holder: Option<u64
     if normal.is_some_and(|n| dot(n, way).abs() < 1e-6) {
         return Err(("face along the extrude", "names a face that runs along it at the point taken"));
     }
-    let spline = matches!(face.face.surface, Some(Surface::Spline(_)));
+    let bounded = matches!(face.face.surface, Some(Surface::Spline(_))) || whole_band(face).is_none() && met_before(face.face.surface.as_ref(), point, &from, way);
     Ok(match &stood {
-        Some(t) => (carried(t, point.map(|c| c / MM)).map(|c| num(c * MM)), normal.map(|n| turned(t, n)), spline),
-        None => (point.map(num), normal, spline),
+        Some(t) => (carried(t, point.map(|c| c / MM)).map(|c| num(c * MM)), normal.map(|n| turned(t, n)), bounded),
+        None => (point.map(num), normal, bounded),
+    })
+}
+
+/// Whether an extrude from `from` along `way` that is to end at `point`, on the far side of a
+/// cylinder, would meet that cylinder's near side first if the face were the whole of it: from
+/// a part of one, as a round, SolidCraft stops there when it extends the face.
+fn met_before(surface: Option<&Surface>, point: [f64; 3], from: &[[f64; 3]], way: [f64; 3]) -> bool {
+    let Some(Surface::Cone { centre, axis, radius, ratio, sine, .. }) = surface else { return false };
+    if sine.abs() > 1e-12 || (ratio - 1.0).abs() > 1e-12 {
+        return false;
+    }
+    // square to the axis
+    let across = |v: [f64; 3]| {
+        let along = dot(v, *axis) / dot(*axis, *axis);
+        [0, 1, 2].map(|k| v[k] - along * axis[k])
+    };
+    let away = |p: [f64; 3]| across([0, 1, 2].map(|k| p[k] - centre[k]));
+    let run = across(way);
+    let square = dot(run, run);
+    if square < 1e-12 || dot(away(point), run) <= 0.0 {
+        return false;
+    }
+    from.iter().any(|p| {
+        let start = away(*p);
+        let (half, rest) = (dot(start, run), dot(start, start) - radius * radius);
+        let inside = half * half - square * rest;
+        inside > 0.0 && -half - inside.sqrt() > 1e-6 * square
     })
 }
 
@@ -14669,7 +15008,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
 /// a PCB layout, a Thicken, a Patch, a Stitch, an Emboss, a Rib, a Web, a Coil, an Unfold or a Refold.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, UNFOLD, REFOLD, LOFT, BOX, CYLINDER, SPHERE, TORUS, COIL, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, PATCH, STITCH, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, WEB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, UNFOLD, REFOLD, LOFT, BOX, CYLINDER, SPHERE, TORUS, COIL, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, PATCH, STITCH, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, WEB, SNAP_FIT, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -15041,6 +15380,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut texts_drawn = 0;
     let (mut profiles_drawn, mut faces_drawn) = (0, 0);
     let mut flat_embosses = 0;
+    // SnapFits written, and of each place its first sketch, whether it is a hook and its sizes
+    let mut snap_fits = 0;
+    let mut snaps: Vec<(usize, bool, Vec<(SnapSize, &Parameter)>)> = Vec::new();
     let mut wrapped_embosses = 0;
     let mut beside_sketches = 0;
     let (mut chains, mut by_faces, mut either_face, mut assumed, mut assumed_corners) = (0, 0, 0, 0, 0);
@@ -16779,6 +17121,107 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             out.features.push(Feature::Rib { name: unique(named(d, kind, place)), sketch: sketch.place, curves, thickness: String::new(), web });
             continue;
         }
+        if design.group(f) == SNAP_FIT {
+            use SnapSize::*;
+            let me = |what: &str| format!("the snap fit {} (object {f}) {what}", named(d, "SnapFit", place));
+            let no = |what: &str, why: &str| refusal("snap-fit", what, me(why));
+            let Some(snap) = snap_record(design, f) else {
+                return Err(no("record not read", "has a record that is not read"));
+            };
+            let value = |size: SnapSize| {
+                let (k, role) = size.place();
+                by_item.get(&snap.items[k]).copied().filter(|p| p.role == role && p.value.is_finite())
+            };
+            let hook = [Beam, UpperDepth, BaseDepth, Width, Sunk, Entry, Exit, Tip, HookLength, HookDepth];
+            let groove = [Beam, UpperDepth, Width, Deflection, Corner, GrooveDepth, GrooveLength, GrooveWidth, HookLength];
+            let used: &[SnapSize] = if snap.hook { &hook } else { &groove };
+            if used.iter().chain(&[UpperWidth, Root, Rotation]).any(|s| value(*s).is_none()) {
+                return Err(no("record not read", "has a size whose parameter is not read"));
+            }
+            let is = |s: SnapSize| value(s).map_or(0.0, |p| p.value);
+            if (is(UpperWidth) - is(Width)).abs() > 1e-9 {
+                return Err(no("tapering width", "has a beam that is not as wide at its hook as at its foot, which no file showed"));
+            }
+            if is(Root).abs() > 1e-9 {
+                return Err(no("root blend", "has a round at its beam's foot, which no file showed"));
+            }
+            let plain = |s: SnapSize| (value(s).map_or(0.0, |p| if matches!(s, Entry | Exit) { p.value } else { p.value * MM }), None);
+            if !(if snap.hook { hook_outline(&plain).is_some() } else { groove_outlines(&plain).is_some() && is(Deflection) + is(UpperDepth) > 1e-6 && is(Deflection) + is(GrooveDepth) > 1e-6 }) {
+                return Err(no("sizes not known", "has sizes that leave no hook or groove as other files have it"));
+            }
+            let Some(frame) = placement(design, snap.placement) else {
+                return Err(no("record not read", "has a placement that is not read"));
+            };
+            let [x, y, z] = [0, 1, 2].map(|k| [frame[k], frame[4 + k], frame[8 + k]]);
+            let square = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| dot(a, b).abs() < 1e-9 && (dot(a, a) - 1.0).abs() < 1e-9 && dot(cross(a, b), c) > 0.999;
+            if !(square(x, y, z) && square(y, z, x) && square(z, x, y)) {
+                return Err(no("record not read", "has a placement that is no frame"));
+            }
+            // turned about the beam
+            let (sin, cos) = is(Rotation).sin_cos();
+            let mix = |a: [f64; 3], b: [f64; 3], s: f64| [0, 1, 2].map(|k| num(cos * a[k] + s * b[k]));
+            let (across, out_of) = (mix(x, y, sin), mix(y, x, -sin));
+            let along = z.map(num);
+            let mut places = Vec::new();
+            for p in &snap.points {
+                match hole_point(design, *p) {
+                    Some((at, 10)) => places.push(at.map(|v| num(v * MM))),
+                    _ => return Err(no("point not read", "stands at a point that is not read")),
+                }
+            }
+            let Some(body) = held(design, snap.body).and_then(|l| one_record(design, &of_bodies(design, only, l))) else {
+                return Err(no("body not found", "does not name one body"));
+            };
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let names = known.named(design, &[body], &mut out.features).map_err(|(what, why)| no(&what, &why))?;
+            let [body] = &names[..] else {
+                return Err(no("of several bodies", "acts on a body that is several here"));
+            };
+            let mut unused: BTreeSet<u64> = snap.items.iter().copied().filter(|i| by_item.contains_key(i)).collect();
+            let mut sizes = Vec::new();
+            for s in used {
+                let Some(p) = value(*s) else { continue };
+                if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                    wanted.push(p);
+                }
+                unused.remove(&snap.items[s.place().0]);
+                sizes.push((*s, p));
+            }
+            sweep_parameters += unused.len();
+            snap_fits += 1;
+            for at in places {
+                let mut drawn = |out: &mut History, kind: &str, x: [f64; 3], points: Vec<[f64; 2]>, positive: bool| {
+                    let sketch = out.features.len();
+                    out.features.push(Feature::Sketch { name: unique(format!("{} {kind} outline", named(d, "SnapFit", place))), plane: Some([at, x, along]), sketch: Value::Null });
+                    out.features.push(Feature::Extrude {
+                        name: unique(format!("{} {kind}", named(d, "SnapFit", place))),
+                        sketch,
+                        points,
+                        distance: String::new(),
+                        positive,
+                        operation: if snap.hook { "join" } else { "cut" },
+                        symmetric: snap.hook.then_some(false),
+                        all: false,
+                        offset: None,
+                        from: None,
+                        bodies: vec![body.clone()],
+                        face: false,
+                        more: Sides::default(),
+                    });
+                };
+                snaps.push((out.features.len(), snap.hook, sizes.clone()));
+                if snap.hook {
+                    // inside the beam, near its front
+                    let inside = [num(-is(UpperDepth).min(is(BaseDepth)) * MM / 10.0), num(is(Beam) * MM / 2.0)];
+                    drawn(&mut out, "hook", out_of, vec![inside], true);
+                } else {
+                    // across x along looks into the body, against the way the hook catches
+                    drawn(&mut out, "opening", across, vec![[0.0, num(is(Beam) * MM / 2.0)]], true);
+                    drawn(&mut out, "pocket", across, vec![[0.0, num((is(Beam) + is(HookLength) / 2.0) * MM)]], true);
+                }
+            }
+            continue;
+        }
         if design.group(f) == DRAFT {
             let me = |what: &str| format!("the draft {} (object {f}) {what}", named(d, "Draft", place));
             let Some(draft) = draft_record(&design, f) else {
@@ -18329,7 +18772,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         // where the side to the object `object` ends on the face itself, of an extrude from
         // the points `from` of its profile along `way`
         let ending = |object: Option<u64>, item: Option<Option<u64>>, role: &str, from: &[[f64; 3]], way: [f64; 3]| -> Result<FaceEnd, Refusal> {
-            let (point, normal, spline) = face_end(design, shared, component, object, from, way).map_err(no_end)?;
+            let (point, normal, bounded) = face_end(design, shared, component, object, from, way).map_err(no_end)?;
             // the offset counts along the face's outward normal
             let past = match item {
                 Some(None) => 0.0,
@@ -18342,7 +18785,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
             };
-            Ok(FaceEnd { point, past, spline, plane: None })
+            Ok(FaceEnd { point, past, bounded, plane: None })
         };
         // a face that is flat and not square to the extrude
         let leans = |goal: Option<Goal>, normal: [f64; 3]| matches!(goal, Some(Goal::Plane(HeldPlane { normal: n, outward: true, .. })) if (dot(n, normal).abs() - 1.0).abs() > 1e-9);
@@ -19218,6 +19661,33 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             *thickness = if written.contains(size.name.as_str()) { size.name.clone() } else { value_of(size).0 };
         }
     }
+    for (k, hook, sizes) in snaps {
+        let find = |s: SnapSize| sizes.iter().find(|x| x.0 == s).map(|x| x.1);
+        let size = |s: SnapSize| {
+            let p = find(s);
+            let value = p.map_or(0.0, |p| if matches!(s, SnapSize::Entry | SnapSize::Exit) { p.value } else { p.value * MM });
+            (value, p.filter(|p| written.contains(p.name.as_str())).map(|p| p.name.clone()))
+        };
+        let text = |s: SnapSize| find(s).map_or_else(String::new, |p| if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 });
+        let inward = format!("{} + {}", text(SnapSize::UpperDepth), text(SnapSize::Deflection));
+        // (its outline, the length of its extrude, the length to the other side)
+        let parts = if hook {
+            hook_outline(&size).map(|o| vec![(o, text(SnapSize::Width), None)])
+        } else {
+            groove_outlines(&size).map(|[opening, pocket]| {
+                let outward = format!("{} + {}", text(SnapSize::GrooveDepth), text(SnapSize::Deflection));
+                vec![(opening, inward.clone(), None), (pocket, inward, Some(outward))]
+            })
+        };
+        for (n, (outline, length, other)) in parts.into_iter().flatten().enumerate() {
+            if let Some(Feature::Sketch { sketch, .. }) = out.features.get_mut(k + 2 * n) {
+                *sketch = outline;
+            }
+            if let Some(Feature::Extrude { distance, more, .. }) = out.features.get_mut(k + 2 * n + 1) {
+                (*distance, more.second) = (length, other);
+            }
+        }
+    }
     for (k, by) in scales {
         let Feature::Scale { factors, .. } = &mut out.features[k] else { continue };
         *factors = by.into_iter().map(|p| if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 }).collect();
@@ -19338,6 +19808,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose(faces.code, faces.count, &faces.message);
     lose("profile-outlines", profiles_drawn, "an extrude whose profile the file does not hold, or not as it is read, has it as plain curves, from the faces the extrude made: it follows no change of its sketch or of the face it was");
     lose("text-outlines", texts_drawn, "an extrude or emboss of a sketch text has the text's outline as plain curves, from the faces it made in the file: it is no text any more and follows no change of its words, font or size");
+    lose("snap-fit-as-features", snap_fits, "a SnapFit stands here as the features it consists of, at each of its points: a sketch and an extrude for a hook, and for a groove the cuts of its opening and of its pocket. They follow the parameters of its sizes, but not its points, its rotation or its mate, and the settings of the other kinds of snap fit are not carried over");
     lose("emboss-extruded", flat_embosses, "an emboss on a flat face is an extrude that starts on that face, the same shape: its depth stays a parameter");
     lose("emboss-wrapped", wrapped_embosses, "an emboss round a cylinder has its profile in a copy of the sketch, in the plane that touches the wall, as SolidCraft lays it round the wall at its true size only from there: it follows no change of the first sketch or of the cylinder's size");
     lose("loft-rails-drawn", own_rails, "a rail of a loft that lies in no plane parallel to its sketch's stands in a sketch of its own, in the plane it lies in: it no longer follows the first one");
@@ -21934,7 +22405,7 @@ mod tests {
         assert_eq!(extent(None, false, Some("d2")), json!({ "distance": "d1", "start_offset": "d2", "convention": "total_distance", "direction": "negative" }));
         // on a curved or slanted face, past it, and with a taper, which takes no extended face
         let onto = |past, taper: Option<&str>, spline| {
-            let more = Sides { onto: Some(FaceEnd { point: [0.0, 15.1, 6.65], past, spline, plane: None }), taper: taper.map(String::from), ..Sides::default() };
+            let more = Sides { onto: Some(FaceEnd { point: [0.0, 15.1, 6.65], past, bounded: spline, plane: None }), taper: taper.map(String::from), ..Sides::default() };
             let mut extent = json!({ "distance": "d1" });
             more.write(&mut extent);
             extent
@@ -27494,6 +27965,116 @@ mod tests {
         assert_eq!(read(4, &[7], [0, 0, 1, 1, 0, 0], 22), None);
         assert_eq!(read(4, &[7], [0, 2, 0, 1, 0, 0], 22), None);
         assert_eq!(read(4, &[7], [0, 0, 0, 1, 0, 0], 31), None);
+    }
+
+    #[test]
+    fn a_snap_fit_says_its_items_its_points_and_which_half_it_is() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let read = |version: u32, fixed: u8, half: u8, points: &[u64], placed: u64| {
+            let two = |ids: &[u64]| ids.iter().flat_map(|i| plain(*i, v)).collect::<Vec<u8>>();
+            let items: Vec<u64> = (100..139).collect();
+            let fields = [
+                vec![0, 0],
+                [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, fixed, 1].to_vec(),
+                2u32.to_le_bytes().to_vec(),
+                [40u64, 41].iter().flat_map(|p| [plain(*p, v), 7u64.to_le_bytes().to_vec()].concat()).collect(),
+                vec![0],
+                two(&items[..12]),
+                plain(placed, v),
+                vec![0],
+                (points.len() as u32).to_le_bytes().to_vec(),
+                two(points),
+                two(&items[12..]),
+                vec![half],
+                vec![0; 14],
+                1u32.to_le_bytes().to_vec(),
+                plain(30, v),
+            ];
+            let classes = [SNAP_FIT, ITEM, PROFILE, PLACEMENT, HOLE_POINT].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+            let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+            let mut objects = vec![object(0, 10, fields.concat()), object(2, 30, vec![0, 0]), object(3, 20, vec![0, 0])];
+            objects.extend(items.iter().map(|id| object(1, *id, vec![0, 0])));
+            objects.extend([40, 41, 50, 51].map(|id| object(4, id, vec![0, 0])));
+            let (meta, bulk) = streams(v, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let mut design = Design::new(&meta, &bulk).unwrap();
+            design.class.get_mut(&10).unwrap().1 = version;
+            snap_record(&design, 10)
+        };
+        let hook = read(6, 0, 1, &[50, 51], 20).unwrap();
+        assert_eq!(hook, SnapRecord { items: (100..139).collect(), placement: 20, points: vec![50, 51], hook: true, body: 30 });
+        assert!(!read(6, 0, 0, &[50, 51], 20).unwrap().hook);
+        // another version, a byte or a half not seen, a point missing, a placement that is none
+        assert_eq!(read(5, 0, 1, &[50, 51], 20), None);
+        assert_eq!(read(6, 1, 1, &[50, 51], 20), None);
+        assert_eq!(read(6, 0, 2, &[50, 51], 20), None);
+        assert_eq!(read(6, 0, 1, &[50], 20), None);
+        assert_eq!(read(6, 0, 1, &[50, 51], 30), None);
+    }
+
+    /// The sizes of `Dial Caliper Case.f3d`, mm and radians, each with a parameter; `other`
+    /// stands for one of them.
+    fn snap_sizes(other: Option<(SnapSize, f64)>) -> impl Fn(SnapSize) -> (f64, Option<String>) {
+        use SnapSize::*;
+        move |s| {
+            let value = match s {
+                Beam | HookLength => 2.0,
+                UpperDepth | Tip => 1.0,
+                BaseDepth => 1.1,
+                Width | UpperWidth => 11.0,
+                Sunk => 4.0,
+                Entry | Exit => 50f64.to_radians(),
+                Deflection | GrooveLength | HookDepth => 0.5,
+                Corner => 0.1,
+                GrooveDepth => 0.2,
+                GrooveWidth => 12.0,
+                Root | Rotation => 0.0,
+            };
+            (other.filter(|o| o.0 == s).map_or(value, |o| o.1), Some(format!("{s:?}")))
+        }
+    }
+
+    #[test]
+    fn a_snap_fits_hook_and_groove_are_drawn_as_the_file_stores_them() {
+        let at = |sketch: &Value, k: usize| [0, 1].map(|i| sketch["points"][k]["pos"][i].as_f64().unwrap());
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
+        // the corners of the stored hook on the lid
+        let hook = hook_outline(&snap_sizes(None)).unwrap();
+        for (k, p) in [[0.0, -4.0], [0.0, 2.0], [0.5, 2.4195], [0.5, 3.4195], [-0.1918, 4.0], [-0.9, 4.0], [-1.3, -4.0]].into_iter().enumerate() {
+            assert!(near(at(&hook, k + 1), p), "{k}: {:?}", at(&hook, k + 1));
+        }
+        let names = |sketch: &Value| sketch["constraints"].as_array().unwrap().iter().filter_map(|c| c["param"].as_str().map(String::from)).collect::<BTreeSet<_>>();
+        assert_eq!(names(&hook).len(), 9);
+        let [opening, pocket] = groove_outlines(&snap_sizes(None)).unwrap();
+        assert!(near(at(&opening, 3), [5.5, 2.0]));
+        assert_eq!(opening["curves"].as_array().unwrap().len(), 4);
+        // four sides and four rounds, 12 by 2.5 from the end of the beam
+        assert_eq!(pocket["curves"].as_array().unwrap().iter().filter(|c| c["type"] == "arc").count(), 4);
+        let xy: Vec<[f64; 2]> = (3..11).map(|k| at(&pocket, k)).collect();
+        assert!(xy.iter().any(|p| near(*p, [6.0, 2.1])) && xy.iter().any(|p| near(*p, [-5.9, 4.5])));
+        // sharp corners, as in `Device Stand.f3d`
+        let [_, sharp] = groove_outlines(&snap_sizes(Some((SnapSize::Corner, 0.0)))).unwrap();
+        assert_eq!(sharp["curves"].as_array().unwrap().len(), 4);
+        assert!(!names(&sharp).contains("Corner"));
+        // the entry slope past the back, a hook shorter than its tip, rounds that meet
+        assert_eq!(hook_outline(&snap_sizes(Some((SnapSize::Entry, 80f64.to_radians())))), None);
+        assert_eq!(hook_outline(&snap_sizes(Some((SnapSize::HookLength, 1.2)))), None);
+        assert!(groove_outlines(&snap_sizes(Some((SnapSize::Corner, 1.25)))).is_none());
+    }
+
+    #[test]
+    fn a_part_of_a_cylinder_met_on_its_far_side_is_not_extended() {
+        let round = Surface::Cone { centre: [0.0, 0.0, -10.0], axis: [1.0, 0.0, 0.0], major: [0.0, 1.0, 0.0], radius: 4.0, ratio: 1.0, sine: 0.0, cosine: 1.0 };
+        let down = [0.0, 0.0, -1.0];
+        let far = [0.0, 0.0, -14.0];
+        // from above all of it; from inside it; to its near side; past it
+        assert!(met_before(Some(&round), far, &[[5.0, 0.0, -4.0]], down));
+        assert!(!met_before(Some(&round), far, &[[5.0, 0.0, -9.0]], down));
+        assert!(!met_before(Some(&round), [0.0, 0.0, -6.0], &[[5.0, 0.0, -4.0]], down));
+        assert!(!met_before(Some(&round), far, &[[5.0, 4.5, -4.0]], down));
+        let flat = Surface::Plane { origin: far, normal: down, u: [1.0, 0.0, 0.0] };
+        assert!(!met_before(Some(&flat), far, &[[5.0, 0.0, -4.0]], down));
     }
 
     #[test]
