@@ -6,7 +6,7 @@ Each milestone is usable when it is done, and they come in this order.
 
 ✅ done · 🔄 in progress · ⬜ not started
 
-Last changed 28 December 2026.
+Last changed 30 December 2026.
 
 ## 1. Inventor: parts import
 
@@ -75,7 +75,7 @@ Autodesk Fusion as the second system beside Inventor: a design opens as its exac
 
 ## 5. Fusion designs: more history
 
-**In progress**, 18 of 22 steps done.
+**In progress**, 20 of 24 steps done.
 
 Components that open as their exact solids today get their history, each checked against the stored solids: first the histories that are read but do not pass the check, and the feature kinds, in the order that gives the most files their history.
 
@@ -91,9 +91,9 @@ Components that open as their exact solids today get their history, each checked
 - ✅ Profiles of a sketch of another component
 - ✅ The remaining fillet and chamfer forms
 - ✅ Sketch regions and faces as profiles
-- 🔄 Offset faces, split; extrudes in other directions
+- ✅ Offset faces, split; extrudes in other directions
 - ✅ Remaining sketch lines, removed bodies, shell
-- 🔄 Mirrors of features, bodies moved from another component
+- ✅ Mirrors of features, bodies moved from another component
 - 🔄 Extrudes to an object, profiles of sketch text
 - ✅ Tapped holes and other hole forms, circuit board bodies
 - 🔄 Remaining pattern and revolve forms, sweep, modelled threads
@@ -101,6 +101,8 @@ Components that open as their exact solids today get their history, each checked
 - ✅ Histories that are read but SolidCraft does not build: each refusal with its smallest file, ready to report
 - ✅ Designs whose structure is not read: the design segment outside an active folder
 - ✅ Deleted faces and drafted faces
+- ⬜ Refused histories asked again on the newest SolidCraft
+- ⬜ Forms still unread of offset faces, split and mirrors: they hold no file back alone
 
 ## 6. Inventor parts: history that matches
 

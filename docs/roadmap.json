@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28",
+  "updated": "2026-12-30",
   "intro": "Each milestone is usable when it is done, and they come in this order.",
   "readme_link": "Every milestone with its steps: [detailed roadmap]{link}.",
   "milestones": [
@@ -288,7 +288,8 @@
         },
         {
           "text": "Offset faces, split; extrudes in other directions",
-          "state": "in progress"
+          "state": "done",
+          "done": "2026-12-30T22:39:38+01:00"
         },
         {
           "text": "Remaining sketch lines, removed bodies, shell",
@@ -297,7 +298,8 @@
         },
         {
           "text": "Mirrors of features, bodies moved from another component",
-          "state": "in progress"
+          "state": "done",
+          "done": "2026-12-30T22:39:39+01:00"
         },
         {
           "text": "Extrudes to an object, profiles of sketch text",
@@ -331,6 +333,14 @@
           "text": "Deleted faces and drafted faces",
           "state": "done",
           "done": "2026-12-23T04:25:33+01:00"
+        },
+        {
+          "text": "Refused histories asked again on the newest SolidCraft",
+          "state": "not started"
+        },
+        {
+          "text": "Forms still unread of offset faces, split and mirrors: they hold no file back alone",
+          "state": "not started"
         }
       ]
     },
