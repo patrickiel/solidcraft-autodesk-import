@@ -2802,7 +2802,11 @@ that limit PrintNC V4 Metalcutter B1 took much longer and gained nothing. Both
 at once gave no component of the samples its history and is not asked for. Last, for
 a later set of a fillet, all its sets up to this one without their chains
 (`History::sets_asked_again`): the chain of the first can take the edges of the second (Fillet5 of
-`ButtonPocket` in `TinyEngineerBellButton.f3d`). The
+`ButtonPocket` in `TinyEngineerBellButton.f3d`). When
+all of these are refused, the picked edges alone without those SolidCraft refuses alone too
+(`History::with_edges`, of at most 8 edges; loss `picked-edges-left-sharp`, degraded, with their
+count): Fusion leaves a picked edge sharp that it cannot blend and rounds the others (FORMAT.md
+"Fillet"). `door_hinge_x4.f3d`, Fillet3. The
 first way that builds is kept, and the next refused blend has its turn. When one is refused in every
 way, or something else is refused, the history stays as it was, refused. The edges and the size are
 the file's in every way and the solids are compared all the same. A pattern or mirror that repeats
@@ -2836,7 +2840,10 @@ whole history, until one equals the stored solids:
    of one set is parted into `Fillet1 hollow edges` and `Fillet1`. Loss `hollow-edges-first`
    (degraded). `Hat` of `TinyEngineer.f3d`, both `Arm Steering`;
 2. every chain off (`History::picked_alone`; loss `tangent-chain-off`, degraded): the picks hold the
-   file's whole chains. `AC_Power EMI Filter v1` of `FlangeCutter.f3z`;
+   file's whole chains. `AC_Power EMI Filter v1` of `FlangeCutter.f3z`. Asked too for a history
+   that is refused, when SolidCraft warns, up to the refused feature, that a blend without its chain
+   leaves edges sharp (`selfcheck::chains_before`): the chain gave that feature another body.
+   `door_hinge_x4.f3d`: the chain of Fillet1 runs over 4 edges Fusion left sharp;
 3. a picked face's edges as the body has them when it is built (`selfcheck::bordered_as_built`): the
    kept copy can be older than a change of the face. `Chanfrein6` of `Component` in
    `Closed_Exhaust_Plate_MM.f3d`. Only for a set of picked faces alone, all on one flat face.

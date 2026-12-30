@@ -3921,6 +3921,11 @@ sets.
   v1` (`FlangeCutter.f3z`, 3.175 mm, 8 edges, F = 1) ends at the foot of the box's four upright edges;
   the 0.635 mm edges of the flange below, which run on from them, stay sharp in the file's step 29
   (97809.4552 mm³). The picks hold the whole chain, so they tell it.
+- **A picked edge can stay sharp**: Fusion rounds the edges it can and keeps the others in the
+  list. `door_hinge_x4.f3d`: Fillet3 (object 2376) picks two straight edges of 1.8 mm (selections 2385 and
+  2389) that are sharp in the file's step behind it; SolidCraft refuses the fillet with them and builds
+  the stored solid without them. Its Fillet1 has the chain on (F = 1) and leaves four edges sharp that
+  run on smoothly. No byte found that tells such an edge: the edge set's lead is as in any other.
 - **An edge that a feature before the fillet parted** is listed once for each of its pieces,
   each time with the same copy, the whole edge as it was before it was parted. Proved by Chamfer5
   of `ptfe_holder.f3d` (a chamfer's selections are the same): four selections of two edges, one of them

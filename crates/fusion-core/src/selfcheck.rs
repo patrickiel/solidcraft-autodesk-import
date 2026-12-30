@@ -1404,7 +1404,10 @@ fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) ->
             return None;
         }
         let one = sets.and_then(|(first, sets)| sets_as_one(name, &h, &first, sets, host));
-        if one.is_none() && h.turns.contains_key(&blend) {
+        // one of a history asked for without any chain ([`History::picked_alone`]) has its
+        // other way left
+        let tried = h.turns.get(&blend).copied();
+        if one.is_none() && tried.is_some_and(|t| t != crate::history::AnotherWay::Picked || !h.turns_of(&blend).contains(&crate::history::AnotherWay::Each) || h.left_sharp(&blend)) {
             return None;
         }
         let mut ask = |document: &Value| asked(host, document);
@@ -1423,12 +1426,19 @@ fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) ->
                 let plain = mitred.as_ref().unwrap_or(&h);
                 if mitred.is_some() && builds(plain, ask) {
                     plain.clone()
-                } else if let Some((turn, turned)) = plain.turns_of(&blend).into_iter().map(|t| (t, plain.asked_again(&blend, t))).find(|(_, h)| builds(h, ask)) {
+                } else if let Some((turn, turned)) = plain.turns_of(&blend).into_iter().filter(|t| Some(*t) != tried).map(|t| (t, plain.asked_again(&blend, t))).find(|(_, h)| builds(h, ask)) {
                     let flat = h.asked_again(&blend, turn);
                     if mitred.is_some() && !matches!(turn, crate::history::AnotherWay::Each) && builds(&flat, ask) { flat } else { turned }
                 } else {
                     let every = h.corners_mitred(None);
-                    every.as_ref().unwrap_or(&h).sets_asked_again(&blend).filter(|h| builds(h, ask))?
+                    match every.as_ref().unwrap_or(&h).sets_asked_again(&blend).filter(|h| builds(h, ask)) {
+                        Some(sets) => sets,
+                        // the edges it rounds alone, when it refuses others alone
+                        None => {
+                            let refused: Vec<usize> = (0..plain.edges_of_blend(&blend)).filter(|k| plain.with_edges(&blend, |e| e == *k).is_some_and(|h| !builds(&h, ask))).collect();
+                            plain.with_edges(&blend, |e| !refused.contains(&e)).filter(|h| builds(h, ask))?
+                        }
+                    }
                 }
             }
         };
@@ -1439,6 +1449,21 @@ fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) ->
             return Some((h, reply));
         }
     }
+}
+
+/// Whether a history SolidCraft refuses (`about`) comes to the refused feature with another body
+/// without the tangent chains (`alone`, [`History::picked_alone`]): SolidCraft warns there of a
+/// blend that leaves edges sharp its chain would have taken. One opening, up to that feature.
+fn chains_before(name: &str, alone: &History, about: &Value, host: &mut dyn Host) -> bool {
+    let mut document = alone_document(name, alone);
+    let (Some(why), Some(features)) = (about["message"].as_str(), document["features"].as_array_mut()) else { return false };
+    let refused = |f: &Value| f["name"].as_str().is_some_and(|n| [format!("({n}: "), format!("({n} edge "), format!("the feature {n} of the history")].iter().any(|w| why.contains(w)));
+    let Some(end) = features.iter().position(refused) else { return false };
+    features.truncate(end);
+    if !features.iter().any(|f| f["tangent_chain"] == false) {
+        return false;
+    }
+    asked(host, &document).is_ok_and(|reply| !noted(&reply, chain_left_sharp).is_empty())
 }
 
 /// The bodies of one component and where the design has it.
@@ -1654,7 +1679,7 @@ impl Decided {
 /// other solids is asked before that with the tangent chains off that the file marks with 0.
 /// One refused, or that gives other solids, is asked with the edge sets of its fillets in the
 /// file's order; one that gives other solids then with the hollow edges of sets of one radius
-/// first ([`hollow_first`]), then with every tangent chain off ([`History::picked_alone`]), then with the edges its picked faces have in the body as built
+/// first ([`hollow_first`]), then, one refused too when that changes what comes before the refusal ([`chains_before`]), with every tangent chain off ([`History::picked_alone`]), then with the edges its picked faces have in the body as built
 /// ([`bordered_as_built`]). Before these ways, one refused or that gives other solids is asked
 /// with its patterns of faces repeating the faces themselves ([`History::faces_repeated`]). One that gives other solids and has cuts through all that remove nothing is
 /// asked first with these cuts to the other side ([`History::cuts_turned`]), one with a loft between a circle and an outline of several
@@ -1771,7 +1796,11 @@ fn decide_with_its_corners(candidate: import::Candidate, solids: &Value, host: &
             }
         }
     }
-    if let Some(alone) = alone.filter(|_| out.about["reason"] == "history-differs") {
+    let alone = alone.filter(|a| match (&a.history, host.as_deref_mut()) {
+        (Ok(h), Some(host)) if out.about["reason"] == "history-rebuild" => chains_before(&a.name, h, &out.about, host),
+        _ => out.about["reason"] == "history-differs",
+    });
+    if let Some(alone) = alone {
         let second = decide_as_read(alone, solids, host, false);
         if second.about["outcome"] == "history" {
             return second;
@@ -2513,6 +2542,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "edges-of-faces" => ("Fillet or chamfer of a face given by its edges", "feature", "degraded"),
         "full-round-fixed" => ("Full round with a fixed radius", "feature", "degraded"),
         "rule-fillet-edges" => ("Rule fillet on fixed edges", "feature", "degraded"),
+        "picked-edges-left-sharp" => ("Picked edges Fusion left sharp not named", "edge", "degraded"),
         "chamfer-either-face" => ("Chamfer the same on either face", "feature", "degraded"),
         "chamfer-corner-mitred" => ("Flat corner of a chamfer as SolidCraft's mitre", "feature", "degraded"),
         "chamfer-corner-assumed" => ("Corner of a chamfer not told by the file", "feature", "degraded"),
@@ -3879,6 +3909,45 @@ mod tests {
         assert_eq!(blend_refused(&h, "Fillet10: too large; Fillet1: too large"), Some("Fillet10"));
         assert_eq!(blend_refused(&h, "Fillet1 edge 2: too large"), Some("Fillet1"));
         assert_eq!(blend_refused(&h, "Extrude1: too large; Fillet1: too large"), None);
+    }
+
+    #[test]
+    fn a_fillet_refused_for_one_edge_is_asked_for_without_it_and_without_the_chains_before_it() {
+        /// Refuses Fillet3 with the edge at x = 2; `chained`: also while Fillet1 has its chain.
+        struct Sharp {
+            chained: bool,
+            volume: f64,
+        }
+        impl Host for Sharp {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let of = |name: &str| design["features"].as_array().unwrap().iter().filter(|f| f["name"].as_str().unwrap().starts_with(name)).cloned().collect::<Vec<_>>();
+                let first_chained = of("Fillet1").iter().any(|f| f["tangent_chain"] != false);
+                let refused = |f: &Value| self.chained && first_chained || f["edges"].as_array().unwrap().iter().any(|e| e[0] == 2.0);
+                if let Some(f) = of("Fillet3").iter().find(|f| refused(f)) {
+                    return Err(format!("{}: the fillet is larger than the faces beside its edges allow", f["name"].as_str().unwrap()));
+                }
+                let sharp = "3 edges that the picked edge runs on into smoothly are still sharp because tangent_chain: false rounds only the picked edges (to blend them too, pick them in another fillet, which may fail where the edges meet)";
+                let timeline: Vec<Value> = if first_chained { vec![] } else { vec![json!({ "name": "Fillet1", "warning": sharp })] };
+                Ok(json!({ "timeline": timeline, "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(self.volume, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        for (name, edges) in [("Fillet1", 1), ("Fillet3", 3)] {
+            h.features.push(Feature::Fillet { name: name.into(), edges: (0..edges).map(|k| [k as f64, 0.0, 0.0]).collect(), radius: "1 mm".into(), body: None });
+        }
+        let decided = |chained, volume| {
+            let mut host = Sharp { chained, volume };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true);
+            let left = got.about["loss"].as_array().unwrap().iter().find(|l| l["code"] == "picked-edges-left-sharp").map(|l| l["count"].clone());
+            (got.about["reason"].clone(), left, got.history.is_some_and(|h| h.turns.contains_key("Fillet1")))
+        };
+        assert_eq!(decided(false, 8.0), (Value::Null, Some(json!(1)), false));
+        assert_eq!(decided(true, 8.0), (Value::Null, Some(json!(1)), true));
+        // the solids decide
+        assert_eq!(decided(false, 7.0).0, json!("history-differs"));
     }
 
     #[test]
