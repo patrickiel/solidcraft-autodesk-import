@@ -1900,6 +1900,12 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       face whose spline edges run along the sketch's curves. Its regions are the right ones: the
       body after Extrude23, 24 and Combine1 is that of the file's steps 3, 4 and 5 (15074.0546,
       19705.9563, 26861.1333 mm³).
+    - **A blob that keeps the body at two times can hold two start faces, whole and cut**, and the cut
+      one can have as many edges as there are numbers by chance: `body.f3z` Extrude2 (1099), 72
+      side faces of 32 numbers, start faces of 36 edges (351.65 mm², the file's ring of 703.31 mm³
+      over 2 mm) and of 32 (237.78 mm², the footprints of the four pillars it was joined to gone).
+      An edge cut in two makes two side faces of one number, so the share of the side faces one body
+      has (72 / 2 = 36), when it is more than there are numbers, tells the whole one.
     - **A start face kept beside others that are gone does not tell the whole profile.** The
       side faces are numbered from 3, one for each edge of the profile, so the highest number
       less 2 says how many edges it has at least. Of the refused profiles whose kept start
@@ -1907,7 +1913,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       (21757) 14 of 16, `Case_Revision 1 v52.f3d` Extrude9 (1729, five versions) 34 of 42,
       `Iteration 1.f3z` Extrude13 (63395; one face touches itself at a corner) 29 of 39,
       `Main.f3z` Extrude8 (7794) 6 of 7, `PrintNC V4 Metalcutter V4.0.39-B2.f3d` 4567283 37
-      of 65; `body.f3z` Extrude2 (1099) alone has them all (68 for 33). Tried on the kept faces
+      of 65. Tried on the kept faces
       alone, Extrude1 of `XY Cable Chain Bridge` (PrintNC) is 1126.4 mm³ short of the file's
       step 2. **Alone it does tell where its edges all lie in the extrude's own side faces**:
       `SINGLE Encoder.f3d` Extrude16, 28 edges, the numbers 3 to 29 without 27. Its sketch was changed
@@ -3093,14 +3099,18 @@ ball screws of `CNC-Router v34.f3z` 3962, `Halo Controller v137.f3d` 306649 (rea
 - **position** of the section from the diameter: 1 inside (graver, body), 2 its middle on it
   (ThorHammer), 3 outside (EnderWire).
 - **section**: 1 a circle, SectionSize its diameter; 3 an equilateral triangle that points away from
-  the axis (`body.f3z`), 4 one that points at it, **SectionSize its height**, not its side
+  the axis (`body.f3z` 6461), 4 one that points at it, **SectionSize its height**, not its side
   (`screw_handle.f3d` 374: 1.5 mm, the stored corners at radius 5 and 6.5 mm, ±0.866 mm along the axis).
+  With the position inside, the outward one has its apex on the diameter and its base SectionSize
+  nearer the axis: drawn so, 6461 is the 591.432 mm³ of the file's step (41.24); outward with
+  another position is not in the corpus.
   2 is not seen (a square by the look).
 - All of it is told by the stored solids' helix records (`helix_int_cur`, `helix_spl_circ`,
   `helix_spl_line`: range, centre, the two radii, pitch vector). The section lies in a plane through
   the axis; the ends are such planes; the height is the middle line's. It starts on the x axis
   of the frame X·P·M and winds about its z; a negative height (ThorHammer, -50) or pitch
-  (graver, -8) runs against z, right-handed too.
+  (graver, -8) runs against z, right-handed too. Told by height and pitch (measure 3), both are
+  negative together (`body.f3z` 6461): against z, right-handed.
 - A taper other than 0 is not seen.
 - The stored solids of the three ball screws are not carried over by the reader, so nothing
   confirms those.
@@ -3113,6 +3123,25 @@ Samples walked: object 493 of `safety pin v2.f3d` (`github/MDMUZAMMIL-19__Fusion
 Fusion360/safety pin/`), 28853 of design `93c1e042…` of `Teaching+Wall+IND (1).f3z`, 133789
 and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
 
+- **A guide rail** (kind 3). The profile is carried so that it keeps its place to path and rail
+  both. In `screw_handle.f3d` 504 and `Adjust_screw.f3d` 714 path and rail are edges of the thread
+  the Coil before cut, each a chain of helix edges about one axis with one pitch: what keeps its
+  place to both is a rigid screw motion. The stored flanks are cubic
+  splines laid near that screw: turned back by it, their points of `screw_handle.f3d` (step 6 of its
+  history) are the profile's to 0.0006 mm at z 0, 6.901 (where two splines meet) and 12, and up to 0.004 mm
+  off between, mostly to one side. So the file's cut is 3.7443 mm³ and the exact screw's 3.7115,
+  `Adjust_screw.f3d`'s 4.9474 and 4.8384: the file's approximation, not another motion. The whole solid of
+  `screw_handle.f3d` (1637.136 mm³, the rebuilt one 1638.291) is within the 0.0054 mm its faces are kept to. All rail distances
+  (AgainstRailDistance, AlongRailDistance) are 1 there; AgainstDistance is 1 and AlongDistance 1
+  where the profile stands inside its path, AgainstDistance 0 where it stands at the end. The rails of
+  `prop_v1.f3d` 48963 and the six of `MGB_3.f3z` are sketch curves and are not screws: how the
+  profile is scaled or turned between two such curves is open.
+- **A guide surface** (kind 5, `body.f3z` 5926; a1 = 1). The holder names one face of a body, here
+  the flank the Coil before made: a spline surface of degree 1 across and 7 along, whose two borders
+  and middle line are helices of one axis and pitch, the path being one border. The surface is
+  carried along itself by the path's screw, so the profile's place to it stays the same under that
+  screw alone: carried so the sweep adds 6183.066 mm³, the file's step 6183.0708. A guide surface that is no
+  such one is not in the corpus.
 - **Header, a fixed sequence of fields** from offset 19 (all 98 parse so, to the end of
   the lists of bodies):
   1. `00`; a byte F; when F = 1 a u32, the number of named values ("The named values" of
@@ -3128,7 +3157,8 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
        49075. **The profile is carried as with 1**: in component `locker-test` of the first file
        both sweeps, a cut and a join square to an arc of 13 mm, give the file's own steps
        (3980.24004 and 3994.15092 mm³). What it says besides is not known.
-     - a1 = 1 only in design `97e49969…` of `body.f3z` 5926, the one with a guide surface.
+     - a1 = 1 only in design `97e49969…` of `body.f3z` 5926, the one with a guide surface
+       ("A guide surface" below).
      - K is 0 (7), 1 (1), 2 (11) or 3 (16), one value in each file but `prop_v1.f3d`: a
        mark of the release that wrote the object by the look; nothing of the body follows
        it.

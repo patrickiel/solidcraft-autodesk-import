@@ -435,8 +435,19 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   (3)` at (-20.000, -17.344, 4.967) fits up to 0.515156 mm, Chamfer5 at (-14.302, -40.000, 1.461) up to
   0.0648 mm, Chamfer3 at (20.375, 0.000, 17.263) up to 0.305442 mm.
 - `locker-test` of `the-circuit-graver-ii v42.f3z`, up to Sweep2 as the file's steps; Fillet1 is not built.
-- **A sweep with a guide surface** (`body.f3z` 5926): `solid.sweep` has rails, no surface that
-  guides the profile (0.72.1).
+- `Adjust_screw.f3d`: OffsetFaces1 and 2, a face of the threaded end moved in by 0.6 mm
+  each. On the file's own body of the step before (14 of its history): "the face may move in too far: no room
+  could be shown inside the body behind it" and "an edge of its offset closes to nothing" (status 203); on the
+  rebuilt one "the face can't be moved by this amount" and "a blend on a moved face whose section is no circle".
+  In the file they take 377.7 and 248.3 mm³.
+  Open whether the history would equal the stored solid with them: the rebuilt body is 0.109 mm³ over the
+  file's after Sweep1, 3.350 after C-Pattern1 and 4.869 after Thread1 (7384.137 against 7379.268).
+- `body.f3z`: Chamfer4 (1.2 by 13.277 mm at the edge (-9.046, 24.855, -10.400)) "larger than the faces
+  beside its edges allow; the largest that fits is 0.954 times the distances given". The bodies before it are
+  those of the file's step 30 (Extrude11). At 0.95 of its size it builds and takes 25.679 mm³, as the
+  file's 28.520 of step 31 asks for (0.95² of it is 25.739). Its Coil with the outward triangle and its
+  sweep with a guide surface build, 591.432 and 6183.066 mm³ against the file's 591.432 and 6183.071.
+  Behind Chamfer4 only Extrude45 and Combine10 are refused, for a body that is not made without it.
 - `Housing` of `Powersports Water Pump Assembly.f3d` (8 copies): Fillet5 "Fillet Surface
   Computation Failure" (status 1001), and Fillet8.
 - `Z_Chain_Lower_2hole` of `z_chain_lower.f3d`: Fillet20, a corner at (-20.229, -21.000, 3.000) that is
