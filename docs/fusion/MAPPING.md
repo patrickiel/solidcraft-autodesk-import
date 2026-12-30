@@ -2895,6 +2895,11 @@ whole history, until one equals the stored solids:
    (degraded). `Hat` of `TinyEngineer.f3d`, both `Arm Steering`;
 2. every chain off (`History::picked_alone`; loss `tangent-chain-off`, degraded): the picks hold the
    file's whole chains. `AC_Power EMI Filter v1` of `FlangeCutter.f3z`. Asked too for a history
+**A history whose starting solid SolidCraft does not cut or join** ("the first operand already fails
+it") is asked once more with its base features' solids written with the uncertainty 3 · d / 100, d the
+largest gap of an edge (`History::with_raised_bases`; docs/WORKING-NOTES.md "above 500 times u"): Case
+Top of `Dial Caliper Case.f3d`. Only then: with it SolidCraft heals some solids it otherwise takes.
+
    that is refused, when SolidCraft warns, up to the refused feature, that a blend without its chain
    leaves edges sharp (`selfcheck::chains_before`): the chain gave that feature another body.
    `door_hinge_x4.f3d`: the chain of Fillet1 runs over 4 edges Fusion left sharp;

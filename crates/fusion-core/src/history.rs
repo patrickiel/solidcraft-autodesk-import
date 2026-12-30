@@ -1248,6 +1248,9 @@ pub struct History {
     /// The fillets, and the chamfers of one distance, whose edges are those of picked faces alone
     /// ([`History::bordering`]).
     pub bordered: BTreeSet<String>,
+    /// Bodies of base features whose cuts and joins SolidCraft may refuse for the gaps of their
+    /// edges, each with its solid written for that ([`History::with_raised_bases`]).
+    pub raised_bases: Vec<(u64, String)>,
     /// The chamfers of three edges and more that are asked for with a flat face where three of
     /// their edges meet (docs/fusion/MAPPING.md "The corner of three chamfers").
     pub flat_corners: BTreeSet<String>,
@@ -1753,6 +1756,16 @@ impl History {
     /// The history with every fillet and chamfer asked for without its tangent chain, the
     /// edges being those the file picks: they hold the whole chains Fusion followed. `None`:
     /// there is none that is not yet, or none the file marks as with its chain.
+    /// The history with its base features' solids saying how far their edges are off
+    /// (`autodesk_core::step::write_operand`). `None`: none of them has another text for it.
+    pub fn with_raised_bases(&self) -> Option<History> {
+        let mut out = self.clone();
+        for (body, text) in std::mem::take(&mut out.raised_bases) {
+            out.set_base(body, Some(text));
+        }
+        (!self.raised_bases.is_empty()).then_some(out)
+    }
+
     pub fn picked_alone(&self) -> Option<History> {
         let mut out = self.clone();
         for f in &self.features {

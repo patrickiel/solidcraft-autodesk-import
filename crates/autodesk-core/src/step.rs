@@ -1261,6 +1261,11 @@ pub(crate) const GAP_PER_DISTANCE: f64 = 3.0;
 /// apart: SolidCraft does not take an uncertainty above the shortest edge ("read at" a
 /// quarter of that edge), and what it then reads can be an open body.
 const SMALLEST_PER_UNCERTAINTY: f64 = 2.0;
+/// The largest gap (mm) of an edge with which SolidCraft still cuts and joins a body read with
+/// [`UNCERTAINTY`]: its check (test 59) allows an edge 500 times the body's tolerance.
+const GAP_REFUSED: f64 = 500.0 * UNCERTAINTY;
+/// The largest gap over the uncertainty of a solid later features change: well below those 500.
+const GAP_PER_UNCERTAINTY: f64 = 100.0;
 
 /// The length (mm) written as the file's uncertainty (docs/inventor/MAPPING.md "The uncertainty
 /// written"): three times the largest distance found between an edge and a face it bounds
@@ -1297,20 +1302,35 @@ fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     } else {
         up
     };
-    let shortest = if solid.shortest_edge > 0.0 {
-        solid.shortest_edge
-    } else {
-        f64::INFINITY
-    };
-    let smallest = shortest.min(nearest_vertices(solid, plan));
-    let band = if solid.band > 0.0 {
-        solid.band
-    } else {
-        f64::INFINITY
-    };
-    let thinnest = band.min(thinnest_face(solid));
+    let (smallest, thinnest) = smallest_sizes(solid, plan);
     if up > UNCERTAINTY_MOST || up * SMALLEST_PER_UNCERTAINTY > smallest || up >= thinnest {
         return UNCERTAINTY;
+    }
+    up
+}
+
+/// The solid's smallest edge or distance of two vertices, and its thinnest face, mm.
+fn smallest_sizes(solid: &Solid, plan: &crate::winding::Plan) -> (f64, f64) {
+    let size = |mm: f64| if mm > 0.0 { mm } else { f64::INFINITY };
+    (
+        size(solid.shortest_edge).min(nearest_vertices(solid, plan)),
+        size(solid.band).min(thinnest_face(solid)),
+    )
+}
+
+/// [`wanted_uncertainty`], but where that is [`UNCERTAINTY`] although edges are too far off for
+/// it: a [`GAP_PER_UNCERTAINTY`]th of the largest gap, which leaves each edge its own tolerance
+/// and is far below the small edge or thin face that allows no more.
+fn operand_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
+    let wanted = wanted_uncertainty(solid, plan);
+    let up = GAP_PER_DISTANCE * solid.edge_off / GAP_PER_UNCERTAINTY;
+    if wanted != UNCERTAINTY || !(up.is_finite() && up > GAP_REFUSED / GAP_PER_UNCERTAINTY) {
+        return wanted;
+    }
+    let up: f64 = format!("{up:.1e}").parse().unwrap_or(up);
+    let (smallest, thinnest) = smallest_sizes(solid, plan);
+    if up * SMALLEST_PER_UNCERTAINTY > smallest || up >= thinnest {
+        return wanted;
     }
     up
 }
@@ -1432,13 +1452,25 @@ pub fn renamed<'a>(text: &'a str, name: &str, other: &str) -> Option<(String, &'
 
 /// The STEP file for `solid`; `name` becomes the product name.
 pub fn write(solid: &Solid, name: &str) -> String {
-    write_as(solid, name, false)
+    write_as(solid, name, false, wanted_uncertainty)
+}
+
+/// [`write`] for a solid whose cuts and joins SolidCraft refuses: it does so on every body with
+/// an edge more than 500 times further off its faces than the file says, so where a small edge
+/// keeps that at [`UNCERTAINTY`] it is raised a little ([`operand_uncertainty`]). `None`: it is
+/// not. Not for every solid: some that SolidCraft reads as they are it then heals.
+pub fn write_operand(solid: &Solid, name: &str) -> Option<String> {
+    if GAP_PER_DISTANCE * solid.edge_off <= GAP_REFUSED {
+        return None;
+    }
+    let text = write_as(solid, name, false, operand_uncertainty);
+    (text != write(solid, name)).then_some(text)
 }
 
 /// The STEP file for the surface body `surface` ([`crate::brep::Bodies::read_open`]), each of
 /// its shells an open one; SolidCraft reads such a file as surface bodies.
 pub fn write_open(surface: &Solid, name: &str) -> String {
-    write_as(surface, name, true)
+    write_as(surface, name, true, wanted_uncertainty)
 }
 
 /// Whether a loop is a slit: it runs out along edges and back along the same ones, so it
@@ -1492,7 +1524,12 @@ fn without_slits(solid: &Solid) -> Cow<'_, Solid> {
     Cow::Owned(out)
 }
 
-fn write_as(solid: &Solid, name: &str, open: bool) -> String {
+fn write_as(
+    solid: &Solid,
+    name: &str,
+    open: bool,
+    accuracy: fn(&Solid, &crate::winding::Plan) -> f64,
+) -> String {
     let solid = &*crate::intersect::refined(solid);
     let solid = &*without_slits(solid);
     let name = string(name);
@@ -1529,7 +1566,7 @@ fn write_as(solid: &Solid, name: &str, open: bool) -> String {
     let halved = thin_ring_outers(solid);
     // faces that wind round their axis more than a turn are written in half turns
     let plan = crate::winding::plan(solid, &halved);
-    let accuracy = wanted_uncertainty(solid, &plan);
+    let accuracy = accuracy(solid, &plan);
     let accuracy = w.add(&format!(
         "UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE({}),#{mm},'distance_accuracy_value','')",
         real(accuracy)
@@ -2726,6 +2763,32 @@ mod tests {
         net.closed[0] = false;
         s.surfaces[surface] = Surface::Spline(net);
         assert_eq!(uncertainty(&s), 1e-5);
+    }
+
+    /// A solid later features change says a hundredth of its largest gap where a small edge
+    /// allows not the whole; else it is written as any other.
+    #[test]
+    fn an_operand_with_a_small_edge_still_says_how_far_its_edges_are_off() {
+        let mut s = tube(15.5, 10.0, 10.0);
+        let whole = crate::winding::Plan::default();
+        assert_eq!(write_operand(&s, "tube"), None);
+        s.edge_off = 0.009;
+        s.shortest_edge = 1.0;
+        assert_eq!(write_operand(&s, "tube"), None);
+        s.shortest_edge = 0.02;
+        assert_eq!(wanted_uncertainty(&s, &whole), 1e-5);
+        assert_eq!(operand_uncertainty(&s, &whole), 2.7e-4);
+        assert!(write(&s, "tube").contains("LENGTH_MEASURE(1.E-5),"));
+        assert!(write_operand(&s, "tube").unwrap().contains("LENGTH_MEASURE(0.00027),"));
+        // too near a thin face or the small edge, and a gap SolidCraft takes
+        s.band = 2e-4;
+        assert_eq!(operand_uncertainty(&s, &whole), 1e-5);
+        s.band = 0.0;
+        s.shortest_edge = 5e-4;
+        assert_eq!(operand_uncertainty(&s, &whole), 1e-5);
+        s.edge_off = 0.0016;
+        s.shortest_edge = 0.005;
+        assert_eq!(operand_uncertainty(&s, &whole), 1e-5);
     }
 
     /// SolidCraft does not take an uncertainty above the shortest edge, and near it a body

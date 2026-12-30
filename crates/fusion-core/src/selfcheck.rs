@@ -59,6 +59,9 @@ const SLIVERS_HEALED: &str = " sliver faces between coincident edges removed";
 /// What goes before it in the same note: only the heal's own words count.
 const HEALED: &str = "healed SMLib's check failures";
 
+/// Its refusal of a cut or join on a body that fails its check before the feature.
+const FAILS_ALREADY: &str = "the first operand already fails it";
+
 /// How many faces SolidCraft says its heal removed from the solids of a measure, as
 /// slivers between coincident edges (`notes`: the import features' warnings).
 fn slivers_healed(notes: &[String]) -> usize {
@@ -1727,7 +1730,8 @@ impl Decided {
 /// file's order; one that gives other solids then with the hollow edges of sets of one radius
 /// first ([`hollow_first`]), then, one refused too when that changes what comes before the refusal ([`chains_before`]), with every tangent chain off ([`History::picked_alone`]), then with the edges its picked faces have in the body as built
 /// ([`bordered_as_built`]). Before these ways, one refused or that gives other solids is asked
-/// with its patterns of faces repeating the faces themselves ([`History::faces_repeated`]). One that gives other solids and has cuts through all that remove nothing is
+/// with the solids it starts from saying how far their edges are off, when SolidCraft refuses to change one as it is
+/// ([`History::with_raised_bases`]), and with its patterns of faces repeating the faces themselves ([`History::faces_repeated`]). One that gives other solids and has cuts through all that remove nothing is
 /// asked first with these cuts to the other side ([`History::cuts_turned`]), one with a loft between a circle and an outline of several
 /// pieces with the two paired as Fusion pairs them ([`History::lofts_paired`]). Last, one refused or
 /// that gives other solids is asked with the new pieces of its Splits named in another order
@@ -1797,7 +1801,15 @@ fn decide_with_its_corners(candidate: import::Candidate, solids: &Value, host: &
     let doubled = candidate.history.as_ref().is_ok_and(|h| !h.doubled().is_empty()).then(|| candidate.clone());
     let paired = candidate.history.as_ref().ok().and_then(History::lofts_paired).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let turnable = candidate.history.as_ref().is_ok_and(History::has_one_way_cut).then(|| candidate.clone());
+    let raised = candidate.history.as_ref().ok().and_then(History::with_raised_bases).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let out = decide_as_read(candidate, solids, host, keep);
+    // SolidCraft reads the solid a feature changes with gaps it does not cut or join
+    if let Some(raised) = raised.filter(|_| out.about["message"].as_str().is_some_and(|m| m.contains(FAILS_ALREADY))) {
+        let second = decide_with_its_corners(raised, solids, host, false);
+        if second.about["outcome"] == "history" {
+            return second;
+        }
+    }
     if let Some(turnable) = turnable.filter(|_| out.about["reason"] == "history-differs") {
         if let Some(turned) = turnable.history.as_ref().ok().and_then(|h| h.cuts_turned(&out.idle)) {
             let second = decide_as_read(import::Candidate { history: Ok(turned), ..turnable }, solids, host, false);
@@ -4319,6 +4331,42 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn a_solid_that_is_not_cut_for_its_gaps_is_asked_for_with_them_said() {
+        /// Refuses the cut for `why` while the solid does not say its gaps.
+        struct Strict {
+            why: &'static str,
+            built_mm3: f64,
+            asked: usize,
+        }
+        impl Host for Strict {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let error = (!String::from_utf8_lossy(&bytes).contains("its gaps said")).then_some(self.why);
+                Ok(json!({ "timeline": [{ "name": "Extrude1", "type": "ExtrudeFeature", "error": error }], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(self.built_mm3, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        h.features.insert(0, Feature::Base { name: "Base Feature1".into(), body: 1, kept: None, step: "ISO".into(), surfaces: [0; 2], named: None });
+        if let Some(Feature::Extrude { sketch, .. }) = h.features.last_mut() {
+            *sketch = 1;
+        }
+        let decided = |h: &History, why, built_mm3| {
+            let mut host = Strict { why, built_mm3, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true);
+            (got.about["reason"].clone(), host.asked)
+        };
+        let gaps = "SMLib's check refuses the result (the first operand already fails it): 1 failed tests";
+        assert_eq!(decided(&h, gaps, 8.0), (json!("history-rebuild"), 1));
+        h.raised_bases = vec![(1, "ISO, its gaps said".into())];
+        assert_eq!(decided(&h, gaps, 8.0), (Value::Null, 2));
+        // other solids so: the first answer stands; another refusal is not asked again
+        assert_eq!(decided(&h, gaps, 7.0), (json!("history-rebuild"), 2));
+        assert_eq!(decided(&h, "no body", 8.0), (json!("history-rebuild"), 1));
+    }
+
     fn a_cut_that_meets_nothing_is_asked_for_to_the_other_side() {
         /// Holds material on one side of the sketch only; `built_mm3` after a cut there.
         struct OneSided {
