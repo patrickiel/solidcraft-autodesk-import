@@ -1223,7 +1223,7 @@ component stays its solids):
   kept only nearly. Whole they are when they have an edge for each side face the extrude made,
   or for each number of one (an edge cut in two has two of one number); of several start faces in a
   blob, a body kept at several times, first the one with its share of all the side faces, its edges
-  in them; where a blob's start
+  in them, when that share is more than there are numbers; where a blob's start
   faces do not agree, those alone count whose straight edges all lie in its flat side faces.
   Last, a blob's only start face, of straight edges that all lie in the extrude's own flat side
   faces, counts though a side face is gone, when it has as many edges as the highest number asks for.

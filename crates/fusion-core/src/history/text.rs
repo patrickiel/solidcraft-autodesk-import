@@ -296,7 +296,7 @@ impl Kept<'_> {
                 // faces, and more of them than numbers where an edge was cut in two. That
                 // share tells the whole face from one that lost edges and has as many as
                 // there are numbers by chance.
-                let share = Some(self.walls.len()).filter(|n| caps.len() > 1 && n % caps.len() == 0).map(|n| n / caps.len());
+                let share = Some(self.walls.len()).filter(|n| caps.len() > 1 && n % caps.len() == 0).map(|n| n / caps.len()).filter(|n| *n > numbers);
                 let one = |cap: &&StoredFace| outline_of(&[*cap], plane, drawn, loops).ok().filter(|o| share == Some(o.curves.len()) && self.around(cap));
                 let shared: Vec<Outline> = caps.iter().filter_map(one).collect();
                 if shared.is_empty() { caps.iter().filter_map(|cap| whole(&[*cap])).collect() } else { shared }

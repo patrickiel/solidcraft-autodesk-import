@@ -1905,7 +1905,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       side faces of 32 numbers, start faces of 36 edges (351.65 mm², the file's ring of 703.31 mm³
       over 2 mm) and of 32 (237.78 mm², the footprints of the four pillars it was joined to gone).
       An edge cut in two makes two side faces of one number, so the share of the side faces one body
-      has (72 / 2 = 36) tells the whole one.
+      has (72 / 2 = 36), when it is more than there are numbers, tells the whole one.
     - **A start face kept beside others that are gone does not tell the whole profile.** The
       side faces are numbered from 3, one for each edge of the profile, so the highest number
       less 2 says how many edges it has at least. Of the refused profiles whose kept start
