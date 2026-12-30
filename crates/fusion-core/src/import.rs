@@ -723,9 +723,9 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
             let record = open.asked.iter().find(|a| a.0 == Some(key)).ok_or_else(|| of_base(crate::NOT_IN_BLOB.into()))?.1;
             match open.body(record) {
                 Ok(solid) => {
-                h.set_base(body, Some(step::write(&solid, name)));
-                h.raised_bases.extend(step::write_operand(&solid, name).map(|text| (body, text)));
-            }
+                    h.set_base(body, Some(step::write(&solid, name)));
+                    h.raised_bases.extend(step::write_operand(&solid, name).map(|text| (body, text)));
+                }
                 Err(why) => {
                     let why = why.to_string();
                     if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
