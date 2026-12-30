@@ -39,6 +39,19 @@ pub fn in_sketch(part: &Part, sketch: &str) -> Option<Part> {
     drawn(part, |s| s.name == sketch, why)
 }
 
+/// Whether `error` says that a curve of the sketch is not there under its number: SolidCraft
+/// projected an edge before it as another kind of curve, which takes no number of a line.
+pub fn other_curve(error: &str) -> bool {
+    error.contains("unknown sketch point")
+}
+
+/// The part with the body edges `sketch` projects drawn because SolidCraft refused a curve
+/// that hangs on them; `None` when it projects none.
+pub fn for_curves(part: &Part, sketch: &str) -> Option<Part> {
+    let why = "SolidCraft projects one of them as another kind of curve";
+    drawn(part, |s| s.name == sketch, why)
+}
+
 /// The part with the body edges of every sketch drawn because the history builds another
 /// solid; `None` when no sketch projects one.
 pub fn everywhere(part: &Part) -> Option<Part> {
@@ -104,6 +117,7 @@ fn draw(sketch: &mut Sketch) -> (usize, HashMap<String, String>) {
             _ => &[],
         };
         let numbered = match &item {
+            Item::Projection { .. } if item.is_edge_on() => 1,
             Item::Projection { .. } | Item::Ellipse { .. } => 2,
             Item::ProjectedArc { .. } => 3,
             Item::ProjectedCircle { .. } => 1,
@@ -170,7 +184,13 @@ fn draw(sketch: &mut Sketch) -> (usize, HashMap<String, String>) {
                 radius,
                 construction,
             },
-            other => {
+            mut other => {
+                // an edge seen end on goes by the name of its point
+                if other.is_edge_on() {
+                    if let Item::Projection { id, .. } = &mut other {
+                        new_name(id, &names);
+                    }
+                }
                 items.push(other);
                 continue;
             }
@@ -190,10 +210,11 @@ fn new_name(point: &mut String, names: &HashMap<String, String>) {
     }
 }
 
-/// An edge seen end on is one place in the sketch; drawn, SolidCraft would refuse the line.
-fn has_length(ends: &[[f64; 2]; 2]) -> bool {
+/// Whether SolidCraft draws a line with these ends (in mm): it refuses one shorter than a
+/// millionth of a millimetre, and with it the whole sketch. An edge seen end on is one place.
+pub(crate) fn has_length(ends: &[[f64; 2]; 2]) -> bool {
     let [a, b] = ends;
-    (a[0] - b[0]).hypot(a[1] - b[1]) >= 1e-9
+    (a[0] - b[0]).hypot(a[1] - b[1]) >= 1e-6
 }
 
 fn curve_id(item: &Item) -> Option<&str> {
@@ -337,5 +358,29 @@ mod tests {
         // nothing left to draw
         assert_eq!(in_sketch(&out, &name), None);
         assert_eq!(everywhere(&out), None);
+    }
+
+    #[test]
+    fn an_edge_seen_end_on_is_one_point() {
+        let edge = |id: &str, ends| Item::Projection {
+            id: id.into(),
+            source: ProjectionSource::Edge([1.0, 2.0, 3.0]),
+            ends,
+            construction: true,
+            body: None,
+        };
+        let mut sketch = match &crate::model::tests::sample().steps[0] {
+            Step::Sketch(s) => s.clone(),
+            _ => panic!("the sample starts with a sketch"),
+        };
+        let place = [[5.0, 5.0], [5.0, 5.0]];
+        sketch.items = vec![edge("l1", [[0.0, 0.0], [4.0, 0.0]]), edge("p3", place)];
+        let (number, names) = draw(&mut sketch);
+        assert_eq!(number, 1);
+        assert_eq!(names["p3"], "p1");
+        assert_eq!(sketch.items.last(), Some(&edge("p1", place)));
+        // a millionth of a millimetre is what SolidCraft draws a line with
+        assert!(!has_length(&[[0.0, 0.0], [5e-8, 0.0]]));
+        assert!(has_length(&[[0.0, 0.0], [2e-6, 0.0]]));
     }
 }

@@ -10,6 +10,7 @@ use autodesk_core::names::RESERVED_NAMES;
 use crate::brep::{self, Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
 use crate::drill::{self, Bodies, Start};
+use crate::drawn as redraw;
 use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
@@ -2711,9 +2712,17 @@ impl<'a> Converter<'a> {
                     let (pa, pb) = self
                         .ends_of(ln)
                         .ok_or_else(|| "a projected line without end points".to_string())?;
-                    count += 1;
-                    linked += 2;
-                    let id = format!("l{count}");
+                    let ends = [st.at(pa.x, pa.y), st.at(pb.x, pb.y)];
+                    // of an edge seen end on SolidCraft makes one point and no line
+                    let point = axis.is_none() && !redraw::has_length(&ends);
+                    let id = if point {
+                        linked += 1;
+                        format!("p{linked}")
+                    } else {
+                        count += 1;
+                        linked += 2;
+                        format!("l{count}")
+                    };
                     let body = match source {
                         ProjectionSource::Edge(_) => self.edge_body(ln.number),
                         ProjectionSource::Axis(_) => None,
@@ -2721,11 +2730,17 @@ impl<'a> Converter<'a> {
                     self.items().push(Item::Projection {
                         id: id.clone(),
                         source,
-                        ends: [st.at(pa.x, pa.y), st.at(pb.x, pb.y)],
+                        ends,
                         construction,
                         body,
                     });
                     st.ids.insert(ln.number, id.clone());
+                    if point {
+                        for &p in ln.points.iter().take(2) {
+                            st.ids.entry(p).or_insert_with(|| id.clone());
+                        }
+                        continue;
+                    }
                     if let Some(axis) = axis {
                         axes.push((axis, id.clone()));
                         st.axis_ids.insert(id.clone());
@@ -2750,7 +2765,7 @@ impl<'a> Converter<'a> {
                 _ => (ln.points[0], ln.points[1]),
             };
             let (pa, pb) = (point(self, a)?, point(self, b)?);
-            if a == b || hypot(pa.x - pb.x, pa.y - pb.y) < 1e-9 {
+            if a == b || !redraw::has_length(&[st.at(pa.x, pa.y), st.at(pb.x, pb.y)]) {
                 self.lose(
                     "dropped",
                     &st.name,

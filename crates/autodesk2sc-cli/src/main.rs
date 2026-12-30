@@ -3227,23 +3227,31 @@ fn run(args: &Args) -> Result<u8, String> {
                 }
                 None => false,
             };
-            // An extrude in whose sketch SolidCraft finds no profile: the edges the sketch
-            // projects are drawn as the file has them, once
+            // An extrude in whose sketch SolidCraft finds no profile, or a sketch in which it
+            // misses a curve because it projected an edge as another kind: the edges the
+            // sketch projects are drawn as the file has them, once
             let profile = output[range.start]["params"]["name"]
                 .as_str()
                 .filter(|&n| {
                     !other
                         && args.emit == Emit::Script
-                        && item["message"].as_str().is_some_and(inventor_core::drawn::no_profile)
+                        && item["message"].as_str().is_some_and(|m| {
+                            inventor_core::drawn::no_profile(m)
+                                || (item["code"] == "sketch-refused"
+                                    && inventor_core::drawn::other_curve(m))
+                        })
                         && !asked.iter().any(|a| a == n)
                 })
                 .map(str::to_string);
             let other = other
                 || profile.is_some_and(|feature| {
                     asked.push(feature.clone());
-                    let Some((converted, sketch)) =
+                    let helped = if item["code"] == "sketch-refused" {
+                        inventor_core::drawn::for_curves(&part, &feature).map(|p| (p, feature))
+                    } else {
                         inventor_core::drawn::for_feature(&part, &feature)
-                    else {
+                    };
+                    let Some((converted, sketch)) = helped else {
                         return false;
                     };
                     part = converted;
