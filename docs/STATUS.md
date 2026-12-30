@@ -89,7 +89,8 @@ only after minutes). It is a TIMEOUT in a full run.
 
 **Slower since run 17**, each near or over the check's 300 s: `Adjust_screw.f3d` (about 10 minutes, 404 s
 of them SolidCraft refusing OffsetFaces1; exact solids), `Case_Revision 1 v39.f3d` (289 s alone),
-`Annelise.f3z` (287 s, 67 s before; 4 of 6 components have their history, before 2). A new TIMEOUT of
+`Annelise.f3z` (287 s, 67 s before; 4 of 6 components have their history, before 2); under the limit, `Extruder Swiveling Drag Chain v15.f3z` (91 s for 20: its
+intersects are read, then SolidCraft refuses Fillet2 and Chamfer6). A new TIMEOUT of
 one of them in the next full run is that. Ask `Adjust_screw` again on the next SolidCraft.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
