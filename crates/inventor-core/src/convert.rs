@@ -715,6 +715,26 @@ pub(crate) struct Converter<'a> {
     threads: HashMap<u32, (String, bool)>,
 }
 
+/// The middle of a coil's profile (mm, in the part), as wide across the axis and along it on
+/// either side; `None` when the axis (through `origin` along `up`) is not in its plane.
+fn middle_of_profile(outer: &[Vec<V2>], frame: &Frame, origin: V3, up: V3) -> Option<V3> {
+    let off = dot(sub(origin, frame.origin), frame.normal);
+    if dot(up, frame.normal).abs() > 1e-9 || off.abs() > 1e-4 {
+        return None;
+    }
+    let across = cross(up, frame.normal);
+    let mut span = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+    for p in outer.iter().flatten() {
+        let w = sub(frame.world(p[0], p[1], 0.0), origin);
+        for (s, d) in span.iter_mut().zip([across, up]) {
+            let v = dot(w, d);
+            *s = [s[0].min(v), s[1].max(v)];
+        }
+    }
+    let [a, u] = span.map(|s| 0.5 * (s[0] + s[1]));
+    (a.is_finite() && u.is_finite()).then(|| add(origin, add(mul(across, a), mul(up, u))))
+}
+
 /// A loop of a profile as a polygon, when its pieces join.
 fn polygon(pieces: &[Piece]) -> R<Vec<V2>> {
     let mut poly: Vec<V2> = Vec::new();
@@ -8801,6 +8821,7 @@ impl<'a> Converter<'a> {
             operation,
             path_sketch: path_name,
             path: ids,
+            upright: None,
         }));
         Ok(())
     }
@@ -12080,8 +12101,28 @@ impl<'a> Converter<'a> {
         ) else {
             return Err("one of its settings could not be read".into());
         };
-        if flat || flat_end {
-            return Err("it runs out flat at an end, which SolidCraft's coil does not".into());
+        // how each end runs out: only where it is not as steep as the rest
+        let mut ends = [crate::coil::End::default(); 2];
+        for (end, on, i) in [(0, flat, 11), (1, flat_end, 14)] {
+            if !on {
+                continue;
+            }
+            let angle = |i: usize| self.parameter_value(properties.get(i).copied().unwrap_or(0));
+            let (Some(transition), Some(flat)) = (angle(i), angle(i + 1)) else {
+                return Err("how its ends run out could not be read".into());
+            };
+            if transition < 0.0 || flat < 0.0 || (transition < 1e-9 && flat > 1e-9) {
+                return Err("how its ends run out flat is not known".into());
+            }
+            ends[end] = crate::coil::End { transition, flat };
+        }
+        let runs_out = ends.iter().any(|e| e.transition > 1e-9);
+        if (flat || flat_end) && ends[0].transition < 1e-9 {
+            return Err(
+                "it runs out flat at an end but not where it starts, and how its profile is \
+                 carried from there is not known"
+                    .into(),
+            );
         }
         let kind = match self.prop(properties, 5, n::COIL_KIND).map(|r| &r.body) {
             Some(Body::Enum { value }) => *value,
@@ -12106,26 +12147,30 @@ impl<'a> Converter<'a> {
                 Err(format!("the parameter of its {what} has another unit"))
             }
         };
+        use crate::coil;
         use Quantity::{Length, Number};
-        // lengths in cm
-        let (pitch, height, turns, climb) = match kind {
+        // lengths in cm; `each` and `round`: the pitch and the turns between the ends
+        let (pitch, height, turns, climb, each, round) = match kind {
             0 => {
                 let (pitch, turns) = (
                     size(6, "pitch", Length)?,
                     size(8, "number of turns", Number)?,
                 );
-                (Some(pitch.0), None, Some(turns.0), pitch.1 * turns.1)
+                let climb = coil::height_of(pitch.1, turns.1, ends[0], ends[1]);
+                (Some(pitch.0), None, Some(turns.0), climb, pitch.1, turns.1)
             }
             1 => {
                 let (height, turns) = (
                     size(7, "height", Length)?,
                     size(8, "number of turns", Number)?,
                 );
-                (None, Some(height.0), Some(turns.0), height.1)
+                let pitch = height.1 / coil::height_of(1.0, turns.1, ends[0], ends[1]);
+                (None, Some(height.0), Some(turns.0), height.1, pitch, turns.1)
             }
             2 => {
                 let (pitch, height) = (size(6, "pitch", Length)?, size(7, "height", Length)?);
-                (Some(pitch.0), Some(height.0), None, height.1)
+                let turns = coil::turns_of(pitch.1, height.1, ends[0], ends[1]);
+                (Some(pitch.0), Some(height.0), None, height.1, pitch.1, turns)
             }
             3 => return Err("it is a flat spiral, which SolidCraft's coil is not".into()),
             _ => return Err(format!("how its size is given (kind {kind}) is not known")),
@@ -12140,12 +12185,14 @@ impl<'a> Converter<'a> {
         b.sketch = st.number;
         b.frame = Some(frame);
         let profiles = self.profiles(st, bounds, &mut b)?;
-        if !b.holes.is_empty() {
+        if !b.holes.is_empty() && !runs_out {
             return Err("its profile has a hole, which SolidCraft's coil does not take".into());
         }
         let operation = self.operation(properties, 0)?;
         // one coil for each region: SolidCraft's takes one
-        if profiles.is_empty() || (profiles.len() > 1 && operation == Operation::Intersect) {
+        if profiles.is_empty()
+            || (profiles.len() > 1 && operation == Operation::Intersect && !runs_out)
+        {
             return Err(format!(
                 "its profile has {} regions, and SolidCraft's coil takes one",
                 profiles.len()
@@ -12159,35 +12206,89 @@ impl<'a> Converter<'a> {
             same_way,
             ..
         } = self.turning_axis(st, properties, &b)?;
-        b.more = (2..=profiles.len())
-            .map(|i| format!("{name}_{i}"))
-            .collect();
-        let names = std::iter::once(name.to_string()).chain(b.more.iter().cloned());
-        self.out
-            .steps
-            .extend(names.zip(profiles).map(|(name, profile)| {
-                Step::Coil(Coil {
-                    name,
-                    sketch: st.name.clone(),
-                    profiles: vec![profile],
-                    operation,
-                    axis: axis.clone(),
-                    base: origin,
-                    along: if same_way { dir } else { mul(dir, -1.0) },
-                    pitch: pitch.clone(),
-                    height: height.clone(),
-                    turns: turns.clone(),
-                    reversed: against == same_way,
-                    left_hand: !right,
-                })
+        if runs_out {
+            let up = if against { mul(dir, -1.0) } else { dir };
+            let from = middle_of_profile(&b.outer, &frame, origin, up).ok_or(
+                "it runs out flat at an end, and its axis is not in the plane of its profile",
+            )?;
+            let path = coil::Path {
+                from,
+                origin,
+                up,
+                right_hand: right,
+                pitch: 10.0 * each,
+                turns: round,
+                start: ends[0],
+                end: ends[1],
+            };
+            let wires = path
+                .wires()
+                .filter(|w| w.len() <= SKETCH3D_MOST)
+                .ok_or("it runs out flat at an end, and its numbers give no path")?;
+            let path_sketch = format!("{name}_path");
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: path_sketch.clone(),
+                plane: SketchPlane::Origin("XY"),
+                frame: Frame {
+                    origin: [0.0; 3],
+                    x: [1.0, 0.0, 0.0],
+                    y: [0.0, 1.0, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                },
+                items: Vec::new(),
+                wires: wires.clone(),
+                shown: Some(false),
             }));
-        if let Some(parameter) = unlinked {
+            self.out.steps.push(Step::Sweep(Sweep {
+                name: name.to_string(),
+                sketch: st.name.clone(),
+                profiles,
+                operation,
+                path_sketch,
+                path: (1..=wires.len()).map(|i| format!("w{i}")).collect(),
+                upright: Some(up),
+            }));
             self.lose(
                 "degraded",
                 name,
-                format!("the number of turns of {name} is written as a number; it no longer follows parameter {parameter}"),
-                "coil-turns",
+                format!(
+                    "{name} runs out flat at its ends, which SolidCraft's coil does not: it is \
+                     written as a sweep along a drawn path and no longer follows the parameters \
+                     of its pitch, height and turns"
+                ),
+                "coil-as-sweep",
             );
+        } else {
+            b.more = (2..=profiles.len())
+                .map(|i| format!("{name}_{i}"))
+                .collect();
+            let names = std::iter::once(name.to_string()).chain(b.more.iter().cloned());
+            self.out
+                .steps
+                .extend(names.zip(profiles).map(|(name, profile)| {
+                    Step::Coil(Coil {
+                        name,
+                        sketch: st.name.clone(),
+                        profiles: vec![profile],
+                        operation,
+                        axis: axis.clone(),
+                        base: origin,
+                        along: if same_way { dir } else { mul(dir, -1.0) },
+                        pitch: pitch.clone(),
+                        height: height.clone(),
+                        turns: turns.clone(),
+                        reversed: against == same_way,
+                        left_hand: !right,
+                    })
+                }));
+            if let Some(parameter) = unlinked {
+                self.lose(
+                    "degraded",
+                    name,
+                    format!("the number of turns of {name} is written as a number; it no longer follows parameter {parameter}"),
+                    "coil-turns",
+                );
+            }
         }
         // the box of a full turn, at both ends
         b.order = self.built.len() + 1;

@@ -1294,6 +1294,28 @@ patch of the **open** curves (the extrude's property 23); reference to the patch
 - **Height** is from the centre of the profile at the start to its centre at the end, not over
   all; an end that is not flat is the profile itself, in its own plane. Evidence: the parts
   that rebuild equal to their stored solid (MAPPING "Coil").
+- **An end that runs out flat** (evidence: the surfaces of 11 stored solids, whose parameter `v`
+  is the angle turned):
+  - From the profile on: the flat angle at the start's height, the transition, the turns at an
+    even climb, the other end's transition, its flat angle. Both angles come on top of the
+    turns: 360° · turns + the four angles is the whole angle turned, exact in 7 parts. The first
+    parameter is the transition, the second the flat angle (`spring_7_5x10mm_LM1036.ipt`, 90°
+    and 130°, fits only so).
+  - In a transition of angle `t` the slope goes from nothing to the full slope `s` as 3u² − 2u³,
+    so the height is s·t·(u³ − u⁴/2) and the whole of it s·t/2. The stored surfaces lie within
+    0.0009 mm of that (0.0018 in `Cartridge Mounting Base Spring.ipt`), their own tolerance; a
+    quadratic, a cosine and a quintic lie 2 to 15 times further off.
+  - The pitch is the climb of a full turn between the ends. So height = pitch · (turns +
+    (the two transitions) / 720°): `spr-naciagowa.ipt` 1.9 · 28.125 = 53.4375 mm;
+    `Cartridge Retainer Spring.ipt` (pitch and height) turns 3529.2856° in all.
+  - The profile stays square to the path that its middle takes (half its width across the axis,
+    half its height: the rectangles of `5001424-FT.ipt` and `5000517.ipt`; no other shape was
+    seen to tell that from the centre of its area). An end that is not flat, behind a start that
+    is, is square to the wire too (`Paper Guide Tension Spring.ipt`).
+  - Open: a start that is not flat before an end that is (`light base side mounting
+    parallel.ipt` Coil4, `joint.ipt` Coil2 and Coil3, `Shooter Magnetic Sensor V2.ipt` Coil1), or
+    whose flag is set with both angles 0 (`Pulley Tension Spring.ipt`, `Paper Indicator
+    Spring.ipt`, both without a reference). The path then leaves the profile at a slant.
 - **The profile's plane need not hold the axis**: in `Dummyrotor_NR.ipt`, `Dummyrotor_HR.ipt`
   and three `…WIRE_ROPE.ipt` (Autodesk's 2018 samples) it lies across it. The solid is the
   profile as drawn, moved along the screw.

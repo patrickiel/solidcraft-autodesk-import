@@ -614,6 +614,12 @@ fn wires(wires: &[Wire]) -> Vec<Value> {
                     "space": "component",
                 })
             }
+            Wire::Spline { points } => {
+                curves += 1;
+                let shown: Vec<V3> = crate::coil::spline_points(points).iter().map(v).collect();
+                let fit: Vec<V3> = points.iter().map(v).collect();
+                json!({ "id": format!("w{curves}"), "control": { "degree": 3 }, "fit": fit, "pts": shown, "space": "component" })
+            }
             Wire::Point(p) => {
                 points += 1;
                 json!({ "id": format!("q{points}"), "fit": [v(p)], "pts": [v(p)], "space": "component" })
@@ -836,7 +842,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     Operation::Join => "join",
                     Operation::Intersect => "intersect",
                 };
-                let feature = object(json!({
+                let mut feature = object(json!({
                     "type": "sweep",
                     "sketch": ids.get(s.sketch.as_str()).copied().unwrap_or(0),
                     "profiles": { "type": "points", "points": s.profiles },
@@ -844,6 +850,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     "path": s.path,
                     "operation": operation,
                 }));
+                if let Some(d) = s.upright {
+                    feature.insert("orientation".into(), json!({ "direction": vec3(d) }));
+                }
                 (&s.name, feature)
             }
             Step::Loft(l) => {
@@ -2570,7 +2579,13 @@ pub(crate) mod tests {
             operation: Operation::Cut,
             path_sketch: sketch,
             path: vec!["l3".into(), "a3".into()],
+            upright: None,
         };
+        let turned = crate::model::Sweep { upright: Some([0.0, 0.0, 1.0]), ..sweep.clone() };
+        part.steps.push(Step::Sweep(turned));
+        let d = write(&part, "plate").json;
+        assert_eq!(d["features"][3]["orientation"], json!({ "direction": [0.0, 0.0, 1.0] }));
+        part.steps.pop();
         part.steps.push(Step::Sweep(sweep));
         let d = write(&part, "plate").json;
         assert_eq!(
@@ -2578,6 +2593,16 @@ pub(crate) mod tests {
             json!({ "type": "sweep", "sketch": 1, "profiles": { "type": "points", "points": [[0.0, 710.0]] },
                     "path_sketch": 1, "path": ["l3", "a3"], "operation": "cut", "id": 4, "name": "Sweep1" })
         );
+    }
+
+    #[test]
+    fn a_spline_of_a_3d_sketch_is_its_control_points() {
+        let points = vec![[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [6.0, 3.0, 0.0], [6.0, 6.0, 3.0]];
+        let w = &super::wires(&[Wire::Spline { points: points.clone() }])[0];
+        assert_eq!((&w["id"], &w["control"]), (&json!("w1"), &json!({ "degree": 3 })));
+        assert_eq!(w["fit"], json!(points));
+        let shown = w["pts"].as_array().unwrap();
+        assert_eq!((shown.len(), &shown[4]), (9, &json!([4.125, 1.875, 0.375])));
     }
 
     #[test]
