@@ -31,6 +31,8 @@ Answered (owner, 2026-12-29), in force:
 
 Taken, and can be undone:
 
+- The sketch of an Inventor emboss that stands off its cylinder is moved onto the wall, where SolidCraft needs it; the
+  report names it (`sketch-onto-wall`). 28 parts have their history by it (the Capacitor files, `472-7360.ipt`).
 - A Fusion fillet with a tangency weight or a chord length, which SolidCraft's fillet does not have, is not written as a
   sketch and a cut along each edge: that would be features the designer never made. Such components stay exact solids. Tried on the
   local branch `parked-fillet-conic`: one component more with its history (`gt2-test` of `the-circuit-graver-ii v42.f3z`), no file whole.
