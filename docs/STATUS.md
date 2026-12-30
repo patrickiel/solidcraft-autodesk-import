@@ -277,7 +277,7 @@ Also open:
   extrude becomes which body);
 - position snapshots and timeline groups are skipped without a proof on a stored solid (the
   self-check decides each component);
-- a thread's hand is not read (written right-handed); a modelled thread is refused (`thread-modelled`).
+- a thread's hand is not read (written right-handed).
 
 After it the milestone "Inventor parts: history that matches": the histories that differ.
 Of the parts that differ where a hole is the first feature to depart from the stored history

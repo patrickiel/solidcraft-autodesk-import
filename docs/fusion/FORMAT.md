@@ -5238,7 +5238,7 @@ byte 19:
   named values a hole has in this place).
 - f64 the **angle of the profile**, degrees: 60 in most; 30 in `leadscrew_nut_small v0` of
   `the-circuit-graver-ii v42.f3z` (573, `TR8x1.5`, `7H`), 29 (4087, `7/8`, `2G`) and 55 (10124,
-  `G 1/16-28`, `A`) in `Optical Path.f3z`.
+  `G 1/16-28`, `A`) in `Optical Path.f3z`, 55 too in `Extruder Swiveling Drag Chain v15.f3z` (5931).
 - u8 **external**: 1 with the classes `6g` and `3A` (49), 0 with `6H`, `3B`, `2B`, `1B`
   (352).
 - class version 4 and 5 only: a u32 count and that many entries of 16 bytes, two u64
