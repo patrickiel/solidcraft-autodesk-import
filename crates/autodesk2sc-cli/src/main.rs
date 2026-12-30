@@ -3143,7 +3143,9 @@ fn run(args: &Args) -> Result<u8, String> {
         let mut drawn: Vec<String> = Vec::new();
         let redrawn = |part: Part, drawn: &[String]| {
             drawn.iter().fold(part, |part, sketch| {
-                inventor_core::drawn::in_sketch(&part, sketch).unwrap_or(part)
+                inventor_core::drawn::in_sketch(&part, sketch)
+                    .or_else(|| inventor_core::drawn::hole_at_a_point(&part, sketch))
+                    .unwrap_or(part)
             })
         };
         for _ in 0..MAX_REFUSED + MAX_AVOIDED + MAX_WAYS {
@@ -3229,7 +3231,8 @@ fn run(args: &Args) -> Result<u8, String> {
             };
             // An extrude in whose sketch SolidCraft finds no profile, or a sketch in which it
             // misses a curve because it projected an edge as another kind: the edges the
-            // sketch projects are drawn as the file has them, once
+            // sketch projects are drawn as the file has them, once. A hole whose centre is on
+            // no face gets a sketch point
             let profile = output[range.start]["params"]["name"]
                 .as_str()
                 .filter(|&n| {
@@ -3237,6 +3240,7 @@ fn run(args: &Args) -> Result<u8, String> {
                         && args.emit == Emit::Script
                         && item["message"].as_str().is_some_and(|m| {
                             inventor_core::drawn::no_profile(m)
+                                || inventor_core::drawn::off_every_face(m)
                                 || (item["code"] == "sketch-refused"
                                     && inventor_core::drawn::other_curve(m))
                         })
@@ -3248,6 +3252,12 @@ fn run(args: &Args) -> Result<u8, String> {
                     asked.push(feature.clone());
                     let helped = if item["code"] == "sketch-refused" {
                         inventor_core::drawn::for_curves(&part, &feature).map(|p| (p, feature))
+                    } else if item["message"]
+                        .as_str()
+                        .is_some_and(inventor_core::drawn::off_every_face)
+                    {
+                        inventor_core::drawn::hole_at_a_point(&part, &feature)
+                            .map(|p| (p, feature))
                     } else {
                         inventor_core::drawn::for_feature(&part, &feature)
                     };

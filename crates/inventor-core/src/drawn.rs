@@ -4,8 +4,9 @@
 
 use std::collections::HashMap;
 
+use crate::geom::{cross, unit, Frame};
 use crate::model::{
-    ArcSource, Constraint, Item, Loss, Part, Place, ProjectionSource, Sketch, Step,
+    ArcSource, Constraint, Item, Loss, Part, Place, ProjectionSource, Sketch, SketchPlane, Step,
 };
 
 /// Whether `error` is SolidCraft's word for a profile it does not find in the sketch: a point
@@ -50,6 +51,66 @@ pub fn other_curve(error: &str) -> bool {
 pub fn for_curves(part: &Part, sketch: &str) -> Option<Part> {
     let why = "SolidCraft projects one of them as another kind of curve";
     drawn(part, |s| s.name == sketch, why)
+}
+
+/// Whether `error` is SolidCraft's word for a hole whose centre lies on no face of a body.
+pub fn off_every_face(error: &str) -> bool {
+    error.contains("is not on a face of a body")
+}
+
+/// The part with the hole `name`, which stands at a place of its own, drilled at the point of
+/// a sketch made for it: there SolidCraft drills also where the centre has no material around
+/// it, as it does for a design document's hole. `None` when there is no such hole.
+pub fn hole_at_a_point(part: &Part, name: &str) -> Option<Part> {
+    let at = part.steps.iter().position(
+        |s| matches!(s, Step::Hole(h) if h.name == name && h.points.is_none()),
+    )?;
+    let mut part = part.clone();
+    let taken = |part: &Part, name: &str| part.steps.iter().any(|s| s.name() == name);
+    let mut sketch = format!("{name} centre");
+    while taken(&part, &sketch) {
+        sketch.push('_');
+    }
+    let Step::Hole(h) = &mut part.steps[at] else {
+        return None;
+    };
+    let normal = h.direction.map(|d| -d);
+    // the axis of the part the hole lies along the least gives the sketch its first direction
+    let least = (0..3).min_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs()))?;
+    let mut wish = [0.0; 3];
+    wish[least] = 1.0;
+    let y = unit(cross(normal, wish))?;
+    let frame = Frame {
+        origin: h.position,
+        x: cross(y, normal),
+        y,
+        normal,
+    };
+    h.points = Some((sketch.clone(), vec!["q1".into()]));
+    h.single = true;
+    part.losses.push(Loss {
+        severity: "degraded",
+        subject: name.to_string(),
+        message: format!(
+            "hole {name} is drilled at the point of a sketch made for it, {sketch}: its centre lies on no face of the body, where SolidCraft wants the centre of a hole without a sketch"
+        ),
+        code: "hole-placement",
+    });
+    part.steps.insert(
+        at,
+        Step::Sketch(Sketch {
+            name: sketch,
+            plane: SketchPlane::Free,
+            frame,
+            items: vec![Item::Point {
+                id: "q1".into(),
+                at: [0.0, 0.0],
+            }],
+            wires: Vec::new(),
+            shown: None,
+        }),
+    );
+    Some(part)
 }
 
 /// The part with the body edges of every sketch drawn because the history builds another
@@ -382,5 +443,33 @@ mod tests {
         // a millionth of a millimetre is what SolidCraft draws a line with
         assert!(!has_length(&[[0.0, 0.0], [5e-8, 0.0]]));
         assert!(has_length(&[[0.0, 0.0], [2e-6, 0.0]]));
+    }
+
+    #[test]
+    fn a_hole_off_every_face_stands_on_a_sketch_of_its_own() {
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Hole(crate::model::Hole {
+            name: "Hole1".into(),
+            points: None,
+            single: false,
+            position: [1.0, 2.0, 3.0],
+            direction: [0.0, 0.0, -1.0],
+            diameter: "d1".into(),
+            end: crate::model::HoleEnd::Through,
+            tip_angle: None,
+            form: crate::model::HoleForm::Plain,
+            from_plane: false,
+        }));
+        let out = hole_at_a_point(&part, "Hole1").unwrap();
+        let [.., Step::Sketch(s), Step::Hole(h)] = &out.steps[..] else {
+            panic!("a sketch and the hole")
+        };
+        assert_eq!(s.frame.origin, [1.0, 2.0, 3.0]);
+        assert_eq!(cross(s.frame.x, s.frame.y), [0.0, 0.0, 1.0]);
+        assert_eq!(h.points, Some(("Hole1 centre".into(), vec!["q1".into()])));
+        assert!(h.single);
+        assert_eq!(out.losses.last().unwrap().code, "hole-placement");
+        // once
+        assert_eq!(hole_at_a_point(&out, "Hole1"), None);
     }
 }

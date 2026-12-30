@@ -1729,8 +1729,13 @@ starts*, below, says; a revolved cut never.
     the stored one.
 - **No sketch** (a placement by distances from edges, concentric, or on a point) →
   `position` = the origin of the hole's frame and `direction`, plus loss `hole-placement`
-  (degraded): the hole is fixed where it was and no longer follows the edges. SolidCraft wants
-  that point on a face of the body and refuses the hole otherwise (`feature-refused`).
+  (degraded): the hole is fixed where it was and no longer follows the edges. SolidCraft's
+  command wants that point on a face of a body; a design document needs none. When the command
+  refuses it ("`position` ... is not on a face of a body": the centre is in a bore made
+  before), the script route drills the hole at the point of a sketch made for it, `NAME centre`,
+  whose normal is against the direction, `single` (loss `hole-placement`;
+  `drawn::hole_at_a_point`, `474-4544.ipt` Hole2). `474-3384-1.ipt` Hole2 and `474-3385-1.ipt`
+  still build another solid: open.
 - A tapped hole → loss `hole-thread` (degraded) naming the designation. The hole is not given
   as `thread`: SolidCraft takes a drill from the thread's minor diameter upwards and refuses
   Inventor's rounded value just below it (M4x0.7: 3.242 against 3.2422). The thread is
