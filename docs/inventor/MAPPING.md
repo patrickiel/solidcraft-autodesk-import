@@ -730,6 +730,14 @@ it was when it came into the part**, at the feature's place in the history:
 
 A part whose solid features are all imports is **import only**: see "Checking a rebuild".
 
+**Planes that lean.** Numbers are written with nine decimals, the axes of a plane with twelve
+(`script::frame`). With nine, the axes of a leaning plane put a point 4 m out 2e-6 mm off the
+face it lies on, and SolidCraft's check refuses the boolean (Sweep6 of `StairHandrail-L.ipt`,
+exact at twelve). Twelve for every number would rewrite nearly every part and gains one file
+more (`00_Chroma_Dichroic_25x,3x1.ipt`, holes that all but touch), while `Chassis Base L.ipt`
+goes from exact to within tolerance. A fillet refused with "Fillet Surface Computation Failure"
+is not helped by it (11 parts tried).
+
 **Thin regions.** A region of a profile too thin to find a point inside (regions.rs) is left
 out of the profile: loss `profile-sliver` (degraded) on the feature.
 

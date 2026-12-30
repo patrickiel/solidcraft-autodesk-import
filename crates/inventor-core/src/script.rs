@@ -175,7 +175,19 @@ fn constraint(c: &Constraint) -> Value {
 /// SolidCraft does not go by it when the pick finds no face (`selfcheck::check` does).
 pub fn free_plane(s: &Sketch) -> Value {
     let f = &s.frame;
-    json!({ "origin": crate::geom::vec3(f.origin), "x_dir": crate::geom::vec3(f.x), "y_dir": crate::geom::vec3(f.y) })
+    frame(f.origin, f.x, f.y)
+}
+
+/// A plane as it is written (MAPPING.md "Planes that lean"): nine decimals, its axes twelve,
+/// but a part of an axis that is 0 or 1 at nine stays that.
+pub fn frame(origin: V3, x: V3, y: V3) -> Value {
+    let axis = |a: V3| {
+        a.map(|v| match crate::geom::num(v) {
+            near if near == 0.0 || near.abs() == 1.0 => near,
+            near => format!("{v:.12}").parse().unwrap_or(near),
+        })
+    };
+    json!({ "origin": crate::geom::vec3(origin), "x_dir": axis(x), "y_dir": axis(y) })
 }
 
 /// `targets` of a join whose profile sketch lies on a face, and of holes at several points
@@ -1058,6 +1070,15 @@ mod tests {
 
     /// Copies on both sides of the original, and copies left out: in the command by their
     /// number, in the document by their steps along the directions.
+    #[test]
+    fn a_plane_that_leans_keeps_twelve_decimals() {
+        let (at, up) = ([0.123_456_789_123_4, -1e-14, 0.0], [0.0, 0.999_999_999_9, 1e-11]);
+        let p = super::frame(at, [0.615_661_475_326_4, 0.0, -0.788_010_753_606_7], up);
+        assert_eq!(p["x_dir"], json!([0.615_661_475_326, 0.0, -0.788_010_753_607]));
+        assert_eq!(p["y_dir"], json!([0.0, 1.0, 0.0]));
+        assert_eq!(p["origin"], json!([0.123_456_789, 0.0, 0.0]));
+    }
+
     #[test]
     fn a_pattern_on_both_sides_that_leaves_copies_out() {
         use crate::model::{LeftOut, Pattern, PatternKind, PatternRow, Step};

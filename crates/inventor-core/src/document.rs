@@ -164,7 +164,7 @@ fn object(v: Value) -> Map<String, Value> {
 }
 
 fn plane(origin: V3, x: V3, y: V3) -> Value {
-    json!({ "origin": vec3(origin), "x_dir": vec3(x), "y_dir": vec3(y) })
+    crate::script::frame(origin, x, y)
 }
 
 /// The plane through `origin` with this normal, with the in-plane axes SolidCraft itself picks
@@ -1746,6 +1746,7 @@ pub(crate) mod tests {
     }
 
     /// The features of a part moved into an assembly's id space are those written there.
+
     #[test]
     fn features_moved_by_ids_are_those_written_from_there() {
         let folder = format!("{}/../../tests/fixtures", env!("CARGO_MANIFEST_DIR"));
