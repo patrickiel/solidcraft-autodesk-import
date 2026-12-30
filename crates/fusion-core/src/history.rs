@@ -16,6 +16,7 @@ use autodesk_core::brep::{Border, Curve as EdgeCurve, LoneEdge, NamedEdge, Splin
 use autodesk_core::curve::{Flat, Nurbs};
 use autodesk_core::geom::{Shape, V2};
 use autodesk_core::moved::{face_motions, motion, FaceMotion, FaceStep};
+use autodesk_core::names::RESERVED_NAMES;
 use autodesk_core::regions::{self, Loop, Piece};
 use serde_json::{json, Value};
 
@@ -389,12 +390,6 @@ const MM: f64 = 10.0;
 const UNITS: [&str; 6] = ["mm", "cm", "m", "in", "ft", "deg"];
 /// Fusion's units of a length.
 const LENGTHS: [&str; 5] = ["mm", "cm", "m", "in", "ft"];
-/// Names not given to a parameter. SolidCraft 0.54.1 takes any name, these too, but in an
-/// expression they would stand for a unit, a constant or a function.
-const RESERVED: [&str; 22] = [
-    "mm", "cm", "m", "in", "ft", "deg", "rad", "pi", "e", "sin", "cos", "tan", "asin", "acos",
-    "atan", "sqrt", "abs", "min", "max", "floor", "ceil", "round",
-];
 
 /// The shape of a [`Feature::Primitive`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -11166,7 +11161,7 @@ fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && !RESERVED.contains(&name)
+        && !RESERVED_NAMES.contains(&name)
 }
 
 /// The SolidCraft parameters for `wanted` (user parameters, then those of the features),
@@ -19806,6 +19801,16 @@ mod tests {
         assert_eq!(listed(40, &[Some(72), None, Some(73)]), Err("feature-list"));
         assert_eq!(listed(4, &[Some(72), None, Some(73)]), Err("feature-list"));
         assert_eq!(listed(2, &[Some(72)]), Err("feature-list"));
+    }
+
+    #[test]
+    fn a_name_solidcraft_keeps_for_itself_is_not_given_to_a_parameter() {
+        for kept in ["mm", "inch", "sqrt", "le", "PI"] {
+            assert!(!valid_name(kept), "{kept}");
+        }
+        for free in ["e", "_a", "LE", "width_2"] {
+            assert!(valid_name(free), "{free}");
+        }
     }
 
     #[test]
