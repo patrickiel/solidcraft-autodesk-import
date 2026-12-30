@@ -5236,7 +5236,9 @@ byte 19:
 
 - u8 0; u8, 1 in 253 and 0 in 148, with 1 a u32 count that is 0 everywhere (the list of
   named values a hole has in this place).
-- f64 60.0 in all 401: the profile's angle.
+- f64 the **angle of the profile**, degrees: 60 in most; 30 in `leadscrew_nut_small v0` of
+  `the-circuit-graver-ii v42.f3z` (573, `TR8x1.5`, `7H`), 29 (4087, `7/8`, `2G`) and 55 (10124,
+  `G 1/16-28`, `A`) in `Optical Path.f3z`.
 - u8 **external**: 1 with the classes `6g` and `3A` (49), 0 with `6H`, `3B`, `2B`, `1B`
   (352).
 - class version 4 and 5 only: a u32 count and that many entries of 16 bytes, two u64
@@ -5246,7 +5248,8 @@ byte 19:
   numbered size carries no `#`); class version 5 only: a second s16 that always holds the
   designation, while the first is empty there in 248 of 302 and equal in the others; s16
   size (`6.0`, `0.375`); s16 the standard: `ISO Metric profile` 340, `ANSI Unified Screw
-  Threads` 58, `ANSI Metric M Profile` 2, `GB Metric profile` 1.
+  Threads` 58, `ANSI Metric M Profile` 2, `GB Metric profile` 1; with the other angles `ISO Metric
+  Trapezoidal Threads` (30), `ACME Screw Threads` (29), `BSP Pipe Threads` (55).
 - u8 **full length**: 1 in 374, 0 in 27. In class version 2 the two items below are null
   with 1 and set with 0; in the later versions they are always set.
 - u32 1 (137) or 2 (264); every thread of a tapped hole has 2: **which end** of its face a
@@ -5264,7 +5267,9 @@ byte 19:
 - u32 count and that many references to holders `2CA5A1CD`, one for each **face**: 1 in
   158, 2 in 73, 4 in 65, 6 in 44, 5 in 30, 7 in 12, 9 in 12, 14 in 6, 3 in 1. A holder
   lists one selection `5662F619`, which names a recipe `7ACC2A03` ("The face a selection
-  names") and a body record `D26351F0` and holds no point.
+  names") and a body record `D26351F0` and holds no point. The two tapped holes' threads of
+  `Optical Path.f3z` (4087 and 10124) name the **body** in place of a face (`9716F783`, recipe
+  `body_recipe_data`): the thread is on the walls of its hole.
 - s16 GUID (zeros in the 207 threads that are no hole's and stand in a feature list; set
   in the other 194), 3 zero bytes, u32 count and the references to the parts (the holders
   and their selections, and more), u32 (`ffffffff` or a number), s16 `Thread` (`Filetage`
@@ -5312,10 +5317,12 @@ sketch's.
 **A modelled thread cuts its groove into that face.** The face is first set to its size as
 a cosmetic thread's: a shaft's to the major diameter, a bore's to the minor one, over its
 whole length. The groove is right-handed in every solid looked at (where a left hand would be
-kept is not known), its section a trapezoid with flanks at 30 degrees, exactly half a pitch
+kept is not known), its section a trapezoid whose flanks lean by half the profile's angle to each side, exactly half a pitch
 wide at the stored pitch diameter and from the minor to the major diameter: `boltP1` of
 `nut-bolt assembly v4.f3d` built so has the area 310.938152 mm² and the volume 154.0695 mm³,
-stored are 310.938156 and 154.069476. Its place: at the end of the face that the stored
+stored are 310.938156 and 154.069476. With 29 degrees the same: the ACME bore 4087 of `Optical
+Path.f3z` (diameters 22.987, 18.0975 and 20.3378 mm, pitch 4.2333) has a stored root 1.4315 mm wide
+(z 35.60923 to 37.04077) and a crest of 1.5373 mm, so 2.6960 for the groove there. Its place: at the end of the face that the stored
 cylinder's axis points away from (the start) the middle of the groove lies, seen from the
 axis, along -(axis × major) on a shaft and +(axis × major) in a bore, `major` being the
 stored cylinder's reference direction. The start is that of the face as it is once it has the
@@ -5985,6 +5992,18 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
 - Open: the u32 in front of the name; `00 01`; the GUID of 42 records; a byte 1 in the seven
   bytes behind the names of 4 (`946b88961450785ccaed`, design 6, 6313).
 
+#### BoundaryFill
+
+`49004167`, class version 2, only in the two Bottle files: 14187 in both (step 7.1) and 16784 in
+`Bottle Sample - Small.f3d`. Not read by the importer: SolidCraft refuses it on the file's own body
+(REFUSALS.md). In the record, 394 bytes each: from byte 19 `00 01`, five zero bytes, `04`; then after a
+u32 1 each, references to two holders `2CA5A1CD`, **the tools**: one with a body selection `9716F783`,
+one with the selection `5A1BF548` of a work plane; an extent `5AC5B5CD`; `233D4E1B`, which names
+both holders and their recipes `7ACC2A03` (most likely the picked cell); the body record `D26351F0` of the
+new body. The result of 14187 is the cavity of the shelled bottle below the plane at z 70 mm, a new body
+beside it: 2384804.989 mm³, 17 faces, z -141.813 to 70. Which bytes say the operation and
+whether the tools are kept is not looked at.
+
 #### Shell
 
 A feature `E8063467` (class versions 2 and 3): 133 in 80 designs, all in a feature list.
@@ -6018,6 +6037,11 @@ A feature `E8063467` (class versions 2 and 3): 133 in 80 designs, all in a featu
   builds, the other value gives the same bodies: no picked face there has a smooth neighbour. A lead: the
   five designs with 0, once their other features are read.
 - **Open**: version 3's second u8; what the empty lists hold; both sides with other values.
+- The Shells of the two Bottle files (14109 in both, 2 mm inside, no chain) open 8 faces of a Form body
+  (2814043.146 mm³ before, 236579.520 after, 88 faces). Its rim is bordered by 8 bicubic spline patches,
+  10 by 10 poles, each with a corner where the two parameter directions run against each other
+  (cosine -1): (0, -34.21, 151.91), (±16.52, -27.32, 151.89), (±23.94, -9.05, 151.87), (±16.17,
+  8.87, 151.84), (0, 15.43, 151.8).
 - Smallest: `glass bottle v1.f3d` 663 (2 mm, face `3:[302]`). The copy of that face has its
   circle at z = 240.0000035762787 mm and its plane at 240.
 
