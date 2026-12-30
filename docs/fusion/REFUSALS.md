@@ -525,10 +525,22 @@ sections by a plane. Measured on 0.72.1, headless, on the bodies of `Device Stan
 - `2-17 Surface Modeling Example File.f3d` SurfacePatch and `BiomecanichalLegProsthesisPrototype.f3d` 398: a patch
   through curves inside its outline. `surface.patch` takes `points` and no curves. Not tried:
   `surface.boundary`; the point inside of 398.
-- An extrude that starts on a curved face: `Tire.f3d` Extrude2, eight of `WonderWomanTiara.f3d`,
-  `BiomechanicalLegProsthesisWithSocket.f3d` 20040, `Annelise.f3z` Extrude5. `from` a point on a cylinder
-  starts level at that point (0.72.1; radius 50, 6 × 10 mm by 3.5 mm: a flat box of 210 mm³), and the end,
-  the face moved along the extrude, has no form either: `to_offset` makes a cylinder of another radius.
+- **A pattern of an extrude that starts on a curved face**: `Tire.f3d` C-Pattern1, 14 × (Extrude2, Fillet1)
+  about the tyre's axis. The extrude itself builds (0.72.1): `from` a point of the cylinder of radius 50, by
+  -3.5 mm, on the file's body of the step before gives the file's step (85491.2176 mm³, 22960.9997 mm², the end
+  a cylinder of radius 50 moved along the extrude), and Fillet1 the next one. Its copies start level instead, at
+  the height of the face in the middle of the profile, with no warning: of 2 copies at 90° the second is a flat
+  box between the planes at 49.326 and 52.826 (86137.136 mm³ instead of 86159.433), a `mirror` the same. The 14
+  copies also climb on each other: 93616.269 mm³, 29870.359 mm², out to 56.44 mm; the file has 93926.983 mm³,
+  26847.434 mm², 53.48 mm. The same with the start face by its name (`face_names`). A pattern of the tooth's 13
+  faces is refused ("healing this selection requires planar neighbours to close the gap"). Trying the history
+  took the import from 2.7 s to 25.8 s, for nothing.
+- **An extrude that starts on a curved face**, alone: SolidCraft follows the face for one side by a distance. It
+  starts level where the profile is wider than the cylinder or taller than the face,
+  with a taper, two sides or symmetric. Not written, because no component of the corpus gains by it: `Tire.f3d`
+  has the pattern; seven of the eight of `WonderWomanTiara.f3d` run along the face at the point taken, and its sweep,
+  Split and Combines are refused too; `BiomechanicalLegProsthesisWithSocket.f3d` 20040 and
+  `Annelise.f3z` Extrude5 stand beside other refusals.
 - An extrude that ends at a body where the profile meets several of its faces (`Top_Assembly_112926.f3z`
   Extrude12, 74577; the ends of the 3D labels and of `Monitor_5-Zoll`): `to` takes one face.
 - `Tapered Impeller - Challenge.f3d`, Draft1: "the offset is refused at face 1: how far its neighbours

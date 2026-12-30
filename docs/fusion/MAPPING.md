@@ -1178,8 +1178,8 @@ component stays its solids):
   extrude, in SolidCraft as in Fusion. The offset is in the plane. Within 5° of running along the
   extrude SolidCraft starts level: refused (`face along the extrude`). Any other extrude, and
   a face as the profile, is refused as before.
-- **Not written**: a start on a curved face (`Tire.f3d` Extrude2; `REFUSALS.md` "Looked at and not
-  to be had from the history") and an
+- **Not written**: a start on a curved face (`from` a point of the face builds it, but a pattern or
+  Mirror of it starts level: `Tire.f3d`; `REFUSALS.md` "Looked at and not to be had from the history") and an
   end at a body whose faces there are several surfaces (`Top_Assembly_112926.f3z` Extrude12:
   planes at two heights and a cylinder): SolidCraft ends an extrude on one face. An end on a
   picked face and the faces beside it (`Strap` of `Shifter_Cover_single.f3d` Extrude10) is not
