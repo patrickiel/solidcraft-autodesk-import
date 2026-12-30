@@ -1180,6 +1180,11 @@ component stays its solids):
   extrude, in SolidCraft as in Fusion. The offset is in the plane. Within 5° of running along the
   extrude SolidCraft starts level: refused (`face along the extrude`). Any other extrude, and
   a face as the profile, is refused as before.
+- **An end at a body** (`farthest_end`): one plane as an end at a face. Where a join of one side has its end
+  faces in several, it is the length to the farthest from the start that looks on along the extrude: what it
+  has past the nearer ones lies in the body already. An end face at a slant or curved, ends on both
+  sides of the start, or a farthest one that looks back: not written. Loss `extrude-to-body` (degraded), which names the extrudes.
+  `3D Label.f3d` Extrude8: 5.08 mm.
 - **Not written**: a start on a curved face (`from` a point of the face builds it, but a pattern or
   Mirror of it starts level: `Tire.f3d`; `REFUSALS.md` "Looked at and not to be had from the history") and an
   end at a body whose faces there are several surfaces (`Top_Assembly_112926.f3z` Extrude12:

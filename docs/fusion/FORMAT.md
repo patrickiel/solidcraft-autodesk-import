@@ -2393,7 +2393,10 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     from z = 7.62 down to the label's floor z = 2.54. As an extrude of 5.08 mm it is the stored step
     (29411.96 mm³, 322 faces), and both holes on it step 17 (29204.48 mm³, 326 faces). The body it names and the one
     Emboss1 (8183) sinks its text into are the lump the join Extrude3 left of several bodies; its
-    record is one of the extrude of letters. RemoveBody-Body1 (14772) then takes the first
+    record is one of the extrude of letters. The faces Extrude8 made (operations 386 to 388) tell its end:
+    start faces (tag "1") all in z = 7.62; end faces (tag "2") in z = 2.54 looking on along the
+    extrude, in z = 5.08 looking back (on the body) and a wall along the extrude, at the text. The
+    farthest plane that looks on is where it ends. RemoveBody-Body1 (14772) then takes the first
     extrude's own body away.
   - **Two sides, both to a curved face**: each side ends on its own face, its offset along that
     face's outward normal. `Shifter_Cover_single.f3d` Extrude9 (18860): to two cylinders of radius

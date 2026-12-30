@@ -7090,6 +7090,33 @@ fn shown_plane(faces: &[StoredFace], made: &BTreeSet<u64>, way: [f64; 3], code: 
 /// The one plane in which the faces of the extrude with the operations `made` under the code
 /// `code` lie, "1" those it starts at, "2" those it ends at (docs/fusion/MAPPING.md "History",
 /// "The face an extrude starts from or goes to"); `None` for no such face and for several planes.
+/// The end of a join that runs up to a body: of the planes square to `way` in which the end
+/// faces lie that the extrude with the operations `made` made, the one farthest from its start
+/// faces (docs/fusion/FORMAT.md "Extrude", "To a body"). The nearer ones lie on the body, and what the
+/// join has past them is in it. `None` without a start or an end face, for an end on both
+/// sides of the start, and where the farthest does not look on along the extrude.
+fn farthest_end(faces: &[StoredFace], made: &BTreeSet<u64>, way: [f64; 3]) -> Option<HeldPlane> {
+    let start = shown_plane(faces, made, way, "1")?;
+    let own = |t: &(String, Vec<i32>)| t.0 == "2" && matches!(t.1[..], [n] if u64::try_from(n).is_ok_and(|n| made.contains(&n)));
+    let mut ends = Vec::new();
+    for face in faces.iter().filter(|f| f.face.tags.iter().any(own)) {
+        let Some(Surface::Plane { origin, normal, .. }) = &face.face.surface else { return None };
+        // one along the extrude is a wall of the body beside it
+        let along = dot(*normal, way);
+        if (along.abs() - 1.0).abs() <= 1e-9 {
+            ends.push((dot([0, 1, 2].map(|k| origin[k] - start.point[k]), way), *origin, along));
+        } else if along.abs() > 1e-9 {
+            return None;
+        }
+    }
+    if !(ends.iter().all(|e| e.0 > 1e-6) || ends.iter().all(|e| e.0 < -1e-6)) {
+        return None;
+    }
+    let far = ends.iter().map(|e| e.0.abs()).fold(0.0, f64::max);
+    let (_, point, _) = *ends.iter().find(|e| far - e.0.abs() <= 1e-6 && e.0 * e.2 > 0.0)?;
+    Some(HeldPlane { point, normal: way, outward: true })
+}
+
 fn made_plane(faces: &[StoredFace], made: &BTreeSet<u64>, code: &str) -> Option<HeldPlane> {
     let own = |t: &(String, Vec<i32>)| t.0 == code && matches!(t.1[..], [n] if u64::try_from(n).is_ok_and(|n| made.contains(&n)));
     let mut found: Option<([f64; 3], [f64; 3])> = None;
@@ -15480,6 +15507,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // (the feature, SolidCraft's key of a hole's size, its parameter)
     let mut hole_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     // the cosmetic threads written, and those left out
+    // the extrudes to a body, by their places
+    let mut to_bodies: Vec<usize> = Vec::new();
     let (mut threads, mut threads_left) = (0, 0);
     let mut thread_left: Option<String> = None;
     let mut tapped_holes = 0;
@@ -18733,15 +18762,19 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         let end_plane = || operations(design, f).and_then(|made| made_plane(shared.stored.get_or_init(|| (shared.faces)()), &made, "2")).filter(|_| header.sides == 1);
         let aslant = |from: &[[f64; 3]], way: [f64; 3]| slanted_end(end_plane()?, from, way);
         // the only side may end on a face that is not flat, and one beside a distance
-        let (to, curved) = match header.extent {
-            2 => match held_goal(design, shared, component, header.to_object) {
+        let goal = if header.extent == 2 { Some(held_goal(design, shared, component, header.to_object)) } else { None };
+        let to_body = matches!(goal, Some(Err(("a body", _))));
+        // a join to a body whose faces there are several
+        let past_body = || operations(design, f).filter(|_| to_body && header.sides == 1 && operation == "join").and_then(|made| farthest_end(shared.stored.get_or_init(|| (shared.faces)()), &made, header.direction));
+        let (to, curved) = match goal {
+            Some(goal) => match goal {
                 Err(("face not planar", _)) if header.sides == 1 || (header.sides == 2 && (header.second_extent == Some(2) || header.second_extent == Some(1) && header.start == 0)) => (None, true),
                 found => match shown(found, header.to_offset.flatten(), "2") {
                     Err(_) if end_plane().is_some() => (None, true),
                     found => (Some(found.map_err(no_end)?), false),
                 },
             },
-            _ => (None, false),
+            None => (None, false),
         };
         let (to, to_shown) = (to.map(|t| t.0), to.is_some_and(|t| t.1));
         let (second_to, second_curved) = if header.sides == 2 && header.second_extent == Some(2) {
@@ -18760,6 +18793,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             (None, _) | (_, Some(None)) => Ok(0.0),
             (Some(goal), item) => match item.flatten().and_then(|i| by_item.get(&i)).filter(|p| p.role == role) {
                 Some(p) if goal.outward() || p.value.abs() * MM < 1e-7 => Ok(p.value * MM),
+                    Err(no) => match past_body() {
+                        Some(plane) => (Some((Goal::Plane(plane), true)), false),
+                        None => return Err(no_end(no)),
+                    },
                 Some(_) => Err(refusal("extrude-extent", "to an object: with an offset, face not kept as picked", me("ends at an offset from a face the design keeps no copy of as it was picked"))),
                 None => Err(refusal("extrude-extent", "to an object: offset not read", me("goes to an object and its offset from it is not read"))),
             },
@@ -18987,7 +19024,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
             from_faces += usize::from(from.is_some());
-            to_faces += usize::from(length.is_some() || second_length.is_some() || onto.is_some());
+            if to_body {
+                to_bodies.push(out.features.len());
+            } else {
+                to_faces += usize::from(length.is_some() || second_length.is_some() || onto.is_some());
+            }
             for p in distance.into_iter().chain(offset).chain(more.values.iter().map(|v| v.1)) {
                 if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
                     wanted.push(p);
@@ -19435,7 +19476,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
             from_faces += usize::from(from.is_some() || slope.is_some());
-            to_faces += usize::from(length.is_some() || second_length.is_some() || onto.is_some());
+            if to_body {
+                to_bodies.push(out.features.len());
+            } else {
+                to_faces += usize::from(length.is_some() || second_length.is_some() || onto.is_some());
+            }
             // of several sketches it is several joins here: which of them takes a body in is
             // not known, so none can name the bodies
             if let Some((into, used)) = took_in(design, f).filter(|_| operation == "join" && !several) {
@@ -19888,6 +19933,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("thread-groove", grooves, "a modelled thread is its groove cut out along its axis, right-handed and with the sizes the file has: it carries no designation and no longer follows the thread's size or length");
     lose("hole-tapped-fixed", tapped_holes, "a tapped hole is drilled to its thread's minor diameter as the file has it: it no longer follows the hole's own diameter or the thread's size");
     lose("hole-through", holes_past, "a hole whose wall the file has longer than the hole's depth goes through all: it no longer follows its depth");
+    let onto_bodies: Vec<&str> = to_bodies.iter().filter_map(|at| if let Feature::Extrude { name, .. } = &out.features[*at] { Some(name.as_str()) } else { None }).collect();
+    lose("extrude-to-body", to_bodies.len(), &format!("an extrude to a body has the length it has in the file: it no longer follows the body, nor the parameter of its offset from it ({})", onto_bodies.join(", ")));
     lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
     lose("circular-pattern-fixed", circulars, "a circular pattern turns about its axis as the file has it: it no longer follows the axis, edge or face it was taken from");
     lose("parameters-of-sketches", own.saturating_sub(features + move_parameters + zero_offsets + sweep_parameters), "the parameters of sketch dimensions and the taper angles of 0 degrees are not imported: nothing in the design would follow them");
@@ -26992,6 +27039,20 @@ mod tests {
 
     #[test]
     fn a_point_inside_a_face_is_found_from_its_edges() {
+        // `3D Label.f3d` Extrude8, a join to a body: ends on the body, one looking back, past
+        // them the one it ends in, and a wall of the text beside it
+        let down = [0.0, 0.0, -1.0];
+        let far = |faces: &[StoredFace], way| farthest_end(faces, &made, way).map(|p| (p.point[2], p.normal));
+        let mut to_body = vec![face("1", 7, 7.62, up), face("2", 7, 2.54, down), face("2", 7, 5.08, up), face("2", 7, 0.0, [1.0, 0.0, 0.0]), face("2", 8, 1.0, down)];
+        assert_eq!(far(&to_body, down), Some((2.54, down)));
+        // an end at a slant, one on the other side of the start; the farthest looks back
+        for other in [face("2", 7, 3.0, [0.6, 0.0, -0.8]), face("2", 7, 9.0, up), face("2", 7, 1.0, up)] {
+            to_body.push(other);
+            assert_eq!(far(&to_body, down), None);
+            to_body.pop();
+        }
+        // no start, no end
+        assert_eq!((far(&to_body[1..], down), far(&to_body[..1], down)), (None, None));
         let inside = |edges: &[NamedEdge]| inside_face([0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], (edges, None));
         let frame = [[0.0, 0.0, 10.0, 0.0], [10.0, 0.0, 10.0, 4.0], [10.0, 4.0, 0.0, 4.0], [0.0, 4.0, 0.0, 0.0]];
         // a rectangle with a round hole: in the rectangle, in its plane, not in the hole
