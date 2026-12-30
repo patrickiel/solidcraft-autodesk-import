@@ -528,12 +528,6 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   and patterned with Fillet1, gives 1510.431 mm³ and 975.705 mm² for `TimingPulleyMotor v9`, the
   file's step 4 1507.886 and 965.527: not the file's body either.
 
-- SnapFit of `Dial Caliper Case.f3d` and both `Device Stand` files (FORMAT.md "SnapFit"; refused as
-  `feature-kind: SnapFit`): `plastic.snap_fit` makes an arm with a catch whose back is square to the arm and whose
-  ramp ends in an edge. The file's hook slopes on both sides, with a flat tip and a sunk base, and no plastic command cuts
-  its groove. The stored solids would take a sketch and an extrude for the hooks and a cut for the
-  grooves, none of them the designer's.
-
 ## Looked at and ours
 
 - "the ball is as wide as a face it rolls on, so its centre stays put and the round cannot

@@ -6626,22 +6626,42 @@ into the round corners of the frame (REFUSALS.md "Builds, and is not the stored 
 
 #### SnapFit
 
-`E9290048`, class version 6, 8 in 3 files: `Dial Caliper Case.f3d` 5905 and 6080, 10496 and 10652;
-`Device Stand.f3d` and `Completed Device Stand.f3d` 8426 and 8570. Not built.
+`E9290048`, class version 6, 8 in 3 files, all cantilever hooks and their grooves: `Dial Caliper Case.f3d` 5905 and
+6080, 10496 and 10652; `Device Stand.f3d` and `Completed Device Stand.f3d` 8426 and 8570.
 
-- **A pair of features makes one connection**: hooks on one body, grooves in its mate. Both share a GUID;
-  the u8 behind the parameters is 1 in the hook's and 0 in the groove's.
-- The record holds one or two points (`CB4F4CC2` -> `D95DBAC0`), one place each; 39 parameter items for
-  all types at once (cantilever hook and groove, loop, L-shape), whichever is used; the placement
-  `7B6C3C2D`; transforms `69EE2FA7`; the holder of the body.
-- The values: entry and exit angle 50 deg, hook depth 0.5 mm (Case) or 0.03 in (Stand), beam length
-  2 mm or 0.1 in, tip length half the hook length, rotation 0 or 90 deg, root blend radius 0, corner
-  radius 0.1 mm or 0.
-- The stored steps of the Case: its bottom (`steps` 2 to 3) gains two hooks, 185.1296 mm³, 18 planes; 3 to 4
-  loses two grooves, 34.2440 mm³, 8 planes and 4 cylinders. Its top loses grooves of 50.332 mm³ and gains hooks of
-  101.365 mm³. A hook slopes on its entry and its exit side, has a flat tip 1 mm high between them, and
-  its base is sunk below the face.
-- Open: which of the 39 items belongs to which type, and the type's own field.
+- **A pair of features makes one connection**: the first of each pair above has the hooks on one body,
+  the second the grooves in its mate. Both share a GUID.
+- **The record**, from byte 15: a u32 0; a u8 0; a u8 1 with a u32 0 behind it; `00`·8 `01` `00`·8 `01`; a u32
+  count of places, for each a reference to a pick `CB4F4CC2` (-> `D95DBAC0`, the sketch) and a u64, the sketch
+  point's number; a u8 0; references to **items** 0 to 11; a reference to the **placement** `7B6C3C2D`; a u8 0;
+  a u32 count and the **points** `69EE2FA7` (kind 10); items 12 to 38; a u8 **1 for hooks, 0 for grooves**; 14 zeros;
+  a u32 1 and the holder `2CA5A1CD` of the body (a selection for each place, all of one body); an s16
+  GUID; a u32 0; a u32 count and the parts again; the name and the common end.
+- **The 39 items** are there in every record, for all types at once; the letters are those in the
+  parameters' own comments. In order:
+  - 0 Beam Length B, 1 Transition Depth C, 2 Base Depth A, 3 Transition Width E, 4 Base Width D;
+  - the loop: 5 Loop Length, 6 Side Width G, 7 Tip Length F, 8 Beam Length, 9 Loop Depth C, 10 Base
+    Depth A, 11 Base Width D; 12 Depth DD; 13 and 14 Entry Angle a2, a1; 15 Hook Clearance L, 16 Hook Depth J,
+    17 Rib Width M, 18 Hook Tip Length K;
+  - the groove: 19 Deflection Clearance K, 20 Corner Radius R, 21 Groove Depth J, 22 Length Clearance M, 23 Groove
+    Width L; the other type's: 24 Ramp Depth K, 25 Beam Clearance J, 26 Groove Length M, 27 Corner Radius
+    R, 28 Ramp Angle a3, 29 Groove Width L;
+  - the hook: 30 Exit Angle a1, 31 Tip Length G, 32 Hook Length H, 33 Hook Depth F, 34 Root Blend Radius,
+    35 Rotation; 36 Undercut Corner Radius, 37 Undercut Length V, 38 Undercut Width U.
+- **The frame**: the placement's z runs along the beam, y the way the hook catches, x across; the
+  origin is the point, on the face. Rotation turns x and y about z, right-handed (90° in the Stand).
+- **A hook** is one outline in y and z, D wide, half to each side, joined: (0, -DD), (0, B), (F, B + F / tan exit),
+  G along z, then back by the entry angle to the height B + H, and the beam's back, the line through
+  (-A, 0) and (-C, B) run on to both ends.
+- **A groove** is two cuts, both to C + K into the body (y < 0): the opening, D wide from z 0 to B, from
+  the face; the pocket, L wide from z B to B + H + M with corners R, from J + K outside the face.
+- **Confirmed** on the solid of the step before: Case Bottom 66695.780256 mm³ and 61391.008044 mm² after the hooks,
+  66661.536306 and 61415.690066 after the groove; Case Top 66989.479811 and 67090.844615 mm³: the stored
+  steps. The Stand's stored steps have their corners where this puts them (rotation 90°, R 0).
+- Open: the field that says the type (no other type in the samples); which angle is the entry's and
+  which the exit's (50° in all, told by the names only); how deep a cut that ends inside the
+  material goes (C + K fits, A + K does not: 10652 has A 1.1 and C 1; all go through the wall); a
+  transition width that is not the base width, a root blend that is not 0.
 
 #### Draft
 

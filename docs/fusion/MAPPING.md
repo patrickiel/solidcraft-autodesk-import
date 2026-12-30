@@ -2390,6 +2390,13 @@ component stays its solids):
     own component's space; `participants` changes nothing. Of copies of one part with a rib
     (`PLA-spacer 1 Y` of `CNC-Router v34.f3z`) only the first in the design is then built as
     alone; the check finds it and the others open as their exact solids.
+- **SnapFit** (FORMAT.md "SnapFit") → the features it consists of, at each of its points: a hook is a
+  sketch and an `extrude` that joins (`NAME hook outline`, `NAME hook`), a groove two sketches and two that
+  cut (`opening`, `pocket`). Every size of the sketches and extrudes is the file's parameter, so the
+  features follow it. SolidCraft's `plastic.snap_fit` is another shape (a catch square to its arm, no flat
+  tip, no groove). Loss `snap-fit-as-features`.
+  - Refused (`snap-fit`): `tapering width`, `root blend` (no sample), `sizes not known` (they leave no
+    such outline), `point not read`, `body not found`, `of several bodies`, `record not read`.
 - **Draft** → `draft` (FORMAT.md "Draft"), in its place, under its name (made unique):
   `faces` one point on each picked face as it was before the feature, found as a
   DeleteFace's; `angle`; `neutral` a custom plane through the point of the Draft's plane
@@ -2888,6 +2895,11 @@ is not asked for so but for its hollow edges (below): it gave the same solids in
 (`z_chain_guide`, `110mm_Y_alignment_spacer_x2`). A refused fillet is not asked for with its hollow edges
 first: that builds three of 101, whose later features stay refused (`REFUSALS.md`), for up to four more openings each.
 
+**A history whose starting solid SolidCraft does not cut or join** ("the first operand already fails
+it") is asked once more with its base features' solids written with the uncertainty 3 · d / 100, d the
+largest gap of an edge (`History::with_raised_bases`; docs/WORKING-NOTES.md "above 500 times u"): Case
+Top of `Dial Caliper Case.f3d`. Only then: with it SolidCraft heals some solids it otherwise takes.
+
 **A history that builds other solids** is asked again for its fillets and chamfers, each way for the
 whole history, until one equals the stored solids:
 1. the hollow edges of one radius first (`selfcheck::hollow_first`; FORMAT.md "Fillet"): the
@@ -2898,11 +2910,6 @@ whole history, until one equals the stored solids:
    (degraded). `Hat` of `TinyEngineer.f3d`, both `Arm Steering`;
 2. every chain off (`History::picked_alone`; loss `tangent-chain-off`, degraded): the picks hold the
    file's whole chains. `AC_Power EMI Filter v1` of `FlangeCutter.f3z`. Asked too for a history
-**A history whose starting solid SolidCraft does not cut or join** ("the first operand already fails
-it") is asked once more with its base features' solids written with the uncertainty 3 · d / 100, d the
-largest gap of an edge (`History::with_raised_bases`; docs/WORKING-NOTES.md "above 500 times u"): Case
-Top of `Dial Caliper Case.f3d`. Only then: with it SolidCraft heals some solids it otherwise takes.
-
    that is refused, when SolidCraft warns, up to the refused feature, that a blend without its chain
    leaves edges sharp (`selfcheck::chains_before`): the chain gave that feature another body.
    `door_hinge_x4.f3d`: the chain of Fillet1 runs over 4 edges Fusion left sharp;

@@ -2689,6 +2689,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "cut-of-nothing" => ("Cut before the first body left out", "extrude", "dropped"),
         "split-face-nothing" => ("SplitFace that divides nothing left out", "split_face", "dropped"),
         "faces-not-moved" => ("MoveFace that changes no face left out", "move_face", "dropped"),
+        "snap-fit-as-features" => ("SnapFit as its sketches and extrudes", "snap_fit", "degraded"),
         "offset-by-body" => ("OffsetFaces as one feature for each body", "offset_face", "degraded"),
         "faces-one-by-one" => ("MoveFace or OffsetFaces as one feature for each face", "move_face", "degraded"),
         "chamfers-made-again" => ("MoveFace with its chamfer made again", "move_face", "degraded"),
@@ -4331,7 +4332,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn a_solid_that_is_not_cut_for_its_gaps_is_asked_for_with_them_said() {
         /// Refuses the cut for `why` while the solid does not say its gaps.
         struct Strict {
@@ -4367,6 +4367,7 @@ mod tests {
         assert_eq!(decided(&h, "no body", 8.0), (json!("history-rebuild"), 1));
     }
 
+    #[test]
     fn a_cut_that_meets_nothing_is_asked_for_to_the_other_side() {
         /// Holds material on one side of the sketch only; `built_mm3` after a cut there.
         struct OneSided {
