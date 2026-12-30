@@ -828,7 +828,7 @@ The points are then converted into the frame of the SolidCraft sketch. No region
   it does not reach is left alone. A cut reaches every body in both; a `single` hole too.
 - extent 1 or 2 → `distance` = the parameter's name; extent 5 → `through_all: true` (in the
   document with `through_all_to_corner: true`, as SolidCraft's own command writes it: without it a
-  cut can end inside the body, `cage2table-mount-M4(top)-M6(bottom)-H50mm.ipt` Extrusion5).
+  join can end elsewhere, `cage2table-mount-M4(top)-M6(bottom)-H50mm.ipt` Extrusion5).
 - extent 1 with a second extent (property 29, FORMAT.md "A second side") → also
   `distance2` = the second distance parameter's name (document: `"distance2"` in `extent`,
   as SolidCraft saves its Two Sides extrude). `distance` runs along the direction and

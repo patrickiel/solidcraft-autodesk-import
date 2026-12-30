@@ -2409,6 +2409,10 @@ impl History {
                         // as SolidCraft saves an extrude through all
                         extent["distance"] = json!("0");
                         extent["through_all"] = json!(true);
+                        if *operation == "join" {
+                            // without it a join ends elsewhere
+                            extent["through_all_to_corner"] = json!(true);
+                        }
                     }
                     if let Some(offset) = offset {
                         extent["start_offset"] = json!(offset);
@@ -21448,16 +21452,18 @@ mod tests {
 
     #[test]
     fn an_extrude_is_written_with_the_extent_solidcraft_has_for_it() {
-        let extent = |symmetric, all, offset: Option<&str>| {
+        let of = |operation, symmetric, all, offset: Option<&str>| {
             let h = History {
                 features: vec![Feature::Extrude {
                     name: "Extrude1".into(), sketch: 0, points: vec![], distance: if all { String::new() } else { "d1".into() },
-                    positive: false, operation: "cut", symmetric, all, offset: offset.map(String::from), from: None, face: false, bodies: vec![], more: Sides::default(),
+                    positive: false, operation, symmetric, all, offset: offset.map(String::from), from: None, face: false, bodies: vec![], more: Sides::default(),
                 }],
                 ..History::default()
             };
             h.written(1, 1)[0]["extent"].clone()
         };
+        let extent = |symmetric, all, offset| of("cut", symmetric, all, offset);
+        assert_eq!(of("join", None, true, None)["through_all_to_corner"], json!(true));
         // symmetric: the whole length, or each side's
         assert_eq!(extent(Some(false), false, None), json!({ "distance": "d1", "convention": "total_distance", "direction": "symmetric" }));
         assert_eq!(extent(Some(true), false, None), json!({ "distance": "d1", "convention": "legacy_per_side", "direction": "symmetric" }));
