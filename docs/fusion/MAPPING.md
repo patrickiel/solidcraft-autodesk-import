@@ -1147,7 +1147,10 @@ component stays its solids):
   face by the same rule. A spline face, which SolidCraft does not extend past its edges, is
   written without `extend_to_face`: `to` alone is built where the face lies over the whole
   profile (`Prong` of `Yesoul S3.f3d` Extrude10 gives the body the file keeps of that step; its
-  Fillet3 is refused by SolidCraft).
+  Fillet3 is refused by SolidCraft). So is a part of a cylinder met on its far side from outside it
+  (`met_before`): extended it is the whole one, and SolidCraft ends at its near side (the round
+  of Case Bottom of `Dial Caliper Case.f3d`, r 4: Extrude1 ends 2 mm early, 66682.246 mm³; without
+  it 66718.174, the file's step).
 - **An end at a face that runs along the extrude** (`sides_reach`): a plane square to the
   sketch, or a cylinder the extrude's sides only touch (`touched`: they end on it where it runs along
   the extrude). The extrude, of one side, has the length its side faces show: every straight
@@ -2387,6 +2390,13 @@ component stays its solids):
     own component's space; `participants` changes nothing. Of copies of one part with a rib
     (`PLA-spacer 1 Y` of `CNC-Router v34.f3z`) only the first in the design is then built as
     alone; the check finds it and the others open as their exact solids.
+- **SnapFit** (FORMAT.md "SnapFit") → the features it consists of, at each of its points: a hook is a
+  sketch and an `extrude` that joins (`NAME hook outline`, `NAME hook`), a groove two sketches and two that
+  cut (`opening`, `pocket`). Every size of the sketches and extrudes is the file's parameter, so the
+  features follow it. SolidCraft's `plastic.snap_fit` is another shape (a catch square to its arm, no flat
+  tip, no groove). Loss `snap-fit-as-features`.
+  - Refused (`snap-fit`): `tapering width`, `root blend` (no sample), `sizes not known` (they leave no
+    such outline), `point not read`, `body not found`, `of several bodies`, `record not read`.
 - **Draft** → `draft` (FORMAT.md "Draft"), in its place, under its name (made unique):
   `faces` one point on each picked face as it was before the feature, found as a
   DeleteFace's; `angle`; `neutral` a custom plane through the point of the Draft's plane
@@ -2884,6 +2894,11 @@ of the others stay free, and a pattern that repeats the sets repeats it once. Lo
 is not asked for so but for its hollow edges (below): it gave the same solids in both components where it was measured
 (`z_chain_guide`, `110mm_Y_alignment_spacer_x2`). A refused fillet is not asked for with its hollow edges
 first: that builds three of 101, whose later features stay refused (`REFUSALS.md`), for up to four more openings each.
+
+**A history whose starting solid SolidCraft does not cut or join** ("the first operand already fails
+it") is asked once more with its base features' solids written with the uncertainty 3 · d / 100, d the
+largest gap of an edge (`History::with_raised_bases`; docs/WORKING-NOTES.md "above 500 times u"): Case
+Top of `Dial Caliper Case.f3d`, Split1 of `Top_Assembly_081426a.f3z`. Only then: with it SolidCraft heals some solids it otherwise takes.
 
 **A history that builds other solids** is asked again for its fillets and chamfers, each way for the
 whole history, until one equals the stored solids:

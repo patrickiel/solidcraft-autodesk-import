@@ -656,7 +656,10 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
             return Err(of_form("the record its blob keeps for it is no body".into()));
         }
         match open.body(record) {
-            Ok(solid) => h.set_base(body, Some(step::write(&solid, name))),
+            Ok(solid) => {
+                h.set_base(body, Some(step::write(&solid, name)));
+                h.raised_bases.extend(step::write_operand(&solid, name).map(|text| (body, text)));
+            }
             Err(why) => {
                 let why = why.to_string();
                 if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
@@ -682,7 +685,10 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
         let member = members.iter().filter(|b| structure.folder.is_empty() || b.folder == structure.folder).find(|b| b.name == list.name);
         let blob = member.ok_or_else(|| of_base("its blob is not in the file".into()))?.read(data).map_err(|e| of_base(e.to_string()))?;
         match crate::as_made(&blob, key) {
-            Ok(solid) => h.set_base(body, Some(step::write(&solid, name))),
+            Ok(solid) => {
+                h.set_base(body, Some(step::write(&solid, name)));
+                h.raised_bases.extend(step::write_operand(&solid, name).map(|text| (body, text)));
+            }
             Err(why) => {
                 let why = why.to_string();
                 if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
@@ -716,7 +722,10 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
         for (key, body) in here {
             let record = open.asked.iter().find(|a| a.0 == Some(key)).ok_or_else(|| of_base(crate::NOT_IN_BLOB.into()))?.1;
             match open.body(record) {
-                Ok(solid) => h.set_base(body, Some(step::write(&solid, name))),
+                Ok(solid) => {
+                h.set_base(body, Some(step::write(&solid, name)));
+                h.raised_bases.extend(step::write_operand(&solid, name).map(|text| (body, text)));
+            }
                 Err(why) => {
                     let why = why.to_string();
                     if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
