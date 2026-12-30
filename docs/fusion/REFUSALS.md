@@ -599,7 +599,8 @@ history SolidCraft refuses anyway:
   they share; it builds at a radius of 1 mm". Three of its four edges build (28524.25 mm³, the file 28522.13); the
   fourth after them, before them or with the chain off is refused. Fusion rolls the second round on the
   edge where the first begins.
-- `Extruder Swiveling Drag Chain v15.f3z`: Combine3 (intersect, step 32): "SMLib's check refuses the result:
+- `Extruder Swiveling Drag Chain v15.f3z`: Combine3 (intersect, step 32) on the file's own bodies (the
+  history's own bodies it takes): "SMLib's check refuses the result:
   ... Edge tolerance relative to brep tolerance (offset=0.0053, tolerance=0.005)". Fillet2 (8 mm) on the
   body of step 37: "the fillet is larger than the faces beside its edges allow ... a contact line leaves the
   face it rolls on", each edge alone too.

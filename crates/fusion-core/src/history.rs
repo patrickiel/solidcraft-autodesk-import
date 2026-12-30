@@ -197,7 +197,7 @@ const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 38] = [
+const NEUTRAL: [(&str, &str); 39] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
@@ -232,6 +232,7 @@ const NEUTRAL: [(&str, &str); 38] = [
     (SHEET_METAL, ""),
     // ReparentDecal: takes a body's decals along to another component
     ("221EA5C3", ""),
+    ("827B3935", "package-generators"),
     // what brings a mesh in and what changes one (FORMAT.md "Mesh bodies"); the mesh bodies
     // themselves are the structure's to name. A Convert Mesh makes a solid: not here
     ("99F6967E", "meshes"),
@@ -292,7 +293,8 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 90] = [
+const KINDS: [(&str, &str); 91] = [
+    ("827B3935", "ElectronicsPackageGenerator"),
     (PIPE, "Pipe"),
     (CONTOUR_FLANGE, "ContourFlange"),
     ("54F9ACE8", "component made or placed"),
@@ -760,7 +762,7 @@ pub enum Feature {
         /// As a sweep's.
         bodies: Vec<String>,
     },
-    /// A Combine: the tools joined to the target or cut from it.
+    /// A Combine: the tools joined to the target or cut from it, or what it has in common with them.
     Combine {
         name: String,
         /// `join`, `cut` or `intersect`.
@@ -1260,6 +1262,13 @@ pub struct History {
     /// Such chamfers of which the file does not say which corner they have: asked for with
     /// SolidCraft's own, the mitre.
     pub untold_corners: BTreeSet<String>,
+    /// The edges of chamfers with two sizes that lie between faces of equal height, by the
+    /// feature's name: which of the two SolidCraft takes first goes by the way its own edge runs
+    /// ([`History::with_sizes_exchanged`]).
+    pub level_faces: BTreeMap<String, Vec<[f64; 3]>>,
+    /// The edges among those of a chamfer that take its two sizes in each other's place, in a
+    /// feature beside it.
+    pub exchanged: BTreeMap<String, Vec<[f64; 3]>>,
     /// The patterns of faces that repeat the features that made the faces, by their names: a
     /// point on each face the file picks ([`History::faces_repeated`]).
     pub faced: BTreeMap<String, Vec<[f64; 3]>>,
@@ -1766,6 +1775,25 @@ impl History {
         (!self.raised_bases.is_empty()).then_some(out)
     }
 
+    /// The history with the two sizes of the chamfer `name` in each other's place at `edges`,
+    /// some of its own.
+    pub fn with_sizes_exchanged(&self, name: &str, edges: &[[f64; 3]]) -> History {
+        let mut out = self.clone();
+        for f in &mut out.features {
+            match f {
+                Feature::Chamfer { name: n, edges: all, distance, second: Some((key, size)), .. } if n == name => {
+                    if all.iter().any(|e| !edges.contains(e)) {
+                        out.exchanged.insert(name.to_string(), edges.to_vec());
+                    } else {
+                        exchange_sizes(distance, key, size);
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
     /// The history with every fillet and chamfer asked for without its tangent chain, the
     /// edges being those the file picks: they hold the whole chains Fusion followed. `None`:
     /// there is none that is not yet, or none the file marks as with its chain.
@@ -1938,6 +1966,7 @@ impl History {
         match f {
             Feature::Fillet { name, edges, .. } | Feature::Chamfer { name, edges, .. } if self.turns.get(name) == Some(&AnotherWay::Each) => edges.len().max(1),
             Feature::Fillet { name, .. } if self.as_one.get(name).is_some_and(|o| o.hollow.is_some()) => 2,
+            Feature::Chamfer { name, .. } if self.exchanged.contains_key(name) => 2,
             _ => 1,
         }
     }
@@ -1988,9 +2017,28 @@ impl History {
                 continue;
             }
             let edges = written["edges"].as_array().cloned().unwrap_or_default();
-            for (k, edge) in edges.into_iter().enumerate() {
+            let exchanged = match feature {
+                Feature::Chamfer { name, second: Some((key, size)), distance, .. } => self.exchanged.get(name).map(|at| {
+                    let (mut distance, mut key, mut size) = (distance.clone(), *key, size.clone());
+                    exchange_sizes(&mut distance, &mut key, &mut size);
+                    (at.iter().map(|e| json!(e)).collect::<Vec<Value>>(), distance, size)
+                }),
+                _ => None,
+            };
+            let groups: Vec<Vec<Value>> = match &exchanged {
+                Some((at, ..)) if turn != Some(&AnotherWay::Each) => {
+                    let (there, here): (Vec<Value>, Vec<Value>) = edges.into_iter().partition(|e| at.contains(e));
+                    vec![here, there]
+                }
+                _ => edges.into_iter().map(|e| vec![e]).collect(),
+            };
+            for (k, edges) in groups.into_iter().enumerate() {
                 let mut one = written.clone();
-                one["edges"] = json!([edge]);
+                if let Some((_, distance, size)) = exchanged.as_ref().filter(|(at, ..)| edges.iter().any(|e| at.contains(e))) {
+                    one.as_object_mut().map(|o| o.remove("angle"));
+                    (one["distance"], one["distance2"]) = (json!(distance), json!(size));
+                }
+                one["edges"] = json!(edges);
                 if k > 0 {
                     one["name"] = json!(format!("{} edge {}", written["name"].as_str().unwrap_or_default(), k + 1));
                     one["id"] = json!(next);
@@ -2978,7 +3026,7 @@ impl History {
                 }
             }
         }
-        if self.turns.is_empty() && self.as_one.is_empty() {
+        if self.turns.is_empty() && self.as_one.is_empty() && self.exchanged.is_empty() {
             return out;
         }
         self.turned(out, first + self.features.len() as u64)
@@ -10045,7 +10093,7 @@ fn in_place(design: &Design, holder: Option<u64>, found: HeldPlane) -> HeldPlane
 /// A Combine's header (docs/fusion/FORMAT.md "Combine").
 #[derive(Debug, PartialEq)]
 struct CombineRecord {
-    /// 0 join, 1 cut, 2 by elimination intersect (not proved).
+    /// As [`combined`] says.
     operation: u32,
     keep: bool,
     /// The result goes into a component of its own.
@@ -10056,6 +10104,11 @@ struct CombineRecord {
     /// One holder for each tool, and the target's.
     tools: Vec<u64>,
     target: u64,
+}
+
+/// SolidCraft's word for a Combine's operation.
+fn combined(operation: u32) -> Option<&'static str> {
+    ["join", "cut", "intersect"].get(operation as usize).copied()
 }
 
 fn combine_record(design: &Design, id: u64) -> Option<CombineRecord> {
@@ -10527,6 +10580,27 @@ impl Repeated<'_> {
             return Err(("a Thread left out", "repeats only threads that are left out".into()));
         }
         Ok(out)
+    }
+
+    /// The records of the bodies that the `held` features copied, where each is a Mirror or
+    /// pattern of whole bodies that made bodies of their own: a pattern of it repeats those bodies as they
+    /// are then (docs/fusion/FORMAT.md "Mirror", "A Mirror or pattern of a Mirror or pattern").
+    fn copied_bodies(&self, held: &[u64], features: &[Feature], records: &HashMap<u64, Vec<u64>>) -> Option<Vec<u64>> {
+        let mut out = Vec::new();
+        for g in held {
+            let k = self.starts.iter().position(|s| s.0 == *g).filter(|k| k + 1 < self.starts.len())?;
+            let whole = |f: &Feature| match f {
+                Feature::Mirror { features, bodies, join, .. } => !join && features.is_empty() && !bodies.is_empty(),
+                Feature::Pattern { features, bodies, .. } | Feature::Circular { features, bodies, .. } => features.is_empty() && !bodies.is_empty(),
+                _ => false,
+            };
+            let own = &features[self.starts[k].1..self.starts[k + 1].1];
+            if own.is_empty() || !own.iter().all(whole) {
+                return None;
+            }
+            out.extend(records.get(g).filter(|made| !made.is_empty())?);
+        }
+        (!out.is_empty()).then_some(out)
     }
 
     /// Whether each copy of the `held` features is one new body more: one of them made one body
@@ -12571,13 +12645,14 @@ enum Asked {
 
 /// How a chamfer is asked for whose first distance is on the face `f` of the two with the outward
 /// normals `n`. SolidCraft's own first face is the one whose outward normal has the larger z;
-/// with equal z `flip` does nothing and it is the face whose boundary runs downwards along the
-/// edge (docs/WORKING-NOTES.md). None for a level edge between such faces.
+/// with equal z `flip` does nothing and it is the face whose boundary runs against the edge
+/// (docs/WORKING-NOTES.md). None for a level edge between such faces.
 fn asked(n: [[f64; 3]; 2], f: usize, outer: bool) -> Option<Asked> {
     let higher = n[f][2] - n[1 - f][2];
     if higher.abs() >= 1e-6 {
         return Some(if higher > 0.0 { Asked::Plain } else { Asked::Flipped });
     }
+    // for an edge that runs upwards in SolidCraft: [`History::level_faces`] for the others
     let down = cross(into_faces(n)?[f], n[f])[2] * if outer { -1.0 } else { 1.0 };
     (down.abs() >= 1e-6).then_some(if down > 0.0 { Asked::Plain } else { Asked::Swapped })
 }
@@ -12610,8 +12685,16 @@ fn border_along(faces: &[StoredFace], at: [f64; 3]) -> Option<([f64; 3], bool)> 
     found.filter(|(v, _)| v.iter().all(|c| c.is_finite()))
 }
 
-/// A point on each edge of a chamfer and how it is asked for there.
-type AskedEdges = Vec<([f64; 3], Asked)>;
+/// The sizes of a chamfer in each other's place; between square faces an angle's side is the
+/// distance's times its tangent.
+fn exchange_sizes(distance: &mut String, key: &mut &'static str, size: &mut String) {
+    let other = if *key == "angle" { format!("{distance} * tan({size})") } else { size.clone() };
+    (*key, *size) = ("distance2", std::mem::replace(distance, other));
+}
+
+/// A point on each edge of a chamfer, how it is asked for there, and whether that goes by the
+/// way SolidCraft's edge runs: its two faces are of equal height and the sizes can be exchanged.
+type AskedEdges = Vec<([f64; 3], Asked, bool)>;
 
 /// How a chamfer with the distance `first` (mm) and `second` is asked for on each of the edges the
 /// object `holder` lists and of those with their middles at `borders`, the edges of its picked
@@ -12678,14 +12761,15 @@ fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders:
             continue;
         };
         shown &= seen;
+        // an angle in the other face's place is a distance only where the faces are square
+        let exchangeable = matches!(second, Second::Distance(_)) || dot(n[0], n[1]).abs() < 1e-9;
         let way = asked(n, f, outer)
-            // an angle in the other face's place is a distance only where the faces are square
-            .filter(|w| *w != Asked::Swapped || matches!(second, Second::Distance(_)) || dot(n[0], n[1]).abs() < 1e-9)
+            .filter(|w| *w != Asked::Swapped || exchangeable)
             .ok_or(("faces of equal height", "has two sizes on faces of which SolidCraft cannot be told the first"))?;
-        found.push((at, Some(way)));
+        found.push((at, Some((way, exchangeable && (n[0][2] - n[1][2]).abs() < 1e-6))));
     }
     // an edge of which it is not told is as the others are, where these are alike: the solid is compared
-    let told = found.iter().filter_map(|e| e.1).collect::<Vec<Asked>>();
+    let told = found.iter().filter_map(|e| e.1.map(|w| w.0)).collect::<Vec<Asked>>();
     let all = told.len() == found.len();
     let way = match told.first() {
         Some(&way) if all || told.iter().all(|w| *w == way) => way,
@@ -12693,7 +12777,7 @@ fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders:
         _ if even => Asked::Plain,
         _ => return Err(not_found),
     };
-    Ok(Some((found.into_iter().map(|(at, w)| (at, w.unwrap_or(way))).collect(), shown && all)))
+    Ok(Some((found.into_iter().map(|(at, w)| w.map_or((at, way, false), |(way, level)| (at, way, level))).collect(), shown && all)))
 }
 
 /// The component each of `objects` (features, parameter items) stands in, by the item list
@@ -15613,14 +15697,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         if design.group(f) == COMBINE {
             let me = |what: &str| format!("the Combine {} (object {f}) {what}", named(d, "Combine", place));
-            let Some(c) = combine_record(design, f).filter(|_| design.class_version(f) == 1) else {
-                return Err(refusal("combine-kind", "header not read", me("has a header that is not read")));
-            };
-            let operation = match c.operation {
-                0 => "join",
-                1 => "cut",
-                _ => return Err(refusal("combine-kind", "intersect", me("has the operation 2, whose meaning is not proved"))),
-            };
+            let not_read = || refusal("combine-kind", "header not read", me("has a header that is not read"));
+            let c = combine_record(design, f).filter(|_| design.class_version(f) == 1).ok_or_else(not_read)?;
+            let operation = combined(c.operation).ok_or_else(not_read)?;
             let body = |record: u64| format!("Body {record}");
             // a result in a new component: that component's first feature, whose blob keeps a
             // copy of the target too; the body it changes there is its own
@@ -15993,7 +16072,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut one_each = false;
             let mut faced = None;
             let of_faces = p.kind == 0 && classes.iter().all(|c| matches!(*c, FACES_PROFILE | PLANE_SELECTION));
-            if p.kind == 1 || of_faces {
+            let repeated = Repeated { list, place, starts: &starts, past: past.is_some(), sized: &sized };
+            let copied = p.objects.filter(|_| p.kind == 1).and_then(|o| held_features(design, o)).and_then(|h| repeated.copied_bodies(&h, &out.features, &records));
+            if let Some(copied) = copied {
+                held = copied;
+            } else if p.kind == 1 || of_faces {
                 let mut cuts = Vec::new();
                 let repeats = if of_faces {
                     let (makers, bores) = held_faces(design, shared, component, &list[..place], p.objects, &resized, &own, &out.features)
@@ -16011,7 +16094,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     };
                     repeats
                 };
-                let repeated = Repeated { list, place, starts: &starts, past: past.is_some(), sized: &sized };
                 features = repeated.places(design, &repeats, &out.features).map_err(|(what, why)| refusal("pattern-feature", what, me(&why)))?;
                 one_each = !p.made.is_empty() && repeated.one_body_each(&repeats, &p.made, p.made.len(), &makers, &records);
                 features.extend(cut_bores(&cuts, f, &named(d, "R-Pattern", place), &mut unique, &mut out.features));
@@ -16470,6 +16552,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 by_faces += usize::from(set.faces.is_some());
                 // the edges by how SolidCraft is asked for them: a feature for each way
                 let mut groups: Vec<(Asked, Vec<[f64; 3]>)> = Vec::new();
+                let mut level: Vec<[f64; 3]> = Vec::new();
                 match second {
                     None => groups.push((Asked::Plain, edges)),
                     Some((key, p)) => {
@@ -16482,7 +16565,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         either_face += usize::from(found.is_none());
                         assumed += usize::from(found.as_ref().is_some_and(|f| !f.1));
                         for edge in edges {
-                            let way = found.iter().flat_map(|f| &f.0).find(|(at, _)| (0..3).all(|k| (at[k] - edge[k]).abs() < 1e-5)).map_or(Asked::Plain, |e| e.1);
+                            let told = found.iter().flat_map(|f| &f.0).find(|(at, ..)| (0..3).all(|k| (at[k] - edge[k]).abs() < 1e-5));
+                            let way = told.map_or(Asked::Plain, |e| e.1);
+                            if told.is_some_and(|e| e.2) {
+                                level.push(edge);
+                            }
                             match groups.iter_mut().find(|g| g.0 == way) {
                                 Some(g) => g.1.push(edge),
                                 None => groups.push((way, vec![edge])),
@@ -16516,6 +16603,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         corners.insert(name.clone());
                     }
                     assumed_corners += usize::from(corner == Corner::NotProved && edges.len() > 2);
+                    let level: Vec<[f64; 3]> = edges.iter().filter(|e| level.contains(e)).copied().collect();
+                    if !level.is_empty() {
+                        out.level_faces.insert(name.clone(), level);
+                    }
                     out.features.push(Feature::Chamfer { name, edges, distance: String::new(), second: None, flip: way == Asked::Flipped, body });
                 }
             }
@@ -19714,9 +19805,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     }
     for k in swapped {
         if let Feature::Chamfer { distance, second: Some((key, size)), .. } = &mut out.features[k] {
-            // between square faces the angle's side is the distance's times its tangent
-            let other = if *key == "angle" { format!("{distance} * tan({size})") } else { size.clone() };
-            (*key, *size) = ("distance2", std::mem::replace(distance, other));
+            exchange_sizes(distance, key, size);
         }
     }
     for (k, p) in offsets {
@@ -19829,6 +19918,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             "component-copies" => "the timeline's patterns and mirrors of components are not imported: each copy they made is placed where the file has it, and no longer follows them",
             "decals" => "the timeline's decals (pictures on a face) are not imported",
             "meshes" => "the timeline's meshes and the features that change them are not imported: no feature that is read is made of one",
+            "package-generators" => "the timeline's ElectronicsPackageGenerator, which made the features of a component's package, is not imported: the features it made come as they are and no longer follow its settings",
             "derive-links" => "the timeline's Derive features are not imported: the bodies they brought stay, without the link to the design they come from",
             _ => continue,
         };
@@ -21768,6 +21858,18 @@ mod tests {
         assert_eq!([0, 1].map(|f| asked([side, on], f, false)), [Some(Asked::Plain), Some(Asked::Swapped)]);
         let tilted = [0.8, 0.0, 0.6];
         assert_eq!(asked([tilted, [-0.8, 0.0, 0.6]], 0, true), None);
+        // the sizes in each other's place: of all edges, or of some in a feature beside
+        let chamfer = |second| Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[1.0; 3], [2.0; 3]], distance: "d1".into(), second: Some(second), flip: false, body: None };
+        let h = |second| History { features: vec![chamfer(second)], ..History::default() };
+        let sizes = |h: &History| h.written(4, 2).iter().map(|f| (f["edges"].as_array().unwrap().len(), f["distance"].clone(), f["distance2"].clone(), f.get("angle").cloned())).collect::<Vec<_>>();
+        let turned = (json!("d2"), json!("d1"));
+        let all = h(("distance2", "d2".into())).with_sizes_exchanged("Chamfer1", &[[1.0; 3], [2.0; 3]]);
+        assert_eq!((all.count(), sizes(&all)), (1, vec![(2, turned.0.clone(), turned.1.clone(), None)]));
+        let some = h(("distance2", "d2".into())).with_sizes_exchanged("Chamfer1", &[[2.0; 3]]);
+        assert_eq!((some.count(), sizes(&some)), (2, vec![(1, turned.1.clone(), turned.0, None), (1, json!("d2"), turned.1, None)]));
+        assert_eq!(some.written(4, 2).iter().map(|f| (f["name"].clone(), f["id"].clone())).collect::<Vec<_>>(), [(json!("Chamfer1"), json!(4)), (json!("Chamfer1 edge 2"), json!(5))]);
+        let angled = h(("angle", "a1".into())).with_sizes_exchanged("Chamfer1", &[[1.0; 3]]);
+        assert_eq!(sizes(&angled), [(1, json!("d1"), Value::Null, Some(json!("a1"))), (1, json!("d1 * tan(a1)"), json!("d1"), None)]);
         // the normals at the edge, a cylinder's too
         assert_eq!(normal_at(&cut(2.0, 1.0), [0.0; 3]), None);
         assert_eq!(normal_at(&plane([3.0, 0.0, 0.0], top), [0.0; 3]), Some(top));
@@ -25067,6 +25169,7 @@ mod tests {
         assert_eq!(read(0, false, false, true), record(0, false, false, true));
         // an operation that is not known: not read
         assert_eq!(read(3, false, false, false), None);
+        assert_eq!([0, 1, 2, 3].map(combined), [Some("join"), Some("cut"), Some("intersect"), None]);
         // a holder names one selection of one body record, which names its body and its maker
         let (meta, bulk) = combine_streams(0, false, false, false, true);
         let meta = structure::meta(&meta).unwrap();
@@ -26189,6 +26292,18 @@ mod tests {
         let nested = |mirror| Repeated { list: &[50, 53, 60], place: 2, starts: &[(50, 0), (53, 1), (60, 2)], past: false, sized: &[] }.places(&design, &[53, 50], &[gone(), mirror]).map_err(|e| e.0);
         assert_eq!(nested(mirrored(vec![0], Vec::new())), Ok(vec![0, 1]));
         assert_eq!(nested(mirrored(Vec::new(), vec!["Body 1".into()])), Err("copies of whole bodies"));
+        // a pattern of such a Mirror takes the bodies the Mirror made; not of one that joined them
+        // or repeats features, not beside another feature, not of one that made none
+        let copied = |mirror, held: &[u64], made: &[u64]| {
+            let records = [(53, made.to_vec())].into();
+            Repeated { list: &[50, 53, 60], place: 2, starts: &[(50, 0), (53, 1), (60, 2)], past: false, sized: &[] }.copied_bodies(held, &[gone(), mirror], &records)
+        };
+        let whole = || mirrored(Vec::new(), vec!["Body 1".into()]);
+        assert_eq!(copied(whole(), &[53], &[5982]), Some(vec![5982]));
+        assert_eq!([copied(whole(), &[53, 50], &[5982]), copied(whole(), &[53], &[]), copied(whole(), &[], &[5982])], [None, None, None]);
+        assert_eq!(copied(mirrored(vec![0], Vec::new()), &[53], &[5982]), None);
+        let Feature::Mirror { name, features: of, bodies, made, plane, origin, .. } = whole() else { unreachable!() };
+        assert_eq!(copied(Feature::Mirror { name, features: of, bodies, made, join: true, plane, origin }, &[53], &[5982]), None);
         // the kinds SolidCraft replays, and one it does not
         let kind = |group: &str| {
             let (meta, bulk) = streams(8, &[(&id(group), 50, "", vec![0, 0])], &[]);
