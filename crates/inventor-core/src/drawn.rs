@@ -8,9 +8,16 @@ use crate::model::{
     ArcSource, Constraint, Item, Loss, Part, Place, ProjectionSource, Sketch, Step,
 };
 
-/// Whether `error` is SolidCraft's word for a profile point in no region of the sketch.
+/// Whether `error` is SolidCraft's word for a profile it does not find in the sketch: a point
+/// in no region, more points than the sketch has regions, or no region at all.
 pub fn no_profile(error: &str) -> bool {
-    error.contains("unknown profile at")
+    [
+        "unknown profile at",
+        "profile points are given, but",
+        "has no closed profile",
+    ]
+    .iter()
+    .any(|said| error.contains(said))
 }
 
 /// The part with the body edges the sketch of the feature `name` projects drawn and fixed
@@ -42,9 +49,22 @@ pub fn everywhere(part: &Part) -> Option<Part> {
 fn drawn(part: &Part, which: impl Fn(&Sketch) -> bool, why: &str) -> Option<Part> {
     let mut part = part.clone();
     let before = part.losses.len();
+    // the new names of the points, by sketch: a hole stands on points of a sketch before it
+    let mut renamed: HashMap<String, HashMap<String, String>> = HashMap::new();
     for step in &mut part.steps {
+        if let Step::Hole(h) = step {
+            if let Some((sketch, points)) = &mut h.points {
+                if let Some(names) = renamed.get(sketch) {
+                    points.iter_mut().for_each(|p| new_name(p, names));
+                }
+            }
+        }
         let Step::Sketch(s) = step else { continue };
-        let drawn = if which(s) { draw(s) } else { 0 };
+        if !which(s) {
+            continue;
+        }
+        let (drawn, names) = draw(s);
+        renamed.insert(s.name.clone(), names);
         if drawn > 0 {
             part.losses.push(Loss {
                 severity: "degraded",
@@ -60,10 +80,11 @@ fn drawn(part: &Part, which: impl Fn(&Sketch) -> bool, why: &str) -> Option<Part
     (part.losses.len() > before).then_some(part)
 }
 
-/// Draws the projected edges of `sketch` and gives their number. The curves keep their ids.
+/// Draws the projected edges of `sketch`; gives their number and the points' new names. The
+/// curves keep their ids.
 /// SolidCraft numbers the points of projections, ellipses and splines `p1`, `p2`, ... through
 /// the sketch: those of a drawn curve get its own names, the others move up.
-fn draw(sketch: &mut Sketch) -> usize {
+fn draw(sketch: &mut Sketch) -> (usize, HashMap<String, String>) {
     let (mut old, mut new, mut drawn) = (0, 0, 0);
     let mut names: HashMap<String, String> = HashMap::new();
     let mut items = Vec::with_capacity(sketch.items.len());
@@ -160,7 +181,13 @@ fn draw(sketch: &mut Sketch) -> usize {
         drawn += 1;
     }
     sketch.items = items;
-    drawn
+    (drawn, names)
+}
+
+fn new_name(point: &mut String, names: &HashMap<String, String>) {
+    if let Some(name) = names.get(point.as_str()) {
+        *point = name.clone();
+    }
 }
 
 /// An edge seen end on is one place in the sketch; drawn, SolidCraft would refuse the line.
@@ -183,11 +210,7 @@ fn curve_id(item: &Item) -> Option<&str> {
 
 /// The points `item` names, by their new names.
 fn rename(item: &mut Item, names: &HashMap<String, String>) {
-    let id = |s: &mut String| {
-        if let Some(name) = names.get(s.as_str()) {
-            *s = name.clone();
-        }
-    };
+    let id = |s: &mut String| new_name(s, names);
     let place = |p: &mut Place| {
         if let Place::Id(s) = p {
             id(s);
@@ -279,6 +302,18 @@ mod tests {
             }
             _ => panic!("the sample starts with a sketch"),
         };
+        part.steps.push(Step::Hole(crate::model::Hole {
+            name: "Hole1".into(),
+            points: Some((name.clone(), vec!["p1".into(), "p3".into(), "q1".into()])),
+            single: false,
+            position: [0.0; 3],
+            direction: [0.0, 0.0, -1.0],
+            diameter: "d1".into(),
+            end: crate::model::HoleEnd::Through,
+            tip_angle: None,
+            form: crate::model::HoleForm::Plain,
+            from_plane: false,
+        }));
         let losses = part.losses.len();
         let out = in_sketch(&part, &name).unwrap();
         assert_eq!(out.losses.len(), losses + 1);
@@ -294,6 +329,11 @@ mod tests {
         };
         let fix = Item::Fix { curve: "c1".into() };
         assert_eq!(s.items, vec![drawn, fix, axis, on("c1.center", "p2")]);
+        let Some(Step::Hole(h)) = out.steps.last() else {
+            panic!("the hole stays")
+        };
+        let points = ["c1.center", "p2", "q1"].map(String::from).to_vec();
+        assert_eq!(h.points, Some((name.clone(), points)));
         // nothing left to draw
         assert_eq!(in_sketch(&out, &name), None);
         assert_eq!(everywhere(&out), None);

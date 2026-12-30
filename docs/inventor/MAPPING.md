@@ -2480,10 +2480,13 @@ opens it and marks the features it cannot build.
 SolidCraft can project another curve than the one the file stores, although the point given
 lies on the right edge: an arc where the file has the whole circle (`3690-02.ipt` Sketch7).
 The region is then not closed, or a drawn curve is moved by its constraints to the wrong one,
-and the extrude is refused with "unknown profile at ...". The curve is known exactly, so for an
-extrude or revolution refused with those words, and only then, **every body edge its sketch
+and the extrude is refused with "unknown profile at ..." or, when the sketch has fewer regions
+than the profile has points, "N profile points are given, but SKETCH has M profiles"
+(`Ring B1.ipt` Sketch5) or "SKETCH has no closed profiles" (`Aluminum Sheet.ipt` Sketch13). The curve is known exactly, so for an extrude or revolution refused
+with those words, and only then, **every body edge its sketch
 projects is drawn** as the file stores it and fixed (`inventor_core::drawn`): the same curve
-ids, the points renamed (`p1`, `p2`, ... count only projections, ellipses and splines).
+ids, the points renamed (`p1`, `p2`, ... count only projections, ellipses and splines), also
+where a hole stands on them (`FAB-P0038 - BS2 Optics Mount.ipt` Sketch4).
 Projected axes and arcs of other sketches stay. Loss `projection` (degraded): the edges no
 longer follow the model. A sketch without a projected edge is left as it is.
 
