@@ -473,8 +473,9 @@ pub struct FaceEnd {
     pub point: [f64; 3],
     /// How far past the face it goes on, the face moved along its normal.
     pub past: f64,
-    /// A spline surface, which SolidCraft takes only as far as the face goes.
-    pub spline: bool,
+    /// SolidCraft is to take the face only as far as it goes: a spline surface, which it does not
+    /// extend, or a part of a cylinder whose other side it would meet first ([`met_before`]).
+    pub bounded: bool,
     /// The axes of the slanted plane through `point` it ends in, where no stored face is known
     /// to stand at the point.
     pub plane: Option<[[f64; 3]; 2]>,
@@ -492,7 +493,7 @@ impl Sides {
             extent["distance2"] = json!("0");
             extent["through_all2"] = json!(true);
         }
-        if let Some(FaceEnd { point, past, spline, plane }) = self.onto {
+        if let Some(FaceEnd { point, past, bounded, plane }) = self.onto {
             // as SolidCraft saves it
             extent["distance"] = json!("0");
             extent["to"] = json!(point);
@@ -503,7 +504,7 @@ impl Sides {
                 extent["to_ref"] = custom_plane(point, x, y);
             }
             // it does not take the two together
-            if self.taper.is_none() && !spline && plane.is_none() {
+            if self.taper.is_none() && !bounded && plane.is_none() {
                 extent["extend_to_face"] = json!(true);
             }
         }
@@ -7057,7 +7058,7 @@ fn slanted_end(plane: HeldPlane, from: &[[f64; 3]], way: [f64; 3]) -> Option<Fac
     let lean = dot(plane.normal, way);
     let ahead = |p: &[f64; 3]| dot([0, 1, 2].map(|k| plane.point[k] - p[k]), plane.normal) / lean;
     let point = from.first().filter(|_| from.iter().all(|p| ahead(p) > 1e-6)).map(|p| [0, 1, 2].map(|k| num(p[k] + ahead(p) * way[k])))?;
-    Some(FaceEnd { point, past: 0.0, spline: false, plane: Some([x, y]) })
+    Some(FaceEnd { point, past: 0.0, bounded: false, plane: Some([x, y]) })
 }
 
 /// How far along `way` from the plane through `start` square to it the side faces the extrude
@@ -9486,7 +9487,7 @@ fn held_goal(design: &Design, shared: &Shared, component: u64, holder: Option<u6
 
 /// The one face the object `holder` of an extrude lists, for an extrude that starts at
 /// `from`, points of its profile, and runs along `way`: a point where it meets the face, mm, the
-/// face's outward normal there where it is told, and whether it is a spline surface; else (what, the sentence's end). SolidCraft ends an extrude
+/// face's outward normal there where it is told, and whether SolidCraft is to take the face only as far as it goes ([`FaceEnd::bounded`]); else (what, the sentence's end). SolidCraft ends an extrude
 /// given a point of a face on the face itself, at the place the point is.
 fn face_end(design: &Design, shared: &Shared, component: u64, holder: Option<u64>, from: &[[f64; 3]], way: [f64; 3]) -> Result<([f64; 3], Option<[f64; 3]>, bool), (&'static str, &'static str)> {
     let copies = end_copies(design, shared, component, holder)?;
@@ -9542,10 +9543,37 @@ fn face_end(design: &Design, shared: &Shared, component: u64, holder: Option<u64
     if normal.is_some_and(|n| dot(n, way).abs() < 1e-6) {
         return Err(("face along the extrude", "names a face that runs along it at the point taken"));
     }
-    let spline = matches!(face.face.surface, Some(Surface::Spline(_)));
+    let bounded = matches!(face.face.surface, Some(Surface::Spline(_))) || whole_band(face).is_none() && met_before(face.face.surface.as_ref(), point, &from, way);
     Ok(match &stood {
-        Some(t) => (carried(t, point.map(|c| c / MM)).map(|c| num(c * MM)), normal.map(|n| turned(t, n)), spline),
-        None => (point.map(num), normal, spline),
+        Some(t) => (carried(t, point.map(|c| c / MM)).map(|c| num(c * MM)), normal.map(|n| turned(t, n)), bounded),
+        None => (point.map(num), normal, bounded),
+    })
+}
+
+/// Whether an extrude from `from` along `way` that is to end at `point`, on the far side of a
+/// cylinder, would meet that cylinder's near side first if the face were the whole of it: from
+/// a part of one, as a round, SolidCraft stops there when it extends the face.
+fn met_before(surface: Option<&Surface>, point: [f64; 3], from: &[[f64; 3]], way: [f64; 3]) -> bool {
+    let Some(Surface::Cone { centre, axis, radius, ratio, sine, .. }) = surface else { return false };
+    if sine.abs() > 1e-12 || (ratio - 1.0).abs() > 1e-12 {
+        return false;
+    }
+    // square to the axis
+    let across = |v: [f64; 3]| {
+        let along = dot(v, *axis) / dot(*axis, *axis);
+        [0, 1, 2].map(|k| v[k] - along * axis[k])
+    };
+    let away = |p: [f64; 3]| across([0, 1, 2].map(|k| p[k] - centre[k]));
+    let run = across(way);
+    let square = dot(run, run);
+    if square < 1e-12 || dot(away(point), run) <= 0.0 {
+        return false;
+    }
+    from.iter().any(|p| {
+        let start = away(*p);
+        let (half, rest) = (dot(start, run), dot(start, start) - radius * radius);
+        let inside = half * half - square * rest;
+        inside > 0.0 && -half - inside.sqrt() > 1e-6 * square
     })
 }
 
@@ -18342,7 +18370,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         // where the side to the object `object` ends on the face itself, of an extrude from
         // the points `from` of its profile along `way`
         let ending = |object: Option<u64>, item: Option<Option<u64>>, role: &str, from: &[[f64; 3]], way: [f64; 3]| -> Result<FaceEnd, Refusal> {
-            let (point, normal, spline) = face_end(design, shared, component, object, from, way).map_err(no_end)?;
+            let (point, normal, bounded) = face_end(design, shared, component, object, from, way).map_err(no_end)?;
             // the offset counts along the face's outward normal
             let past = match item {
                 Some(None) => 0.0,
@@ -18355,7 +18383,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
             };
-            Ok(FaceEnd { point, past, spline, plane: None })
+            Ok(FaceEnd { point, past, bounded, plane: None })
         };
         // a face that is flat and not square to the extrude
         let leans = |goal: Option<Goal>, normal: [f64; 3]| matches!(goal, Some(Goal::Plane(HeldPlane { normal: n, outward: true, .. })) if (dot(n, normal).abs() - 1.0).abs() > 1e-9);
@@ -21947,7 +21975,7 @@ mod tests {
         assert_eq!(extent(None, false, Some("d2")), json!({ "distance": "d1", "start_offset": "d2", "convention": "total_distance", "direction": "negative" }));
         // on a curved or slanted face, past it, and with a taper, which takes no extended face
         let onto = |past, taper: Option<&str>, spline| {
-            let more = Sides { onto: Some(FaceEnd { point: [0.0, 15.1, 6.65], past, spline, plane: None }), taper: taper.map(String::from), ..Sides::default() };
+            let more = Sides { onto: Some(FaceEnd { point: [0.0, 15.1, 6.65], past, bounded: spline, plane: None }), taper: taper.map(String::from), ..Sides::default() };
             let mut extent = json!({ "distance": "d1" });
             more.write(&mut extent);
             extent
@@ -27481,6 +27509,20 @@ mod tests {
                 1u32.to_le_bytes().to_vec(),
                 plain(30, v),
                 flags.to_vec(),
+    #[test]
+    fn a_part_of_a_cylinder_met_on_its_far_side_is_not_extended() {
+        let round = Surface::Cone { centre: [0.0, 0.0, -10.0], axis: [1.0, 0.0, 0.0], major: [0.0, 1.0, 0.0], radius: 4.0, ratio: 1.0, sine: 0.0, cosine: 1.0 };
+        let down = [0.0, 0.0, -1.0];
+        let far = [0.0, 0.0, -14.0];
+        // from above all of it; from inside it; to its near side; past it
+        assert!(met_before(Some(&round), far, &[[5.0, 0.0, -4.0]], down));
+        assert!(!met_before(Some(&round), far, &[[5.0, 0.0, -9.0]], down));
+        assert!(!met_before(Some(&round), [0.0, 0.0, -6.0], &[[5.0, 0.0, -4.0]], down));
+        assert!(!met_before(Some(&round), far, &[[5.0, 4.5, -4.0]], down));
+        let flat = Surface::Plane { origin: far, normal: down, u: [1.0, 0.0, 0.0] };
+        assert!(!met_before(Some(&flat), far, &[[5.0, 0.0, -4.0]], down));
+    }
+
                 plain(20, v),
                 plain(21, v),
                 plain(thickness, v),

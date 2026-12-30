@@ -1147,7 +1147,10 @@ component stays its solids):
   face by the same rule. A spline face, which SolidCraft does not extend past its edges, is
   written without `extend_to_face`: `to` alone is built where the face lies over the whole
   profile (`Prong` of `Yesoul S3.f3d` Extrude10 gives the body the file keeps of that step; its
-  Fillet3 is refused by SolidCraft).
+  Fillet3 is refused by SolidCraft). So is a part of a cylinder met on its far side from outside it
+  (`met_before`): extended it is the whole one, and SolidCraft ends at its near side (the round
+  of Case Bottom of `Dial Caliper Case.f3d`, r 4: Extrude1 ends 2 mm early, 66682.246 mm³; without
+  it 66718.174, the file's step).
 - **An end at a face that runs along the extrude** (`sides_reach`): a plane square to the
   sketch, or a cylinder the extrude's sides only touch (`touched`: they end on it where it runs along
   the extrude). The extrude, of one side, has the length its side faces show: every straight
