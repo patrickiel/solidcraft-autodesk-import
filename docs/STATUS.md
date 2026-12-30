@@ -16,43 +16,23 @@ cut"); the import report names each one, and the check counts them apart.
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-- May one more SolidCraft limit be reported? It answers "unknown profile" for a region in the corner between two circles
-  and a conic; a small sketch of its own shows it, no third-party data. Example: Extrude11 of `Minolta 2006-3309-2 v9.f3d`.
-  Recommendation: yes, once it is seen on the newest SolidCraft. Until then the file opens as its exact solid.
-- May this be reported to SolidCraft too? A pattern or mirror of an extrude that starts on a cylinder starts each copy level
-  instead, without a warning, so the solid is wrong. Example: C-Pattern1 of `Tire.f3d`. Recommendation: yes, with a small
-  design of our own, once it is seen on the newest SolidCraft. Until then the file opens as its exact solid.
+Nothing is open.
 
-Answered (owner, 2026-12-29), in force:
+### Answered, in force
 
-- No features the designer never made (extra chamfers across a corner, a second pattern): the six
-  Alu C channels (VEX) stay exact solids; the three `Soft Jaw` files have SolidCraft's own flat corner now.
-- One Inventor feature may be written as the steps SolidCraft needs for it: "Cut Across Bend" as unfold, cut,
-  refold, with the loss item `cut-across-bends`. Built (`docs/inventor/MAPPING.md` "Cut across the bends").
-- The two stored solids SolidCraft no longer measures are reported, each as its one failing face: #43650
-  (`472-1111.ipt`, THOR) and #43651 (`2.75 Omni.ipt`, VEX). Until they are fixed five assemblies count as no longer exact.
-
-Taken, and can be undone:
-
-- The sketch of an Inventor emboss that stands off its cylinder is moved onto the wall, where SolidCraft needs it; the
-  report names it (`sketch-onto-wall`). 28 parts have their history by it (the Capacitor files, `472-7360.ipt`).
-- A Fusion fillet with a tangency weight or a chord length, which SolidCraft's fillet does not have, is not written as a
-  sketch and a cut along each edge: that would be features the designer never made. Such components stay exact solids. Tried on the
-  local branch `parked-fillet-conic`: one component more with its history (`gt2-test` of `the-circuit-graver-ii v42.f3z`), no file whole.
-- Fusion's full run gives each file 900 s instead of 300, so that the largest designs (the
-  `PrintNC V4` files) are measured and not kept as timeouts: the plugin sets a user no limit
-  either. It can make that run up to about four hours longer.
-- One Fusion fillet with hollow and outer edges may be written as two
-  fillets, its own edges at its own radius, the hollow ones first, for SolidCraft builds the stored solid only in
-  that order (`Arm Steering left v26`, `right v15`); the report names it (`hollow-edges-first`).
-- Where SolidCraft builds a Fusion step's stored solid only from a slightly other wording of it, the step is
-  written so and the report names it: a face taken away with a picked one is picked too
-  (`delete-face-more`), a pattern of faces takes the faces that close them (`pattern-faces-more`), an extrude
-  whose sketch has a curve twice takes its regions' outline as plain curves that no longer follow the sketch (`doubled-outlines`), an emboss round a cylinder has its profile in a
-  copy of the sketch that touches the wall (`emboss-wrapped`), a loft between a circle and an outline of
-  several pieces has connectors that pair the two as the file does (`loft-pairing`), a fillet or chamfer does not
-  name a picked edge that Fusion left sharp (`picked-edges-left-sharp`). A step that changed nothing is left
-  out (`cut-of-nothing`, `split-face-nothing`).
+- Two more reports to SolidCraft are allowed (owner, 2026-12-30), each only once the fault is seen on the newest SolidCraft,
+  with a small design of our own and no third-party data: "unknown profile" for a region in the corner between two circles
+  and a conic (Extrude11 of `Minolta 2006-3309-2 v9.f3d`), and a pattern or mirror of an extrude that starts on a cylinder
+  starting each copy level, without a warning (C-Pattern1 of `Tire.f3d`). Until SolidCraft builds them the two files open as their exact
+  solids. Any other report needs the owner's word.
+- No features the designer never made (owner, 2026-12-29): the six Alu C channels (VEX) and the Fusion fillets with a
+  tangency weight or a chord length stay exact solids (the attempt is the local branch `parked-fillet-conic`).
+- The choices of wording stay as they are (owner, 2026-12-30), each named in the import's report: `sketch-onto-wall`,
+  `cut-across-bends` (`docs/inventor/MAPPING.md`), `hollow-edges-first` and the other rewordings of a Fusion step
+  (`docs/fusion/MAPPING.md`).
+- Fusion's full run gives each file 900 s (owner, 2026-12-30).
+- #43650 (`472-1111.ipt`, THOR) and #43651 (`2.75 Omni.ipt`, VEX) are reported: until they are fixed five assemblies
+  count as no longer exact.
 
 ## Where it stands
 
