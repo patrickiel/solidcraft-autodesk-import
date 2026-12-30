@@ -135,6 +135,7 @@ impl Loss {
             "profile-sliver" => "Thin region left out of a profile",
             "pattern-points" => "Pattern no longer follows the points of its sketch",
             "pattern-count" => "Pattern count no longer follows its parameter",
+            "sketch-onto-wall" => "Sketch moved onto the wall it is wrapped around",
             "coil-as-sweep" => "Coil with flat ends carried over as a sweep along a drawn path",
             "coil-turns" => "A coil's number of turns no longer follows its parameter",
             "bend-as-extrude" => "Bend between two plates carried over as an extrude",
@@ -1178,13 +1179,27 @@ impl Wall {
         (radius - self.radius).abs() < 1e-6 && across(axis) < 1e-9 && across(off) < 1e-6
     }
 
-    /// Finds the wall among the `faces` of each body; `None` when none or several fit.
+    /// Finds the wall among the `faces` of each body; `None` when none or several fit. Of
+    /// several pieces of the cylinder it is the one at the height of `at`.
     pub fn find(&self, faces: &[(String, Vec<serde_json::Value>)]) -> Option<(String, String)> {
-        let mut found = faces.iter().flat_map(|(body, faces)| {
-            let fit = faces.iter().filter(|f| self.is(f));
-            fit.filter_map(move |f| Some((body.clone(), f["name"].as_str()?.to_string())))
-        });
-        found.next().filter(|_| found.next().is_none())
+        let fit: Vec<(&String, &serde_json::Value)> = faces
+            .iter()
+            .flat_map(|(body, faces)| faces.iter().filter(|f| self.is(f)).map(move |f| (body, f)))
+            .collect();
+        let mut found = fit.iter().filter(|(_, f)| fit.len() == 1 || self.reaches(f));
+        let (body, face) = found.next().filter(|_| found.next().is_none())?;
+        Some(((*body).clone(), face["name"].as_str()?.to_string()))
+    }
+
+    /// Whether a piece of the cylinder, by its area and its middle, is as long at least that
+    /// it holds the height of `at` (a groove divides the wall in two).
+    fn reaches(&self, face: &serde_json::Value) -> bool {
+        let Some(area) = face["area"].as_f64() else { return false };
+        let middle: Option<Vec<f64>> =
+            (0..3).map(|i| face["centroid"].get(i)?.as_f64()).collect();
+        let Some(middle) = middle else { return false };
+        let off: f64 = (0..3).map(|i| (middle[i] - self.at[i]) * self.axis[i]).sum();
+        off.abs() < area / (4.0 * std::f64::consts::PI * self.radius)
     }
 }
 
@@ -1715,5 +1730,34 @@ pub(crate) mod tests {
             direction,
         }));
         part
+    }
+
+    /// A groove divides a wall in two: the piece that holds the height of the point is taken,
+    /// and none when the point lies in the groove.
+    #[test]
+    fn the_piece_of_a_wall_at_its_height_is_found() {
+        let piece = |name: &str, from: f64, to: f64| {
+            serde_json::json!({
+                "name": name,
+                "area": 2.0 * std::f64::consts::PI * 5.0 * (to - from),
+                "centroid": [0.0, 0.0, (from + to) / 2.0],
+                "cylinder": { "origin": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "radius": 5.0 },
+            })
+        };
+        let faces =
+            [("Body1".to_string(), vec![piece("low", 0.0, 10.0), piece("high", 12.0, 30.0)])];
+        let found = |z: f64| {
+            let wall = Wall {
+                at: [5.0, 0.0, z],
+                centre: [0.0; 3],
+                axis: [0.0, 0.0, 1.0],
+                radius: 5.0,
+                named: None,
+            };
+            wall.find(&faces).map(|(_, face)| face)
+        };
+        assert_eq!(found(4.0).as_deref(), Some("low"));
+        assert_eq!(found(20.0).as_deref(), Some("high"));
+        assert_eq!(found(11.0), None);
     }
 }

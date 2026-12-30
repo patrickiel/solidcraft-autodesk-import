@@ -652,6 +652,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   sketch x is the arc length at the wall and the sides stand square to it. From a plane 18 or
   48 mm off a wall of 50 mm the sides are not square and a profile of 10 mm covers 10.017 mm at
   the wall and 9.10 at 55 mm (measured as arc at 50 mm).
+- **The seam of an extruded circle lies at the +x of its sketch**, and `solid.emboss` refuses a
+  profile across it ("profile crosses an edge of the cylindrical face (a cut's, a seam's or an
+  endcap's)"). An `emboss` cannot be patterned or mirrored either.
 
 ### Bodies
 

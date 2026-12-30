@@ -1355,6 +1355,11 @@ the 83 parts that lose nothing else.
   the angle height/3 mm, to 1e-9 mm (a radius of 2.95 or 3.05 is off by 0.025 mm). The floors lie
   at radius 2.95 and the sides are radial: each of their 70 corners has one of the wall at its
   own angle.
+- The sketch may stand far off the wall: 7.5 mm in `PI Ashcroft TC 1.5in.ipt`, 5 in
+  `Battery.ipt`, 56 in `Diet Coke.ipt`, 647.7 in a `Fuselage.ipt`. In `shoulder.ipt` it lies
+  inside the cylinder, and which side is meant is not known.
+- The face of property 9 may stand for several faces of the solid, pieces of one cylinder after a
+  Split or a cut (8 in the `Capacitor … UF.ipt`): the emboss goes on that cylinder.
 - Which side of the wall: the one the sketch's plane touches (`472-7320 Upper Tibia Load Cell
   Blank.ipt`, whose centre of mass tells the sides apart).
 
