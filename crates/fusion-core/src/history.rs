@@ -14300,7 +14300,7 @@ fn is_base(group: &str) -> bool {
 /// or a join or cut may stand before a body it does not name, for there is a base feature or
 /// more than one feature that makes a new body.
 fn finds_bodies(design: &Design, list: &[u64]) -> bool {
-    list.iter().any(|f| is_imported(design.group(*f)) || matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | UNFOLD | REFOLD | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER | PATCH | STITCH))
+    list.iter().any(|f| is_imported(design.group(*f)) || matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | UNFOLD | REFOLD | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER | OFFSET_FACES | PATCH | STITCH))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
 }
 
@@ -23730,6 +23730,10 @@ mod tests {
         assert!(!asked(&derived, &[10]));
         let second = [(EXTRUDE, 91, sweep(false, 4, &[&[], &[], &[]], 0))];
         assert!(asked(&second, &[10, 91]));
+        // `Four Button Module.f3d`, `Button`: a face offset names the body of the one extrude
+        let faces = [(OFFSET_FACES, 92, vec![0, 0])];
+        assert!(asked(&faces, &[10, 92]));
+        assert!(!asked(&faces, &[10]));
     }
 
     /// `Iteration 1.f3z`, `1st stage planet carrier`: Extrude4 cuts the hub out of the body
