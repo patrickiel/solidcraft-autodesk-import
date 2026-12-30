@@ -782,6 +782,62 @@ fn middle_of_profile(outer: &[Vec<V2>], frame: &Frame, origin: V3, up: V3) -> Op
     (a.is_finite() && u.is_finite()).then(|| add(origin, add(mul(across, a), mul(up, u))))
 }
 
+/// Where a copy of a pattern or a mirror has a point of the original.
+type Copied = Box<dyn Fn(V3) -> V3>;
+
+/// Points of the region of the cut `b` with the point `pick` in it: that one first, then one
+/// just inside each corner of its outline, then a grid over it.
+fn points_of_region(b: &Built, pick: V2) -> Vec<V2> {
+    let inside = |p: V2| {
+        b.outer.iter().any(|l| crate::geom::inside(l, p))
+            && !b.holes.iter().any(|l| crate::geom::inside(l, p))
+    };
+    let size = |l: &[V2]| {
+        l.iter().fold([[f64::MAX; 2], [f64::MIN; 2]], |[lo, hi], p| {
+            [[0, 1].map(|i| lo[i].min(p[i])), [0, 1].map(|i| hi[i].max(p[i]))]
+        })
+    };
+    let area = |l: &[V2]| {
+        let [lo, hi] = size(l);
+        (hi[0] - lo[0]) * (hi[1] - lo[1])
+    };
+    // the smallest loop around the point is its region's
+    let around = b.outer.iter().filter(|l| crate::geom::inside(l, pick));
+    let Some(outer) = around.min_by(|a, b| area(a).total_cmp(&area(b))) else {
+        return Vec::new();
+    };
+    let [lo, hi] = size(outer);
+    const GRID: usize = 16;
+    let grid = (0..GRID * GRID)
+        .map(|k| [k % GRID, k / GRID].map(|n| (n as f64 + 0.5) / GRID as f64))
+        .map(|t| [0, 1].map(|i| lo[i] + t[i] * (hi[i] - lo[i])));
+    let corners = outer
+        .iter()
+        .map(|v| [0, 1].map(|i| v[i] + 0.01 * (pick[i] - v[i])));
+    std::iter::once(pick)
+        .chain(corners)
+        .chain(grid)
+        .filter(|&p| crate::geom::inside(outer, p) && inside(p))
+        .collect()
+}
+
+/// Whether the region of the cut `b` with the `points` meets none of `bodies` (as they were
+/// before the cut), asked along its depth at each. A line that grazes a face the region ends
+/// at tells nothing; the first has to run in the air.
+fn cuts_air(bodies: &Bodies, b: &Built, points: &[V2]) -> bool {
+    let Some(frame) = &b.frame else { return false };
+    let deep = b.high - b.low;
+    !points.is_empty()
+        && points.iter().enumerate().all(|(k, p)| {
+            match bodies.start(frame.world(p[0], p[1], b.low), frame.normal, 1e-3) {
+                Start::Air { enters: None, .. } => true,
+                Start::Air { enters: Some(d), .. } => d > deep - 1e-3,
+                Start::Hidden(_) => k > 0,
+                _ => false,
+            }
+        })
+}
+
 /// A loop of a profile as a polygon, when its pieces join.
 fn polygon(pieces: &[Piece]) -> R<Vec<V2>> {
     let mut poly: Vec<V2> = Vec::new();
@@ -4856,6 +4912,86 @@ impl<'a> Converter<'a> {
             what,
             kind,
         })
+    }
+
+    /// Whether the material an extrude made reaches the height `end` over its whole profile:
+    /// just before that plane no corner of the profile lies in the air of the file's body
+    /// after the step. A join through all that Inventor trims to the outside of the body
+    /// (`TARM13.ipt` `Extrusion33`) does not.
+    fn filled(&self, number: u32, frame: &Frame, b: &Built, end: f64) -> bool {
+        let Some(index) = self.m.get(number).and_then(|r| r.index) else {
+            return false;
+        };
+        let around = self.around_of(index);
+        let Ok(around) = around.as_ref().as_ref() else {
+            return false;
+        };
+        let bodies = Bodies::of(&around.after);
+        let at = end - 1e-3 * end.signum();
+        b.outer.iter().all(|outer| {
+            let Some(pick) = b.picks.iter().find(|&&p| crate::geom::inside(outer, p)) else {
+                return false;
+            };
+            outer.iter().all(|v| {
+                let p = [0, 1].map(|i| v[i] + 0.01 * (pick[i] - v[i]));
+                !crate::geom::inside(outer, p)
+                    || !matches!(
+                        bodies.start(frame.world(p[0], p[1], at), frame.normal, 1e-3),
+                        Start::Air { .. }
+                    )
+            })
+        })
+    }
+
+    /// How far along the normal of `frame` the walls reach that the extrude `number` made in
+    /// its own step of the stored solid's history, on the side `towards` (+1 along the normal,
+    /// -1 against it): a plane there is behind every face they end on. Where they end on
+    /// curved edges a little further, for what lies between the points asked. Docs: MAPPING.md
+    /// "Extrude" (extent 4).
+    fn step_past(&self, number: u32, frame: &Frame, towards: i32) -> Option<f64> {
+        let index = self.m.get(number)?.index?;
+        let around = self.around_of(index);
+        let around = around.as_ref().as_ref().ok()?;
+        if !around.left_out.is_empty() || towards == 0 {
+            return None;
+        }
+        let side = f64::from(towards.signum());
+        let h = |p: V3| side * dot(sub(p, frame.origin), frame.normal);
+        let (mut far, mut more) = (0.0f64, 0.0f64);
+        for s in &around.after {
+            for f in &s.faces {
+                let wall = f.made.iter().any(|n| {
+                    n.makers.len() == 1 && n.makers[0].0 == index && n.kind & 16 != 0
+                });
+                if !wall {
+                    continue;
+                }
+                for l in &f.loops {
+                    let crate::brep::Loop::Edges(es) = l else {
+                        continue;
+                    };
+                    for &(e, _) in es {
+                        let points = crate::winding::edge_points(s, e)?;
+                        let heights = points.iter().map(|&p| h(p));
+                        let (lo, hi) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |r, v| {
+                            (r.0.min(v), r.1.max(v))
+                        });
+                        far = far.max(hi);
+                        let curved =
+                            !matches!(s.curves[s.edges[e].curve], crate::brep::Curve::Line { .. });
+                        if curved && hi - lo > 1e-6 {
+                            let long: f64 = points
+                                .windows(2)
+                                .map(|w| dot(sub(w[1], w[0]), sub(w[1], w[0])).sqrt())
+                                .sum();
+                            more = more.max(hi + 2e-3 * long);
+                        }
+                    }
+                }
+            }
+        }
+        let far = far.max(more);
+        (far > 1e-6).then_some(side * far)
     }
 
     /// Where the walls that the extrude `number` made in its own step of the stored solid's
@@ -11899,7 +12035,76 @@ impl<'a> Converter<'a> {
                     (Ok(StepEnd::Flat(_)), _) => {
                         why_not = Some("its walls end in its sketch plane in the file".to_string())
                     }
-                    (Err(why), _) => why_not = Some(why),
+                    (Err(why), pick) => {
+                        let past = if symmetric {
+                            None
+                        } else {
+                            self.step_past(number, &frame, b.sign)
+                        };
+                        match (past, pick) {
+                            (Some(h), Some(pick)) => {
+                                direction = if (b.sign < 0) != st.flip {
+                                    Direction::Negative
+                                } else {
+                                    Direction::Positive
+                                };
+                                range = Some((h.min(0.0), h.max(0.0)));
+                                to =
+                                    Some(vec3(frame.world(self.beside(&frame, &b), pick[1], h)));
+                                extent_loss = Some(format!(
+                                    "{name} ends at the next face of the body, and where that is cannot be given to SolidCraft ({why}); it now ends in a plane at the farthest place its walls reach in the file, {} mm from sketch {}, and no longer follows the body",
+                                    num(h.abs()),
+                                    st.name
+                                ));
+                            }
+                            _ => why_not = Some(why),
+                        }
+                    }
+                }
+            }
+            // 5: through all. Material goes no further than the walls the file shows, where
+            // SolidCraft goes on to the end of the body (MAPPING.md "Extrude")
+            if extent == Some(5)
+                && self.body.is_some()
+                && matches!(operation, Operation::New | Operation::Join)
+            {
+                let (low, high) = self.body_range(&frame);
+                let up = self.step_past(number, &frame, 1);
+                let down = self.step_past(number, &frame, -1);
+                let ends = if symmetric {
+                    (down.zip(up))
+                        .filter(|(d, u)| d - low > 1e-3 || high - u > 1e-3 || (d + u).abs() > 1e-3)
+                } else if b.sign < 0 {
+                    down.filter(|d| d - low > 1e-3).map(|d| (0.0, d))
+                } else {
+                    up.filter(|u| high - u > 1e-3).map(|u| (0.0, u))
+                };
+                let ends = ends.filter(|&(start, end)| {
+                    self.filled(number, &frame, &b, end) && (!symmetric || self.filled(number, &frame, &b, start))
+                });
+                if let (Some((start, end)), Some(pick)) = (ends, b.picks.first()) {
+                    let beside = self.beside(&frame, &b);
+                    if symmetric {
+                        b.sign = 1;
+                        from = Some(vec3(frame.world(beside, pick[1], start)));
+                    }
+                    direction = if (b.sign < 0) != st.flip {
+                        Direction::Negative
+                    } else {
+                        Direction::Positive
+                    };
+                    range = Some((start.min(end), start.max(end)));
+                    to = Some(vec3(frame.world(beside, pick[1], end)));
+                    extent_loss = Some(format!(
+                        "{name} goes through all of the body, and SolidCraft would add material past the last face it meets; it now ends in {} where its walls end in the file ({} mm from sketch {}) and no longer follows the body",
+                        if symmetric { "two planes" } else { "a plane" },
+                        if symmetric {
+                            format!("{} and {}", num(start), num(end))
+                        } else {
+                            num(end.abs()).to_string()
+                        },
+                        st.name
+                    ));
                 }
             }
             if to.is_none() {
@@ -14194,6 +14399,134 @@ impl<'a> Converter<'a> {
         Ok(sources)
     }
 
+    /// The parts of the cuts `features` that remove nothing where they stand, when the last body
+    /// has material where one of their `copies` would have cut: in the file the pattern or
+    /// mirror made no copy of them (FORMAT.md "Patterns"). A hole of several that drills air is taken from `sources`; a
+    /// region of an extrude in the air is taken from its profile. Never the last one: a source
+    /// with no part that cuts stays as it is.
+    fn sources_that_cut(
+        &mut self,
+        features: &[u32],
+        sources: &mut Vec<String>,
+        name: &str,
+        copies: &[Copied],
+    ) {
+        let Some(last) = self.solid.map(|s| Bodies::of(std::slice::from_ref(s))) else {
+            return;
+        };
+        // whether the last body has material where a copy would have cut from `at` along `dir`,
+        // no farther than `deep`
+        let uncut = |at: V3, dir: V3, deep: f64| {
+            copies.iter().any(|to| {
+                let there = to(at);
+                match last.start(there, sub(to(add(at, dir)), there), 1e-3) {
+                    Start::Inside | Start::Face => true,
+                    Start::Air { enters: Some(d), .. } => d < deep - 1e-3,
+                    _ => false,
+                }
+            })
+        };
+        for &f in features {
+            let Some(index) = self.m.get(f).and_then(|r| r.index) else {
+                continue;
+            };
+            let Some(b) = self.built(f) else { continue };
+            if b.operation != Some(Operation::Cut) && b.kind != Kind::Hole {
+                continue;
+            }
+            let names: Vec<String> = [&b.name].into_iter().chain(&b.more).cloned().collect();
+            if names.len() < 2 && b.picks.len() < 2 {
+                continue;
+            }
+            let around = self.around_of(index);
+            let Ok(around) = around.as_ref().as_ref() else {
+                continue;
+            };
+            if !around.left_out.is_empty() || around.before.is_empty() {
+                continue;
+            }
+            let bodies = Bodies::of(&around.before);
+            if names.len() > 1 {
+                let air: Vec<String> = self
+                    .out
+                    .steps
+                    .iter()
+                    .filter_map(|s| match s {
+                        Step::Hole(h) if names.contains(&h.name) => {
+                            let start = bodies.start(h.position, h.direction, 1e-3);
+                            let nothing = Start::Air { enters: None, beside: false };
+                            let wide = match &h.form {
+                                HoleForm::Plain => &h.diameter,
+                                HoleForm::Counterbore { diameter, .. }
+                                | HoleForm::Countersink { diameter, .. } => diameter,
+                            };
+                            let mut all = self.m.records().map(|r| r.number);
+                            let d = all.find(|&r| self.parameter(r) == Some(wide.as_str()))?;
+                            let d = self.parameter_value(d)? * 10.0;
+                            (start == nothing
+                                && uncut(h.position, h.direction, 0.0)
+                                && bodies.start(h.position, h.direction, d / 2.0) == nothing)
+                                .then(|| h.name.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                if air.is_empty() || !sources.iter().any(|s| !air.contains(s)) {
+                    continue;
+                }
+                sources.retain(|s| !air.contains(s));
+                self.lose(
+                    "info",
+                    name,
+                    format!(
+                        "of the holes, {} drill(s) no material, and the file makes no copy of \
+                         that: {name} does not repeat it",
+                        air.join(", ")
+                    ),
+                    "pattern-idle",
+                );
+                continue;
+            }
+            let Some(b) = self.built(f) else { continue };
+            let Some(frame) = &b.frame else { continue };
+            let deep = b.high - b.low;
+            let idle = b.picks.iter().map(|&p| {
+                let points = points_of_region(b, p);
+                cuts_air(&bodies, b, &points)
+                    && points
+                        .iter()
+                        .any(|p| uncut(frame.world(p[0], p[1], b.low), frame.normal, deep))
+            });
+            let idle: Vec<bool> = idle.collect();
+            let of = b.name.clone();
+            let count = idle.iter().filter(|&&i| i).count();
+            if count == 0 || count == idle.len() {
+                continue;
+            }
+            let step = self.out.steps.iter_mut().find_map(|s| match s {
+                Step::Extrude(x)
+                    if x.name == of && x.taper.is_none() && x.profiles.len() == idle.len() =>
+                {
+                    Some(x)
+                }
+                _ => None,
+            });
+            let Some(step) = step else { continue };
+            let mut keep = idle.iter().map(|i| !i);
+            step.profiles.retain(|_| keep.next().unwrap_or(true));
+            self.lose(
+                "degraded",
+                &of,
+                format!(
+                    "{count} region(s) of the profile of {of} cut nothing, and the file makes no \
+                     copy of them in {name}; they are left out of the profile, as SolidCraft would \
+                     copy them"
+                ),
+                "pattern-idle",
+            );
+        }
+    }
+
     /// A sketch driven pattern (FORMAT.md "Patterns", *A copy at each point of a sketch*;
     /// MAPPING.md "Patterns"): its points as the rows of a rectangular pattern.
     fn sketch_pattern(
@@ -14304,7 +14637,14 @@ impl<'a> Converter<'a> {
                 }
             }
         }
-        let sources = self.pattern_sources(features, name)?;
+        let mut sources = self.pattern_sources(features, name)?;
+        let copied: Vec<Copied> = steps
+            .iter()
+            .map(|&s| (along(s), hypot(s[0], s[1])))
+            .filter(|&(_, far)| far > 1e-6)
+            .map(|(o, _)| Box::new(move |p| add(p, o)) as Copied)
+            .collect();
+        self.sources_that_cut(features, &mut sources, name, &copied);
         let mut offsets = vec![[0.0; 3]];
         let mut made = Vec::new();
         for (step, count) in rows {
@@ -14370,7 +14710,7 @@ impl<'a> Converter<'a> {
         } else {
             None
         };
-        let sources = match solids {
+        let mut sources = match solids {
             Some(_) => Vec::new(),
             None => self.pattern_sources(features, name)?,
         };
@@ -14445,6 +14785,7 @@ impl<'a> Converter<'a> {
                 .collect()
         };
         let mut reach: Vec<V3> = Vec::new();
+        let mut copied: Vec<Copied> = Vec::new();
         // how many places the pattern has along each direction, and whether its left-out
         // copies can be counted off along them
         let mut places = [1, 1];
@@ -14510,17 +14851,17 @@ impl<'a> Converter<'a> {
             } else {
                 1.0
             };
+            for i in 1..copies.min(720) {
+                let t = sign * step * place(i, centred);
+                copied.push(Box::new(move |p| {
+                    let r = sub(p, origin);
+                    let along = mul(direction, dot(r, direction));
+                    let (u, v) = (sub(r, along), cross(direction, sub(r, along)));
+                    add(origin, add(along, add(mul(u, t.cos()), mul(v, t.sin()))))
+                }));
+            }
             for &corner in &repeated {
-                let r = sub(corner, origin);
-                let along = mul(direction, dot(r, direction));
-                let (u, v) = (sub(r, along), cross(direction, sub(r, along)));
-                for i in 1..copies.min(720) {
-                    let t = sign * step * place(i, centred);
-                    reach.push(add(
-                        origin,
-                        add(along, add(mul(u, t.cos()), mul(v, t.sin()))),
-                    ));
-                }
+                reach.extend(copied.iter().map(|to| to(corner)));
             }
             PatternKind::Circular {
                 origin: vec3(origin),
@@ -14541,6 +14882,7 @@ impl<'a> Converter<'a> {
             }
             let mut rows = Vec::new();
             let mut offsets = vec![[0.0; 3]];
+            let mut all = vec![[0.0; 3]];
             for d in 0..2 {
                 if tail[k + d] == 0 {
                     counted &= d == 1;
@@ -14609,6 +14951,10 @@ impl<'a> Converter<'a> {
                 // the outermost copies: the last, and with copies on both sides the one before it
                 let far = |i: u32| mul(direction, 10.0 * step * place(i, centred));
                 let ends = [far(copies - 1), far(copies.saturating_sub(2))];
+                all = all
+                    .iter()
+                    .flat_map(|&o| (0..copies.min(720)).map(move |i| add(o, far(i))))
+                    .collect();
                 offsets = offsets
                     .iter()
                     .flat_map(|&o| [o, add(o, ends[0]), add(o, ends[1])])
@@ -14622,6 +14968,9 @@ impl<'a> Converter<'a> {
             }
             for &corner in &repeated {
                 reach.extend(offsets.iter().map(|&o| add(corner, o)));
+            }
+            for o in all.into_iter().skip(1).take(720) {
+                copied.push(Box::new(move |p| add(p, o)));
             }
             let mut rows = rows.into_iter();
             let Some(first) = rows.next() else {
@@ -14655,6 +15004,10 @@ impl<'a> Converter<'a> {
                 ),
                 "pattern-skipped",
             );
+        }
+        // a place left out has material for that reason alone
+        if left_out.is_empty() {
+            self.sources_that_cut(features, &mut sources, name, &copied);
         }
         self.copies_join(&sources);
         self.copies_named(name, &sources);
@@ -15235,6 +15588,9 @@ impl<'a> Converter<'a> {
         };
         let normal = unit(cross(*dir_u, *dir_v))?;
         let origin = mul(*origin, 10.0);
+        let image: Copied =
+            Box::new(move |p| sub(p, mul(normal, 2.0 * dot(sub(p, origin), normal))));
+        self.sources_that_cut(features, &mut sources, name, &[image]);
         let mut named = None;
         if dot(origin, normal).abs() < 1e-9 {
             for (key, axis) in [
@@ -15480,6 +15836,65 @@ impl<'a> Converter<'a> {
         Ok((end + radius / 5.0).min(room))
     }
 
+    /// For each of the `centres` whether the body has the drill point of the hole there before
+    /// the hole is made ([`drill::drill_point`]); `false` where that is not told.
+    fn drill_points(
+        &self,
+        number: u32,
+        centres: &[V3],
+        direction: V3,
+        deep: f64,
+        bore: f64,
+        angle: f64,
+    ) -> Vec<bool> {
+        let told = || {
+            let around = self.around_of(self.m.get(number)?.index?);
+            let around = around.as_ref().as_ref().ok()?;
+            let long = bore / (angle / 2.0).tan();
+            Some(
+                centres
+                    .iter()
+                    .map(|&c| {
+                        let end = add(c, mul(direction, deep));
+                        drill::drill_point(&around.before, end, direction, bore, long)
+                    })
+                    .collect(),
+            )
+        };
+        told().unwrap_or_else(|| vec![false; centres.len()])
+    }
+
+    /// How far (mm) the hole `number`, whose start is extended, goes along `back` from its
+    /// plane: to the first place where its circle meets no material, which its step in the
+    /// file shows: past the wall it left there, or 0 where it left none and there is air.
+    /// `None` when nothing of the body follows behind that place or it is not told: then
+    /// through all is the same, or the best there is. Docs: FORMAT.md "Hole" (extended start).
+    fn hole_back(&self, number: u32, centres: &[V3], back: V3, radius: f64) -> Option<f64> {
+        let around = self.around_of(self.m.get(number)?.index?);
+        let around = around.as_ref().as_ref().ok()?;
+        if !around.left_out.is_empty() || around.after.is_empty() {
+            return None;
+        }
+        let after = Bodies::of(&around.after);
+        let (mut end, mut room) = (0.0f64, f64::INFINITY);
+        for &centre in centres {
+            let wall = drill::wall_end(&around.after, centre, back, radius).unwrap_or(0.0);
+            let free = after
+                .room(add(centre, mul(back, wall)), back, radius)
+                .ok()?;
+            end = end.max(wall);
+            room = room.min(wall + free / 2.0);
+        }
+        if room.is_infinite() || room <= end {
+            return None;
+        }
+        Some(if end > 0.0 {
+            (end + radius / 5.0).min(room)
+        } else {
+            0.0
+        })
+    }
+
     /// The circles of a hole made as cuts, about its centres: drawn into its sketch when
     /// that holds no curve that bounds a region (a circle would divide the regions an
     /// earlier feature picked), otherwise into a sketch of the hole's own in the same
@@ -15664,6 +16079,7 @@ impl<'a> Converter<'a> {
         let spotface = kind == Some(3);
         // how deep a blind hole is, mm
         let deep = (value(2) + if spotface { value(4) } else { 0.0 }) * 10.0;
+        let tip_value = value(6);
         let start = centres[0];
 
         let blind = |i: usize| {
@@ -15767,6 +16183,13 @@ impl<'a> Converter<'a> {
                         )
                     })
                 });
+        // an extended start stops at the first free place; both ways goes through all
+        let stop = if back && !both {
+            self.hole_back(number, &centres, mul(direction, -1.0), widest)
+        } else {
+            None
+        };
+        let back = back && stop != Some(0.0);
         let mut starts = match &points {
             // within its widest cylinder: what stands beside a counterbore counts too
             Some(_) if form != HoleForm::Plain => {
@@ -15830,7 +16253,7 @@ impl<'a> Converter<'a> {
                 } else {
                     Direction::Positive
                 },
-                distance: None,
+                distance: stop.map(text),
                 distance2: None,
                 to: None,
                 from: None,
@@ -15918,12 +16341,21 @@ impl<'a> Converter<'a> {
                         None,
                     ));
                 }
-                if let Some(tip) = &tip_angle {
+                let mut tips = at.clone();
+                if tip_angle.is_some() {
+                    // a drill point the body has already is not cut: SolidCraft would take
+                    // its volume away a second time
+                    let there = self.drill_points(number, &centres, direction, deep, bore, tip_value);
+                    let mut there = there.iter();
+                    tips.retain(|_| !there.next().is_some_and(|t| *t));
+                }
+                let there = at.len() - tips.len();
+                if let (Some(tip), false) = (&tip_angle, tips.is_empty()) {
                     // the drill point: a cut that narrows to nothing from where the bore ends
                     b.more.push(format!("{name}_{}", steps.len() + 1));
                     steps.push(step(
                         b.more[b.more.len() - 1].clone(),
-                        at.clone(),
+                        tips.clone(),
                         Some(format!("{diameter} / 2 / tan({tip} / 2)")),
                         Some(vec3(add(start, mul(direction, deep)))),
                         Some(format!("-{tip} / 2")),
@@ -15940,7 +16372,7 @@ impl<'a> Converter<'a> {
                     ));
                 }
                 self.out.steps.extend(steps);
-                let what = match (b.more.len(), &tip_angle) {
+                let what = match (b.more.len(), tip_angle.as_ref().filter(|_| !tips.is_empty())) {
                     (0, _) => "a cut of circles of its diameter".to_string(),
                     (n, None) => format!("{} cuts of circles of its diameters", n + 1),
                     (n, Some(_)) => format!(
@@ -15964,6 +16396,18 @@ impl<'a> Converter<'a> {
                     ),
                     "hole-as-cut",
                 );
+                if there > 0 {
+                    self.lose(
+                        "degraded",
+                        name,
+                        format!(
+                            "the drill point of {name} is not cut at {there} of its {} centres: \
+                             the body has it there already, from an earlier feature",
+                            at.len()
+                        ),
+                        "hole-as-cut",
+                    );
+                }
                 self.lose_thread(number, name);
                 self.built.push((number, b));
                 return Ok(());
@@ -16409,6 +16853,31 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_region_beside_the_body_cuts_air() {
+        // a block 20 x 20 x 7, from x = 10 on only 3 high
+        let bodies = Bodies::of(&[crate::drill::tests::stepped()]);
+        let mut b = Built::new("Cut", Kind::Extrude);
+        b.frame = Some(Frame {
+            origin: [0.0; 3],
+            x: [1.0, 0.0, 0.0],
+            y: [0.0, 1.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+        });
+        let square = |x: f64, y: f64| {
+            vec![[x, y], [x + 4.0, y], [x + 4.0, y + 4.0], [x, y + 4.0]]
+        };
+        b.outer = vec![square(20.0, 5.0), square(14.0, 5.0), square(18.0, 12.0)];
+        let air = |b: &Built, pick| cuts_air(&bodies, b, &points_of_region(b, pick));
+        (b.low, b.high) = (-1.0, 9.0);
+        assert!(air(&b, [22.0, 7.0]), "against the side face");
+        assert!(!air(&b, [16.0, 7.0]), "through the block");
+        assert!(!air(&b, [21.0, 14.0]), "half over the side");
+        // over the low half of the block it cuts nothing until it reaches 3
+        (b.low, b.high) = (3.5, 9.0);
+        assert!(air(&b, [16.0, 7.0]));
+    }
 
     #[test]
     fn a_loop_is_the_same_whichever_way_round_it_runs() {

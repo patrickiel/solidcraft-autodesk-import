@@ -837,6 +837,14 @@ The points are then converted into the frame of the SolidCraft sketch. No region
 - extent 1 or 2 → `distance` = the parameter's name; extent 5 → `through_all: true` (in the
   document with `through_all_to_corner: true`, as SolidCraft's own command writes it: without it a
   join can end elsewhere, `cage2table-mount-M4(top)-M6(bottom)-H50mm.ipt` Extrusion5).
+  A join or a new body through all goes no further in the file than the last face it meets,
+  where SolidCraft goes on to the end of the body (a symmetric one as far to both sides).
+  Where the body's box reaches past the walls the file shows (`step_past`), and just before
+  that end every corner of the profile lies in the file's material (`filled`) → `to` = the
+  plane there, symmetric `from` and `to`, loss `extrude-extent` (degraded): `Diffuser
+  Nozzle.ipt`, `Lifting frame.ipt` `Extrusion5`, `Spool to Winder Transfer Gear.ipt`
+  `Extrusion3`. Where Inventor trims the material to a slanted or round outside of the body
+  the plane would leave too much, and through all stays (`TARM13.ipt` `Extrusion33`).
 - extent 1 with a second extent (property 29, FORMAT.md "A second side") → also
   `distance2` = the second distance parameter's name (document: `"distance2"` in `extent`,
   as SolidCraft saves its Two Sides extrude). `distance` runs along the direction and
@@ -942,9 +950,21 @@ The points are then converted into the frame of the SolidCraft sketch. No region
     of a cylinder lying across it gives the same body as one that runs on into the
     cylinder), and refuses a face that does not cover the profile ("the profile reaches
     past the To face"): then `feature-refused`;
-  - else through all plus loss `extrude-extent` (degraded), "NAME ends at the next face of
-    the body, and where that is cannot be given to SolidCraft (WHY); it now goes through
-    all". This is a stand-in, not a rule, and never counts as carried over: through all
+  - several faces, several heights, or a face SolidCraft would not end at the right place of
+    (WHY), and the walls are read → `to` = the plane at the farthest place the walls reach
+    (`step_past`; ending on a curved edge, 0.2 % of the edge's length further), loss
+    `extrude-extent` (degraded), "... (WHY); it now ends in a plane at the farthest place its
+    walls reach in the file, D mm from sketch S, and no longer follows the body". Between
+    the walls' ends and that plane lies material (a join) or air (a cut), so the body is the
+    same: `DDR Connector.ipt` `Extrusion11`, `Hexagonal_Shell.ipt`, `Generator.ipt`,
+    `Carburetor Housing.ipt`. Of 89 parts with a stand-in (215 with their copies) 6 (11) more are EXACT and one within
+    the tolerance, none is lost. `body.ipt` (dodo099 Transit-Mk1-3D) takes SolidCraft
+    more than 300 s with it (TIMEOUT); its history differed before and does alone. Not the same where regions of one profile end at heights with
+    something else between (`Fabrication Control Panel Support.ipt` `Extrusion3`: one extrude
+    for each region would do);
+  - else (the walls are not read) through all plus loss `extrude-extent` (degraded), "NAME
+    ends at the next face of the body, and where that is cannot be given to SolidCraft (WHY);
+    it now goes through all". This is a stand-in, not a rule, and never counts as carried over: through all
     builds another body unless nothing but material lies behind the next face (true for 11
     parts of the corpus, 8 of them spring washers `DIN 127` and `DIN 128` cut through). It does not count as
     a lost feature for what follows: fillet and chamfer picks, face picks and projections are
@@ -953,7 +973,7 @@ The points are then converted into the frame of the SolidCraft sketch. No region
     as lost improved no part. Without a body it is not carried over.
   - Of 272 corpus parts with an extent 4 and a reference, 75 rebuild equal by a face (65 of
     them socket screws whose `Slot` through all had filled more than the hole) and 8 by a
-    plane. The stand-in remains in 117 extrudes: several faces 47, a body around the step
+    plane. 117 extrudes got neither (now the farthest place or the stand-in): several faces 47, a body around the step
     that is not read 45, an earlier feature lost 11, a face made by the extrude itself 6,
     several heights 5, a face met more than once 3. SolidCraft refused 3 of the extrudes
     given a face ("nothing lies between the profile and the To object" 2, "the profile
@@ -1672,13 +1692,16 @@ starts*, below, says; a revolved cut never.
     `hole-extent` says that the end is a fixed place behind the face.
 - **Extended start** (property 27): asked backwards from the plane as *Where a hole starts*
   asks forwards, with the widest radius of the hole. Air that never ends with nothing beside
-  it at every centre → the hole as without the flag. Otherwise a cut of the widest circle,
-  backwards through all, comes first: `name_start`, its circles drawn as for the cuts below;
+  it at every centre → the hole as without the flag. Otherwise a cut of the widest circle
+  comes first, backwards to the end of the walls the bodies after the hole's step have there
+  (`drill::wall_end`, the farthest of the centres) and a fifth of the radius on, at most
+  halfway to what follows; no wall there and air at every centre → no cut; through all
+  when nothing follows behind that place or the bodies do not tell. It is `name_start`, its circles drawn as for the cuts below;
   a centre inside the material then counts as one on a face. Where the hole itself is made
   of cuts, it is one more of them (`name_<n>`). All of the body in front of the plane → that
   cut alone, under the hole's name (loss `hole-as-cut`).
 - **Both ways** (property 26; a plain hole through all) → as an extended start: what lies in
-  front of the plane goes with the same circle.
+  front of the plane goes with the same circle, always through all.
 - Either of them on a plain hole through all that was placed by other geometry → one hole that
   starts where its axis enters the body from outside (asked as *Where a hole starts* from a
   point in front of the whole body, with nothing beside the axis): SolidCraft wants the
@@ -1726,7 +1749,9 @@ starts*, below, says; a revolved cut never.
   - what hides the material where it is met: an edge, a face the axis runs in, a round face
     it runs along or touches, a face that is neither flat nor on a round cylinder or cone.
     A sphere or torus face hides only where the line meets its whole surface (the face may
-    not reach there), a spline or elliptical face over the whole stretch of its box.
+    not reach there), a spline or elliptical face over the whole stretch of its box. An
+    elliptical cylinder the axis is parallel to and does not lie on hides nothing. Open: one
+    crossed by the axis (`472-2125.ipt` `Hole5`).
   Only what lies at the centre or is the first thing behind it decides; what the axis
   meets further on does not.
   - At the centre itself: a face passed there tells both sides. With no face there, or with
@@ -1775,7 +1800,10 @@ starts*, below, says; a revolved cut never.
       - a drill point: `name_<n>`, the cut of the centres with `from` = the first centre
         moved by the depth along the direction, `distance: "<diameter> / 2 / tan(<point
         angle> / 2)"`, `taper: "-<point angle> / 2"`: the cone from the bore's end to its
-        tip. `from` is a fixed point: it does not follow the depth parameter.
+        tip. `from` is a fixed point: it does not follow the depth parameter. A centre where
+        the body before the hole has that whole cone already (`drill::drill_point`: an
+        earlier hole of the same diameter and end, `T1AKM173.ipt` `Hole2`) is left out of
+        it, with a loss of its own: SolidCraft would take the cone's volume away twice.
       The first cut keeps the hole's name (mirrors and patterns name it; the others are
       its further steps). Loss `hole-as-cut` (degraded): not a hole feature; it says when
       the sketch is the hole's own (the centres no longer follow their sketch points) and
@@ -2176,6 +2204,14 @@ feature (work plane, axis, point, UCS) leaves nothing to repeat. The mirror or p
 built from its other sources, and the loss that names the source is `degraded`
 (`mirror-source`, `pattern-source`: "... which is not carried over and leaves the body as it
 is (why); there is nothing of it to mirror"), so it is no lost feature for the plugin's rule.
+The file can leave out the copies of a part of a cut that removes nothing where the original
+stands, while SolidCraft makes them (FORMAT.md "Patterns"). A region of a cut with several, or a hole
+of a feature written as several steps, is taken as left out when it meets no material of the body
+before the cut and the stored solid has material where one of its copies would have cut. Such a
+region leaves the cut's own profile (`pattern-idle`, degraded), such a hole is not named as a
+source (`pattern-idle`, info). Not for a cut with a taper, a pattern with left-out copies, or a
+cut whose every part is idle.
+
 A source that is a lost feature stays `dropped` (`mirror-source`) or makes the whole pattern
 lost (`feature-error`); so does a mirror or pattern with no other source.
 
