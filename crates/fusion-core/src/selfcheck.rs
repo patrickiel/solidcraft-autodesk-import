@@ -1657,7 +1657,8 @@ impl Decided {
 /// first ([`hollow_first`]), then with every tangent chain off ([`History::picked_alone`]), then with the edges its picked faces have in the body as built
 /// ([`bordered_as_built`]). Before these ways, one refused or that gives other solids is asked
 /// with its patterns of faces repeating the faces themselves ([`History::faces_repeated`]). One that gives other solids and has cuts through all that remove nothing is
-/// asked first with these cuts to the other side ([`History::cuts_turned`]). Last, one refused or
+/// asked first with these cuts to the other side ([`History::cuts_turned`]), one with a loft between a circle and an outline of several
+/// pieces with the two paired as Fusion pairs them ([`History::lofts_paired`]). Last, one refused or
 /// that gives other solids is asked with the new pieces of its Splits named in another order
 /// ([`History::pieces_renamed`]).
 ///
@@ -1723,6 +1724,7 @@ fn decide_with_its_corners(candidate: import::Candidate, solids: &Value, host: &
     let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let renamed = candidate.history.as_ref().is_ok_and(|h| h.pieces_renamed().next().is_some()).then(|| candidate.clone());
     let doubled = candidate.history.as_ref().is_ok_and(|h| !h.doubled().is_empty()).then(|| candidate.clone());
+    let paired = candidate.history.as_ref().ok().and_then(History::lofts_paired).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let turnable = candidate.history.as_ref().is_ok_and(History::has_one_way_cut).then(|| candidate.clone());
     let out = decide_as_read(candidate, solids, host, keep);
     if let Some(turnable) = turnable.filter(|_| out.about["reason"] == "history-differs") {
@@ -1731,6 +1733,12 @@ fn decide_with_its_corners(candidate: import::Candidate, solids: &Value, host: &
             if second.about["outcome"] == "history" {
                 return second;
             }
+        }
+    }
+    if let Some(paired) = paired.filter(|_| out.about["reason"] == "history-differs") {
+        let second = decide_as_read(paired, solids, host, false);
+        if second.about["outcome"] == "history" {
+            return second;
         }
     }
     if let Some(faced) = faced.filter(|_| out.about["reason"] == "history-differs" || out.about["reason"] == "history-rebuild") {
@@ -2569,6 +2577,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "decals" => ("Decal not imported", "decal", "dropped"),
         "meshes" => ("Mesh features not imported", "feature", "dropped"),
         "forms" => ("Form as the solid it made", "form", "degraded"),
+        "loft-pairing" => ("Lofts paired by the way around their sections", "feature", "degraded"),
         "face-outlines" => ("Extrudes of a face as it was picked, drawn", "feature", "degraded"),
         "meshes-converted" => ("Convert Mesh as the solid it made", "feature", "degraded"),
         "combine-tools" => ("Body of a Combine as its exact solid", "body", "degraded"),
@@ -4266,6 +4275,31 @@ mod tests {
         assert_eq!(by(&h, f64::NAN, 8.0, ("Extrude1", "no body to cut")), (json!("solids"), json!("history-rebuild"), false, 1));
         // neither: the first answer stands
         assert_eq!(decided(&h, 9.0, 7.0), (json!("solids"), json!("history-differs"), false, 2));
+    }
+
+    #[test]
+    fn a_loft_that_gives_other_solids_is_paired_as_the_file_pairs_it() {
+        /// Builds `plain` mm³, and 8 mm³ from a loft with connectors.
+        struct Pairs(f64, usize);
+        impl Host for Pairs {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.1 += 1;
+                let paired = design["features"].as_array().unwrap().iter().any(|f| f["type"] == "loft" && f["connectors"].is_array());
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(if paired { 8.0 } else { self.0 }, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        h.features.push(Feature::Loft { name: "Loft1".into(), sketches: vec![0, 0], points: vec![vec![[1.0, 1.0]]; 2], connectors: vec![], operation: "cut", bodies: vec![] });
+        h.paired = vec![crate::history::pairing::Paired::of("Loft1", vec![vec![("l1".into(), 0.5), ("c1".into(), 0.25)]], vec![])];
+        for (plain, told, asked) in [(8.0, false, 1), (9.0, true, 2)] {
+            let mut host = Pairs(plain, 0);
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), false);
+            let said = got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "loft-pairing");
+            assert_eq!((got.about["outcome"].clone(), said, host.1), (json!("history"), told, asked), "{plain}");
+        }
     }
 
     #[test]

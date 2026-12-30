@@ -3627,7 +3627,7 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   **A face as a section**: `z_chain_guide.f3d` object 1070 (a cut from a square of 14 mm with
   corners of 2 mm radius to the circle of 11 mm that is the bottom of a hole) leaves
   6637.786 mm³ in the file and 6642.057 mm³ in SolidCraft, which pairs 8 pieces with one
-  circle in another way; every other step of the part adds and takes the same. Its section's copy
+  circle in another way (below); every other step of the part adds and takes the same. Its section's copy
   (counter 113) is record 44, a root face of a whole body with the selection's one tag; the
   copies alone under that tag (records 40 and 41) have one tag more and are of later picks.
   `VacuumCleanerNozzle.f3d` object 515, face to face (tags (`2`, 301) and (`1`, 305), root
@@ -3638,6 +3638,15 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   component), `ptfe_plate.f3d` 22946 (a cut whose second section has a circle within:
   SolidCraft builds it, but not the fillets in front of it). `entire assembly v5.f3z` 2476
   names a curve (218) its sketch no longer holds.
+  **A circle and an outline of several pieces** (`z_chain_guide.f3d` 1070, `VacuumCleanerNozzle.f3d`
+  515): one spline face around the whole section, whose lines along the loft join the points at
+  the same share of the length of both outlines. The shares count from the point where the last
+  section's outline starts and the point of the first section nearest to it. Seen in the spline
+  face of both files, and by the volumes of SolidCraft's loft with connectors at those shares:
+  `z_chain_guide` 6642.23 mm³ with one at each of the 8 joints, 6637.774 with 24, 6637.4955 with
+  64 (the file: 6637.786); `VacuumCleanerNozzle` 44799.78 without, 44995.3 with 28 to 32 (the
+  file: 44993.066). Two files are all there is: where the shares start for outlines that are not
+  symmetric is not proved.
 - **Through three sections** (`2-14 Sample File v1.f3d`: circles at z = 0 and between, a
   rectangle on top; from the stored spline faces): along the loft every curve is the parabola
   through its three section points, written as a cubic, with the middle section at one

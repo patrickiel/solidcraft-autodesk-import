@@ -979,9 +979,16 @@ component stays its solids):
   Between two sections of several pieces that meet tangent Fusion stores one spline face,
   an approximation SolidCraft's ruled faces differ from by 2 in 100 000 of the volume
   (`BiomecanichalLegProsthesisPrototype_Version2.f3d` 407); the check decides, by the
-  stored solid's tolerance. Between sections of different numbers of pieces the pairing is
-  not SolidCraft's: `z_chain_guide.f3d` Loft1 (a square with round corners to a circle, a
-  cut) takes 4.27 mm³ of 693 less there, so its component stays the exact solid.
+  stored solid's tolerance.
+
+  **A loft between a circle and an outline of several pieces** (`history::pairing`,
+  `History::lofts_paired`): Fusion pairs the two by the way around them (FORMAT.md "A circle and
+  an outline of several pieces"), SolidCraft otherwise. The loft is written plain; where the history then
+  gives other solids it is asked again with `connectors`: up to 6 to each piece of the outline,
+  64 in all (SolidCraft's most), each a curve and its `at` in both sections. A section that is a
+  face is drawn for it, from the face's copy, for a connector names a curve. Loss `loft-pairing`.
+  Only for two sections of one outline each, one of them a circle, the other whole lines and arcs that meet
+  tangent, with no points mapped by hand. `z_chain_guide.f3d` Loft1 is whole by it.
 
   Leads: a point as a section is SolidCraft's apex (`{sketch, profiles: {type: all}, point}` in
   a document). Tried on the two bevel gears of `MOD_JOINT.f3z`, whose rails to the point are

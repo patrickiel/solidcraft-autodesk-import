@@ -347,8 +347,8 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `Untitled` of `OneRing_v2.f3d`: every feature builds as the file's; the stored solid has besides
   a small engraved piece (three spline faces and one of the cylinder) whose operations 1572 to
   1574 belong to no feature of the file: most likely its feature was deleted.
-- `z_chain_guide.f3d`, Loft1 (a cut): 6642.057 against 6637.786 mm³. The file has one spline face over
-  the whole rounded square, SolidCraft eight: another surface between the same sections (0.72.1 too).
+- `VacuumCleanerNozzle.f3d` (`Exercise5`), Shell1 (outside): "the face can't be moved by this amount", on the
+  body with the file's own loft too (MAPPING.md "A loft between a circle and an outline of several pieces").
 - `C01_2_base_snapshot.f3d`: with the outline of Extrude18's regions drawn (MAPPING.md "A sketch
   with a curve twice"; Sketch16 has 8 circles with arcs over each other) every step to Fillet3 is the
   file's but Extrude34's, and Extrude35 is again. Fillet3 (1.5 mm) is SolidCraft's: "larger than the faces beside its edges allow

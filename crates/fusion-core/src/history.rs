@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 use crate::closed::{closed_as_told, closed_now, Side};
 use crate::structure::{self, Cursor, Loss, Meta, Ref};
 
+pub(crate) mod pairing;
 mod text;
 
 const FEATURES: &str = "2F4C1849";
@@ -1222,6 +1223,9 @@ pub struct History {
     /// when it was picked: for a history in which the body's face is another by now
     /// ([`History::with_picked_faces`]).
     pub outlined: Vec<Outlined>,
+    /// The lofts between a circle and an outline of several pieces, as Fusion pairs the two
+    /// ([`History::lofts_paired`]).
+    pub paired: Vec<pairing::Paired>,
     /// The outlines of the regions of the extrudes whose sketch has a curve twice, for a history
     /// in which SolidCraft finds other regions there than the file
     /// ([`History::with_drawn_profiles`]).
@@ -1449,6 +1453,39 @@ impl History {
             return None;
         }
         out.losses.push(drawn_outlines(drawn, "a later change of the body changed the face"));
+        Some(out)
+    }
+
+    /// The history with the points of the sections of [`History::paired`] paired by connectors,
+    /// where SolidCraft pairs them its own way (docs/fusion/MAPPING.md "A loft between a circle
+    /// and an outline of several pieces"). `None`: it has no such loft.
+    pub fn lofts_paired(&self) -> Option<History> {
+        let mut out = self.clone();
+        let (mut names, mut faces) = (Vec::new(), 0);
+        for one in std::mem::take(&mut out.paired) {
+            let of = |name: &str| self.features.iter().position(|f| matches!(f, Feature::Sketch { name: n, .. } if n == name));
+            let drawn: Vec<(usize, Outlined)> = one.drawn.into_iter().filter_map(|d| Some((of(&d.name)?, d))).collect();
+            let Some(Feature::Loft { sketches, points, connectors, .. }) = out.features.iter_mut().find(|f| matches!(f, Feature::Loft { name, .. } if *name == one.loft)) else { continue };
+            *connectors = one.connectors;
+            for (place, d) in &drawn {
+                for (_, points) in sketches.iter().zip(points.iter_mut()).filter(|(s, _)| *s == place) {
+                    points.clone_from(&d.points);
+                }
+            }
+            faces += drawn.len();
+            for (place, d) in drawn {
+                if let Feature::Sketch { sketch, .. } = &mut out.features[place] {
+                    *sketch = d.sketch;
+                }
+            }
+            names.push(one.loft);
+        }
+        if names.is_empty() {
+            return None;
+        }
+        let outline = if faces > 0 { "; a section that is a face takes the face's outline as plain curves, which follow no change of it" } else { "" };
+        let message = format!("a loft between a circle and an outline of several pieces has connectors that pair the points of the two as the file does, by the way around each, where SolidCraft pairs them otherwise ({}): they stay at their places on the curves when a section changes{outline}", names.join(", "));
+        out.losses.push(Loss { code: "loft-pairing", count: names.len(), message });
         Some(out)
     }
 
@@ -5408,6 +5445,11 @@ fn loft_outline(loops: Vec<Loop>) -> Vec<Loop> {
 /// The ids the curves of a written sketch have in its tables, in their order.
 fn curve_ids(sketch: &Feature) -> Vec<String> {
     let Feature::Sketch { sketch, .. } = sketch else { return Vec::new() };
+    ids_of(sketch)
+}
+
+/// The ids of the curves of a sketch's tables, in their order.
+fn ids_of(sketch: &Value) -> Vec<String> {
     let curves = sketch["curves"].as_array().map_or(&[][..], Vec::as_slice);
     curves.iter().filter_map(|c| c["id"].as_str().map(String::from)).collect()
 }
@@ -6892,16 +6934,45 @@ fn picked_face(design: &Design, shared: &Shared, component: u64, selection: u64)
 /// (origin, x, y), as their copies keep it: the sketch's tables, a point in each region, and whether a hole touches
 /// the outer loop of a face.
 fn picked_outline(design: &Design, shared: &Shared, component: u64, selections: &[u64], plane: [[f64; 3]; 3]) -> Option<(Value, Vec<V2>, bool)> {
+    let (curves, loops, touched) = picked_curves(design, shared, component, selections, plane)?;
+    let points = region_points(&curves, &loops).ok()?;
+    Some((tables(&curves), points, touched))
+}
+
+/// The curves and the loops of [`picked_outline`], and whether a hole touches the outer loop.
+fn picked_curves(design: &Design, shared: &Shared, component: u64, selections: &[u64], plane: [[f64; 3]; 3]) -> Option<(Vec<Curve>, Vec<Loop>, bool)> {
+    let picks = picked_tags(design, selections)?;
+    faces_curves(copies_of(design, shared, component, selections, &picks)?, plane)
+}
+
+/// As [`picked_curves`], of the one face the selection `selection` of a loft's section names; its copy
+/// may be one of a larger body ([`copy_in_body`]).
+fn section_curves(design: &Design, shared: &Shared, component: u64, selection: u64, plane: [[f64; 3]; 3]) -> Option<(Vec<Curve>, Vec<Loop>)> {
+    let picks = picked_tags(design, &[selection])?;
+    let faces = copies_of(design, shared, component, &[selection], &picks).or_else(|| {
+        let stored = shared.stored.get_or_init(|| (shared.faces)());
+        let faces = numbered_faces(stored, shared.kept.get_or_init(|| kept_records(design)), component, &face_copies(design, selection)?)?;
+        faces.iter().all(|f| copy_in_body(f, &picks[0]).is_some()).then_some(faces)
+    })?;
+    faces_curves(faces, plane).map(|(curves, loops, _)| (curves, loops))
+}
+
+/// The tags each of the faces the selections `selections` name has by its recipe.
+fn picked_tags(design: &Design, selections: &[u64]) -> Option<Vec<Tags>> {
     let tags = |s: &u64| match design.refs_of(*s, RECIPE)[..] {
         [recipe] => recipe_face(design, recipe),
         _ => None,
     };
-    let picks = selections.iter().map(tags).collect::<Option<Vec<_>>>()?;
-    let faces = copies_of(design, shared, component, selections, &picks).filter(|f| !f.is_empty())?;
+    selections.iter().map(tags).collect()
+}
+
+/// The curves and the loops around the faces `faces` on `plane`, and whether a hole touches an
+/// outer loop.
+fn faces_curves(faces: Vec<&StoredFace>, plane: [[f64; 3]; 3]) -> Option<(Vec<Curve>, Vec<Loop>, bool)> {
+    let faces = Some(faces).filter(|f| !f.is_empty())?;
     let (outline, touched) = text::of_faces(&each_once(faces), plane).ok()?;
     let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
-    let points = region_points(&curves, &outline.loops).ok()?;
-    Some((tables(&curves), points, touched))
+    Some((curves, outline.loops, touched))
 }
 
 /// The sketch of a profile that is faces of a body (docs/fusion/MAPPING.md "An extrude of a
@@ -17485,6 +17556,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut connectors: Vec<Vec<(String, f64)>> = vec![Vec::new(); header.mapped as usize];
             // the points mapped by hand: as the curves give them, and as stored
             let (mut drawn, mut stored) = (Vec::new(), Vec::new());
+            // the outlines of the sections, for the way Fusion pairs them, and those drawn for it
+            let (mut around, mut outlines) = (Vec::new(), Vec::new());
             let name = unique(named(d, "Loft", place));
             for LoftSection { holder, kind, mapped } in sections.iter().flatten() {
                 let holder = *holder;
@@ -17498,7 +17571,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     .map_err(no)?;
                     places.push(out.features.len());
                     points.push(Vec::new());
-                    out.features.push(Feature::Sketch { name: unique(format!("{name} (face)")), plane: Some(face_plane(at[0], normal).map(|v| v.map(num))), sketch: face_sketch(&at.iter().map(|p| p.map(num)).collect::<Vec<_>>()) });
+                    let plane = face_plane(at[0], normal).map(|v| v.map(num));
+                    let own = unique(format!("{name} (face)"));
+                    around.push(design.refs_of(holder, FACES_PROFILE).first().filter(|_| at.len() == 1).and_then(|s| section_curves(design, shared, component, *s, plane)).and_then(|(curves, loops)| {
+                        let sketch = tables(&curves);
+                        let one = pairing::Around::of(plane, &curves, &ids_of(&sketch), &loops)?;
+                        outlines.push(Outlined { name: own.clone(), points: region_points(&curves, &loops).ok()?, sketch });
+                        Some(one)
+                    }));
+                    out.features.push(Feature::Sketch { name: own, plane: Some(plane), sketch: face_sketch(&at.iter().map(|p| p.map(num)).collect::<Vec<_>>()) });
                     continue;
                 }
                 // holder -> selection -> pieces, of one sketch earlier in the list
@@ -17537,12 +17618,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     stored.push(m.point.map(|v| v * MM));
                 }
                 let mut inside: Vec<V2> = Vec::new();
+                let mut one = None;
                 for q in &pieces {
                     let named = |mut r: Refusal| {
                         r.message = me(&format!("has a section that is not read: {}", r.message));
                         r
                     };
                     let loops = loft_outline(profile_loops(&design, *q, sketch).map_err(named)?);
+                    if let ([_], Feature::Sketch { plane, sketch: written, .. }) = (&pieces[..], &out.features[sketch.place]) {
+                        one = pairing::Around::of(plane.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), &sketch.curves, &ids_of(written), &loops);
+                    }
                     for p in region_points(&sketch.curves, &loops).map_err(named)? {
                         if !inside.iter().any(|o| near(*o, p, 1e-6)) {
                             inside.push(p);
@@ -17551,6 +17636,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 places.push(sketch.place);
                 points.push(inside);
+                around.push(one);
+            }
+            if let ([Some(first), Some(last)], []) = (&around[..], &connectors[..]) {
+                if let Some(connectors) = pairing::connectors(first, last) {
+                    out.paired.push(pairing::Paired { loft: name.clone(), connectors, drawn: outlines });
+                }
             }
             if !moved_as_one(&drawn, &stored) {
                 return Err(refusal("loft-points", "elsewhere", me("has points mapped by hand that are not where its sections' curves have them")));
