@@ -1589,7 +1589,9 @@ component stays its solids):
   not read` (another W), `no thickness`, `two thicknesses`, `with a taper angle`. Single
   sketch curves of an extrude that is not thin make a surface ("Surfaces a Thicken
   thickens"); of one nothing thickens `profile-sketch` with `single sketch curves`, as for a
-  sweep or a revolve.
+  sweep or a revolve. Lead: where later extrudes only end at a face of that surface (`Mirror v6` of
+  `OpenHornet Canopy Bow.f3z`, Extrude8, 9 and 10), it can be left out by name, their lengths being
+  written; tried on that one sample, which SolidCraft refuses at OffsetFaces1.
 - **An extrude of a face** (its profile is one face selection, FORMAT.md "A profile of
   faces") → two features: a sketch `NAME (face)` and the extrude `NAME` of it. The face
   is the one-face body its selection's copy leads to by its number (FORMAT.md "The roots"),

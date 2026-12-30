@@ -2678,7 +2678,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       and 33111 a join, 32446 a cut. Not written: with 19613 tried as one revolve for
       each sketch, its component's history still fails in a boolean of SolidCraft's (SMLib's
       check refuses the result), and the other components have more reasons; nothing proves
-      the rule.
+      the rule. The regions of all its sketches drawn as one outline on one sketch read every one of them;
+      SolidCraft does not build that component either (the same check, and OffsetFaces4).
     - Not seen: a sketch of the own component behind the extrude; a sketch whose feature
       the timeline does not hold; a selection without the id text.
   - **Pieces object**, after the s8 name: `00 00`; a reference to the selection; **u32
