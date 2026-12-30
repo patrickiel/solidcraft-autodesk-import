@@ -1796,7 +1796,7 @@ component stays its solids):
       more with the mitre throughout. Loss `chamfer-corner-mitred`.
     - A corner where edges of different sets meet is not cut flat: each set is a feature of its
       own, and SolidCraft's corner is one feature's.
-- **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`;
+- **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`, 2 `intersect`;
   `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
   A **tool no earlier feature of the component made** (its record's maker is of another
   component, an earlier feature used it up, or its holder names no record) stands in front
@@ -1815,7 +1815,7 @@ component stays its solids):
   history without an extrude too, as one that starts from a base feature. Not built: a join
   whose bodies do not all touch, of which Fusion makes a body each and SolidCraft one body of
   separate pieces, with a warning (`BASE GEAR BOX v1` and `v2` of `ROBOTIC ARM.f3z`).
-  Refused: a header that is not read and the operation 2 (`combine-kind`);
+  Refused: a header that is not read (`combine-kind`);
   a target no earlier feature of the component made, a tool
   whose transform is no rotation with a translation, a GUID or a list in front without such a
   tool found (`combine-component`); a tool without a copy or whose copy is not read, a target that does not

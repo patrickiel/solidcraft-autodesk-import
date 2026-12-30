@@ -762,7 +762,7 @@ pub enum Feature {
         /// As a sweep's.
         bodies: Vec<String>,
     },
-    /// A Combine: the tools joined to the target or cut from it.
+    /// A Combine: the tools joined to the target or cut from it, or what it has in common with them.
     Combine {
         name: String,
         /// `join`, `cut` or `intersect`.
@@ -10093,7 +10093,7 @@ fn in_place(design: &Design, holder: Option<u64>, found: HeldPlane) -> HeldPlane
 /// A Combine's header (docs/fusion/FORMAT.md "Combine").
 #[derive(Debug, PartialEq)]
 struct CombineRecord {
-    /// 0 join, 1 cut, 2 by elimination intersect (not proved).
+    /// As [`combined`] says.
     operation: u32,
     keep: bool,
     /// The result goes into a component of its own.
@@ -10104,6 +10104,11 @@ struct CombineRecord {
     /// One holder for each tool, and the target's.
     tools: Vec<u64>,
     target: u64,
+}
+
+/// SolidCraft's word for a Combine's operation.
+fn combined(operation: u32) -> Option<&'static str> {
+    ["join", "cut", "intersect"].get(operation as usize).copied()
 }
 
 fn combine_record(design: &Design, id: u64) -> Option<CombineRecord> {
@@ -15692,14 +15697,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         if design.group(f) == COMBINE {
             let me = |what: &str| format!("the Combine {} (object {f}) {what}", named(d, "Combine", place));
-            let Some(c) = combine_record(design, f).filter(|_| design.class_version(f) == 1) else {
-                return Err(refusal("combine-kind", "header not read", me("has a header that is not read")));
-            };
-            let operation = match c.operation {
-                0 => "join",
-                1 => "cut",
-                _ => return Err(refusal("combine-kind", "intersect", me("has the operation 2, whose meaning is not proved"))),
-            };
+            let not_read = || refusal("combine-kind", "header not read", me("has a header that is not read"));
+            let c = combine_record(design, f).filter(|_| design.class_version(f) == 1).ok_or_else(not_read)?;
+            let operation = combined(c.operation).ok_or_else(not_read)?;
             let body = |record: u64| format!("Body {record}");
             // a result in a new component: that component's first feature, whose blob keeps a
             // copy of the target too; the body it changes there is its own
@@ -25169,6 +25169,7 @@ mod tests {
         assert_eq!(read(0, false, false, true), record(0, false, false, true));
         // an operation that is not known: not read
         assert_eq!(read(3, false, false, false), None);
+        assert_eq!([0, 1, 2, 3].map(combined), [Some("join"), Some("cut"), Some("intersect"), None]);
         // a holder names one selection of one body record, which names its body and its maker
         let (meta, bulk) = combine_streams(0, false, false, false, true);
         let meta = structure::meta(&meta).unwrap();
