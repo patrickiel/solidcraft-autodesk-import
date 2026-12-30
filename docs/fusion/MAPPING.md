@@ -1545,7 +1545,15 @@ component stays its solids):
     (`history::text::way`), the written sketch's x axis is turned round, so that its normal is the
     text's. Where no blob keeps both faces the sketch's normal is taken. Not seen: such a text with a
     start offset or two sides.
-  - It must be whole: as many edges as side faces have numbers, and either no gap in the numbers
+  - **Texts in several parallel planes** under one symmetric join or cut are an extrude for each
+    plane, each on a sketch of its own (`history::text_planes`, `text::outlines`; loss
+    `extrude-of-several-sketches`). A start face belongs to the text plane it lies nearest to.
+    The texts are whole together, by the next point's count over all of them. Of one side or two,
+    or for a new body, they stay refused (`of several sketches, not in one plane`; no sample).
+  - It is not written as SolidCraft's own sketch text: that one takes an installed font by name, a font
+    file or its built-in font (`sketch_text.rs`), so its outlines are not told to be Fusion's.
+  - It must be whole: as many edges as side faces have numbers, or as there are side faces (an
+    edge cut in two has two of one number), and either no gap in the numbers
     or a region at least for each character of the texts that is not blank. Every blob
     where it is whole must give the same outline. A later feature that cut part of the
     text away leaves edges without a side face or characters without a region: refused. What
@@ -2334,7 +2342,8 @@ component stays its solids):
     all of the profile over it.
   - **A sketch text** is drawn from the faces the Emboss made, as an extrude's (loss
     `text-outlines`; `history::text::embossed`). The numbers of its side walls run on through
-    the body, so a text counts as whole only with a region for each character.
+    the body: a text is whole when they follow one on another, wherever they start, or with a
+    region for each character. Round a cylinder it is refused: its faces are not flat.
   - Refused (`emboss`): `on a curved face` (any but the outer wall of a round cylinder), `wall
     not named` (no such Cylinder: an extruded circle's wall is `F<id>:side:c<curve>`, not
     written yet), `on a slanted face` (also a cylinder that does not lie along the sketch, or

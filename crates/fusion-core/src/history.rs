@@ -3994,6 +3994,24 @@ fn text_plane(design: &Design, shared: &Shared, component: u64, lettering: &[u64
     Ok(plane.unwrap_or_default())
 }
 
+/// The texts the selections `lettering` name by the plane of their sketch, where these are
+/// parallel planes at several heights: each plane with its selections. None: not so.
+fn text_planes(design: &Design, lettering: &[u64], sketches: &HashMap<u64, Sketch>, features: &[Feature]) -> Option<Vec<([[f64; 3]; 3], Vec<u64>)>> {
+    let mut out: Vec<([[f64; 3]; 3], Vec<u64>)> = Vec::new();
+    for selection in lettering {
+        let sketch = sketches.get(&selection_sketch(design.bytes(*selection))?)?;
+        let Feature::Sketch { plane, .. } = &features[sketch.place] else { return None };
+        let plane = plane.unwrap_or(XY);
+        let normal = cross(plane[1], plane[2]);
+        match out.iter_mut().find(|(p, _)| one_plane((p[0], cross(p[1], p[2])), (plane[0], normal))) {
+            Some((_, texts)) => texts.push(*selection),
+            None => out.push((plane, vec![*selection])),
+        }
+    }
+    let first = cross(out.first()?.0[1], out[0].0[2]);
+    (out.len() > 1 && out.iter().all(|(p, _)| (dot(cross(p[1], p[2]), first).abs() - 1.0).abs() < 1e-9)).then_some(out)
+}
+
 /// The plane of a sketch that names none.
 const XY: [[f64; 3]; 3] = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
 
@@ -18124,6 +18142,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         // in the text's plane (docs/fusion/MAPPING.md "History", "An extrude of a sketch text")
         let lettering: Vec<u64> = holders.iter().flat_map(|h| design.refs_of(*h, TEXT_SELECTION)).collect();
         let mut lettered: Option<(u64, Vec<V2>)> = None;
+        // the texts of further planes, each an extrude of its own
+        let mut lettered_apart: Vec<(u64, Vec<V2>)> = Vec::new();
         if owned.is_none() && wall.is_none() && !found.is_empty() && (!lettering.is_empty() || found.iter().any(|x| !sketches.contains_key(&x.0))) {
             owned = own();
         }
@@ -18147,20 +18167,34 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if more.tapered && header.sides != 1 {
                 return Err(no("with a taper angle on two sides", "and a taper angle on two sides"));
             }
-            let mut plane = text_plane(design, shared, component, &lettering, &sketches, &out.features).map_err(|(what, why)| refusal("profile-sketch", &what, me(&why)))?;
             let made = operations(design, f).ok_or_else(|| no("its operations not read", "and its operations are not read"))?;
             let stored = shared.stored.get_or_init(|| (shared.faces)());
-            // a text has a front of its own, which can be its sketch's back: the extrude runs
-            // along that one's normal, and so does its sketch here
-            if header.sides == 1 && text::way(stored, &made, cross(plane[1], plane[2])).is_some_and(|way| way * side(&header, false, distance.map(|p| p.value)) < 0.0) {
-                plane[1] = plane[1].map(|c| -c);
+            // to both sides, texts in parallel planes are an extrude for each
+            let apart = text_planes(design, &lettering, &sketches, &out.features).filter(|_| header.sides == 3 && ["join", "cut"].contains(&operation));
+            let drawn: Vec<([[f64; 3]; 3], u64, text::Outline)> = if let Some(apart) = apart {
+                let planes: Vec<[[f64; 3]; 3]> = apart.iter().map(|a| a.0).collect();
+                let outlines = text::outlines(stored, &made, &planes, text::characters(design, &lettering)).map_err(|(what, why)| no(what, &why))?;
+                apart.into_iter().zip(outlines).map(|((plane, texts), outline)| (plane, texts[0], outline)).collect()
+            } else {
+                let mut plane = text_plane(design, shared, component, &lettering, &sketches, &out.features).map_err(|(what, why)| refusal("profile-sketch", &what, me(&why)))?;
+                // a text has a front of its own, which can be its sketch's back: the extrude runs
+                // along that one's normal, and so does its sketch here
+                if header.sides == 1 && text::way(stored, &made, cross(plane[1], plane[2])).is_some_and(|way| way * side(&header, false, distance.map(|p| p.value)) < 0.0) {
+                    plane[1] = plane[1].map(|c| -c);
+                }
+                let outline = text::outline(stored, &made, plane, text::characters(design, &lettering)).map_err(|(what, why)| no(what, &why))?;
+                vec![(plane, *key, outline)]
+            };
+            for (plane, key, outline) in drawn {
+                let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: key, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
+                let points = region_points(&curves, &outline.loops).map_err(|r| no("its regions not found", &format!("whose outline is not read: {}", r.message)))?;
+                out.features.push(Feature::Sketch { name: unique(format!("{} (text)", named(d, "Extrude", place))), plane: Some(plane), sketch: tables(&curves) });
+                sketches.insert(key, Sketch { place: out.features.len() - 1, origin: plane[0], normal: cross(plane[1], plane[2]), curves, away: Vec::new(), others: Vec::new() });
+                match lettered {
+                    None => lettered = Some((key, points)),
+                    Some(_) => lettered_apart.push((key, points)),
+                }
             }
-            let outline = text::outline(stored, &made, plane, text::characters(design, &lettering)).map_err(|(what, why)| no(what, &why))?;
-            let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: *key, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
-            let points = region_points(&curves, &outline.loops).map_err(|r| no("its regions not found", &format!("whose outline is not read: {}", r.message)))?;
-            out.features.push(Feature::Sketch { name: unique(format!("{} (text)", named(d, "Extrude", place))), plane: Some(plane), sketch: tables(&curves) });
-            sketches.insert(*key, Sketch { place: out.features.len() - 1, origin: plane[0], normal: cross(plane[1], plane[2]), curves, away: Vec::new(), others: Vec::new() });
-            lettered = Some((*key, points));
             texts_drawn += lettering.len();
         }
         let Some(object) = wall.as_ref().map(|w| w.0).or(found.first().map(|x| x.0)).or(lettered.as_ref().map(|l| l.0)) else {
@@ -18223,6 +18257,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         // the other is what they cut or join together
         let mut of: Vec<u64> = vec![object];
         of.extend(found.iter().map(|x| x.0).filter(|s| *s != object));
+        of.extend(lettered_apart.iter().map(|l| l.0));
         let mut met = BTreeSet::new();
         of.retain(|s| met.insert(*s));
         if of.len() > 1 && !["join", "cut"].contains(&operation) {
@@ -18253,7 +18288,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 None => sketch.at_height_of(design, &picked),
             };
             let plane = (sketch.origin, sketch.normal);
-            if !one_plane(*first.get_or_insert(plane), plane) {
+            if lettered_apart.is_empty() && !one_plane(*first.get_or_insert(plane), plane) {
                 return Err(refusal("profile-sketch", "of several sketches, not in one plane", me("has a profile of several sketches that do not lie in one plane")));
             }
             let thin = match &wall {
@@ -18289,7 +18324,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     Some(out.features.len() - 1)
                 }
             };
-            let mut points: Vec<V2> = lettered.take().map_or(Vec::new(), |l| l.1);
+            let mut points: Vec<V2> = lettered.take().map(|l| l.1).or_else(|| lettered_apart.iter().find(|l| l.0 == object).map(|l| l.1.clone())).unwrap_or_default();
             let mine: Vec<u64> = found.iter().filter(|x| x.0 == object).map(|x| x.1).collect();
             // the regions the faces the extrude made show, whatever its profile says
             // (docs/fusion/MAPPING.md "History")
