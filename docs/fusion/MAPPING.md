@@ -871,12 +871,19 @@ component stays its solids):
   class version), the operation new body, join or cut (`sweep-operation`) and carries a region of
   one sketch the whole way along curves of one sketch or edges of a body, or a share of the
   way along edges (FORMAT.md "Sweep", "Checked by the solids"). Asked in this order:
-  - No guide: `sweep-guide` with `guide surface` or `guide rail` (the holder set, or the
-    kind 5 or 3); the kind is 2, the profile square to the path, or 1, parallel to itself
-    (`sweep-kind` with the number for another).
+  - No guide, or one that leaves a rigid screw motion (`history::screw_of_both`,
+    `history::screw_on_surface`): path and guide are edges of bodies (`sweep-guide` with `guide rail` or
+    `guide surface` else), and to 1e-5 mm either path and rail are helices of one axis, pitch and
+    hand, or the path is a border of a guide surface that this screw carries along itself (both
+    borders and the middle line follow it). `sweep-guide` with `guide surface not read`, `guide
+    surface beside a path that is no screw`, `guide surface that is not carried along itself by the
+    path's screw` and the like for the rest. The guide's distances are 1 and 1, AlongDistance 1,
+    AgainstDistance 1 for a profile inside its path, 0 at its end (`sweep-extent` with `a part of
+    a path with a guide`). Without a guide the kind is 2, the profile square to the path, or 1,
+    parallel to itself (`sweep-kind` with the number for another).
   - A solid with the flags every proved sweep has: b = `01 01 01` (`sweep-surface` for
     `00 01 01`, `sweep-flags` with the bytes for another) and a = `01 00 00` or `00 00 00`
-    (`sweep-flags` else). Where b0 is 1 and b1 and b2 are above 1 the bytes were never set and
+    (`sweep-flags` else; `01 01 00` with a guide surface only). Where b0 is 1 and b1 and b2 are above 1 the bytes were never set and
     neither is asked. K is not asked.
   - No taper and no twist: each item null or 0 (`sweep-taper`, `sweep-twist`; with `not
     read` when the item is no such parameter).
@@ -1042,7 +1049,8 @@ component stays its solids):
     several bodies` or `not read`; `patch-continuity` (another value, or not the same at each edge);
     `patch-used` (a feature other than a Stitch takes the surface). Stitch: `stitch-header`,
     `stitch-bodies`, `stitch-tolerance`, and `stitch-open`: the result does not close, and of a
-    surface body the self-check sees the number and the faces only.
+    surface body the self-check sees the number and the faces only. No file would gain by reading it:
+    `DecorativeVase.f3d`, held by it alone, stops at the Thicken behind it (REFUSALS.md).
   - Histories by it, on both routes: `2-17 Surface Modeling Example File.f3d` exactly (its Patch
     unused); `7-7 Example File.f3d` and `7-7 End File.f3d` within the tolerance (`tolerance_mm` 0.01935,
     from their Thicken).
@@ -1214,7 +1222,9 @@ component stays its solids):
   the profile (`history::shown_regions`). The edges are laid over the sketch, not drawn
   (`text::traced`): one may be a rational spline of any degree, as an offset curve's is, or
   kept only nearly. Whole they are when they have an edge for each side face the extrude made,
-  or for each number of one (an edge cut in two has two of one number); where a blob's start
+  or for each number of one (an edge cut in two has two of one number); of several start faces in a
+  blob, a body kept at several times, first the one with its share of all the side faces, its edges
+  in them, when that share is more than there are numbers; where a blob's start
   faces do not agree, those alone count whose straight edges all lie in its flat side faces.
   Last, a blob's only start face, of straight edges that all lie in the extrude's own flat side
   faces, counts though a side face is gone, when it has as many edges as the highest number asks for.
@@ -1361,6 +1371,12 @@ component stays its solids):
   acts on as for an extrude. Its distances, taper and twist are not written: loss
   `sweep-fixed` (degraded), counted by sweeps; their parameters are part of that loss, not
   of `parameters-of-sketches`.
+- **A sweep with a guide that leaves a screw** → one `coil` of the sweep's own name on its sketch:
+  the axis, pitch and turns of the path, `clockwise` for a left-handed one, the profile carried rigidly
+  as the file's is. `solid.coil` takes one closed region, so a profile of several SolidCraft
+  regions stands as their outline in a sketch `NAME (outline)`; a profile that stands inside its path too, its plane
+  carried back along the screw to the path's start. Losses `sweep-as-screw` and
+  `sweep-outline-drawn` (degraded). `screw_handle.f3d` opens so with its whole history.
 - **Pipe** → `solid.pipe` as SolidCraft saves it: `path_sketch` and `path` as a sweep's,
   `diameter` the parameter SectionSize, `wall` the parameter SectionThickness for a tube and
   nothing for a bar, the operation and the bodies as a sweep's. Loss `pipe-fixed` (degraded),
@@ -1445,8 +1461,11 @@ component stays its solids):
   SolidCraft's size being the side. A negative height or pitch turns the axis round, the hand
   stays. SolidCraft starts at the direction x made square to the axis, along ±x at axis × y
   (measured in 0.68.0); `start_angle` turns it to the file's x (`coil_start`).
-  - Refused: `coil-record`; `coil-section` with `a triangle that points outwards` (SolidCraft's
-    points at the axis), `not known` (2, a square by the look), `position not known`; `coil-size`
+  - SolidCraft's own triangle points at the axis. One that points outwards, inside its diameter, is
+    drawn in a sketch `NAME (section)`, apex on the diameter, with the file's parameters as its
+    sizes, and the coil carries that sketch.
+  - Refused: `coil-record`; `coil-section` with `a triangle that points outwards, not inside its
+    diameter`, `not known` (2, a square by the look), `position not known`; `coil-size`
     with `tapered`, `ROLE not read`, `ROLE is zero or negative`.
   - `ThorHammer.f3d` opens with its whole history, the coil a cut of it.
     `leadscrew_t8_200mm v1` of `the-circuit-graver-ii v42.f3z` is read and not kept: the coil is

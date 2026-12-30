@@ -2618,6 +2618,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "pipe-path-drawn" => ("Path of a pipe in space in a 3D sketch of its own", "pipe", "degraded"),
         "pipe-past-end" => ("Straight piece of a pipe past the end of its path", "pipe", "degraded"),
         "pipe-bore" => ("Tube in a tight bend as a bar and the cut of its bore", "pipe", "degraded"),
+        "sweep-as-screw" => ("Sweep with a guide as a coil of its profile", "sweep", "degraded"),
+        "sweep-outline-drawn" => ("Sweep on a drawn outline of its profile", "sweep", "degraded"),
         "sweep-fixed" => ("Sweep along its whole path, without its parameters", "sweep", "degraded"),
         "sheet-as-extrude" => ("flat sheet on both sides of its sketch as an extrude", "sheet metal", "degraded"),
         "sheet-k-factor" => ("sheet metal rule without a K factor", "sheet metal", "degraded"),
