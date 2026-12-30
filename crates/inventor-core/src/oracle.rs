@@ -1078,6 +1078,17 @@ mod tests {
             unusable(&turned, 1, 6),
             ["SolidCraft turns faces of the stored solid over"]
         );
+        // a closed body with the right numbers, stitched from the loose faces of a solid that
+        // SolidCraft did not read: opened alone it gives no body, and the stitch can fail later
+        let stitched = Measure::from_reply(&json!({ "bodies": [{ "volume_mm3": 1053484.936,
+            "faces": 30, "closed": true, "kernel": { "faces": 30 } }], "timeline": [{
+            "type": "BaseFeature", "warning": "solid #8203: imported as surfaces: the seams of \
+             faces on closed surfaces were not completed" }] }))
+        .unwrap();
+        assert_eq!(
+            unusable(&stitched, 1, 30),
+            ["SolidCraft reads the stored solid as loose surfaces"]
+        );
         let open = Measure::from_reply(
             &json!({ "bodies": [{ "volume_mm3": 0.0, "faces": 27, "closed": false,
             "notes": ["2 faces turned over"] }], "total": { "open_bodies_skipped": 1 } }),

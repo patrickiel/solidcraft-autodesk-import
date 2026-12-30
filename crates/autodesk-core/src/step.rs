@@ -1266,7 +1266,8 @@ const SMALLEST_PER_UNCERTAINTY: f64 = 2.0;
 /// written"): three times the largest distance found between an edge and a face it bounds
 /// ([`Solid::edge_off`]), rounded up to two digits, so that SolidCraft counts every edge as
 /// lying on its faces. [`UNCERTAINTY`] as before when no edge is that far off, when that
-/// length is above [`UNCERTAINTY_MOST`] or not well below the solid's smallest edge, when it
+/// length is above [`UNCERTAINTY_MOST`] (but that most on a solid [`rim_off_its_start`] holds
+/// for, which SolidCraft does not read otherwise) or not well below the solid's smallest edge, when it
 /// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]). The vertices of faces
 /// written in pieces (`winding.rs`) count as the stored ones do.
 pub fn uncertainty(solid: &Solid) -> f64 {
@@ -1291,6 +1292,11 @@ fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let up = (gap / digit).ceil() * digit;
     // the product as a short decimal: 2.5e-4, not 0.00025000000000000001
     let up: f64 = format!("{up:.1e}").parse().unwrap_or(up);
+    let up = if rim_off_its_start(solid) {
+        up.min(UNCERTAINTY_MOST)
+    } else {
+        up
+    };
     let shortest = if solid.shortest_edge > 0.0 {
         solid.shortest_edge
     } else {
@@ -1307,6 +1313,34 @@ fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
         return UNCERTAINTY;
     }
     up
+}
+
+/// Whether a face on a closed spline surface has a rim, one closed spline edge, whose vertex
+/// is not where the edge's curve starts. SolidCraft completes the seam of such a face by a
+/// curve from the rim's start; with an uncertainty far below the gaps of the edges that curve
+/// is off the rim for it and it does not read the solid.
+fn rim_off_its_start(solid: &Solid) -> bool {
+    let off = |&(e, _): &(usize, bool)| {
+        let edge = &solid.edges[e];
+        let curve = &solid.curves[edge.curve];
+        let Curve::Spline { knots, .. } = curve else {
+            return false;
+        };
+        edge.start == edge.end
+            && knots
+                .first()
+                .and_then(|t| curve.spline_point(*t))
+                .is_some_and(|p| {
+                    let d = sub(p, solid.points[edge.start]);
+                    dot(d, d).sqrt() > UNCERTAINTY_MOST
+                })
+    };
+    solid.faces.iter().any(|f| {
+        matches!(&solid.surfaces[f.surface], Surface::Spline(net) if net.closed.contains(&true))
+            && f.loops
+                .iter()
+                .any(|l| matches!(l, Loop::Edges(uses) if uses.iter().any(off)))
+    })
 }
 
 /// The smallest size (mm) of a face on a cone or torus that the uncertainty must stay below
@@ -2638,6 +2672,59 @@ mod tests {
         s.edge_off = 0.0333;
         assert_eq!(uncertainty(&s), 0.1);
         s.edge_off = f64::NAN;
+        assert_eq!(uncertainty(&s), 1e-5);
+    }
+
+    /// A solid with a closed rim on a closed spline surface whose vertex is not at the start of
+    /// the rim's curve keeps the most where its gap is above it: with 1e-5 SolidCraft 0.72.1
+    /// did not read such a solid (`Neck` of `3-8 Sample File.f3d`, edges 0.07 mm off their faces).
+    #[test]
+    fn uncertainty_with_a_rim_off_its_start_is_the_most() {
+        let mut s = tube(15.5, 10.0, 10.0);
+        // the first rim of the face as a closed spline of four lines from its vertex round
+        let face = 0;
+        let Loop::Edges(uses) = &s.faces[face].loops[0] else {
+            panic!()
+        };
+        let edge = uses[0].0;
+        assert_eq!(s.edges[edge].start, s.edges[edge].end);
+        let at = s.points[s.edges[edge].start];
+        let round = |turn: usize| {
+            let z = at[2];
+            let mut p = vec![at, [0.0, 15.5, z], [-15.5, 0.0, z], [0.0, -15.5, z]];
+            p.rotate_left(turn);
+            p.push(p[0]);
+            Curve::Spline {
+                degree: 1,
+                knots: vec![0.0, 1.0, 2.0, 3.0, 4.0],
+                multiplicities: vec![2, 1, 1, 1, 2],
+                points: p,
+                weights: None,
+                closed: true,
+                tolerance: 0.0,
+            }
+        };
+        let mut net = crate::brep::ruled_between_arcs();
+        net.closed[0] = true;
+        let surface = s.faces[face].surface;
+        s.surfaces[surface] = Surface::Spline(net.clone());
+        s.edge_off = 0.0694;
+        let curve = s.edges[edge].curve;
+        // the vertex at the start of the curve: as before
+        s.curves[curve] = round(0);
+        assert_eq!(uncertainty(&s), 1e-5);
+        s.curves[curve] = round(1);
+        assert_eq!(uncertainty(&s), 0.1);
+        // its own gap where that is below the most, and nothing near the smallest edge
+        s.edge_off = 0.002;
+        assert_eq!(uncertainty(&s), 0.006);
+        s.edge_off = 0.0694;
+        s.shortest_edge = 0.19;
+        assert_eq!(uncertainty(&s), 1e-5);
+        s.shortest_edge = 0.0;
+        // on a surface that is not closed: as before
+        net.closed[0] = false;
+        s.surfaces[surface] = Surface::Spline(net);
         assert_eq!(uncertainty(&s), 1e-5);
     }
 

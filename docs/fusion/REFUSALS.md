@@ -227,6 +227,51 @@ design of our own yet.
 - `rear_vertext_upper_brace` Fillet9: "not a closed solid" with the chain; without it one edge
   stays sharp (6983.829 against 6983.268 mm³).
 
+### Refused on the file's own body too
+
+The refused feature in our words, put on the body the file keeps of the step before in place of
+ours (WORKING-NOTES.md "A refused feature on the file's own body"): SolidCraft refuses it there
+the same, so neither our body nor its faces are the cause. Volumes in mm³, before and after
+the feature in the file.
+
+| Component, feature | Before | After |
+|---|---|---|
+| `btt-hdmi-5-prusawire-mount` Chamfer1 | 7781.729 | 7670.237 |
+| `screw on part` of the APP2 files Fillet1 (a round that ends in the thread) | 1539.697 | 1533.330 |
+| `end bit v4` of the same files Chamfer1 (2 mm) | 11171.822 | 11214.040 |
+| `Design 20 v1` Fillet2 | 80567.281 | 79910.619 |
+| `[a]_filter_access_cover` Fillet2 | 24863.890 | 24861.385 |
+| `Echelon Mount` of `bike mount v4` Fillet2 | 18668.783 | 18709.123 |
+| `spool_holder_base` Fillet2 (6 mm) | 23950.018 | 23882.891 |
+| `round_hydrogel_mould_smaller v5` Fillet1 ("a blend past its faces would take off ...") | 168.865 | 162.705 |
+| `[a]_Z_Cover_Rear` Fillet5 | 13592.725 | 13591.105 |
+| `side_skirt_a_250_x2` Fillet1 | 51760.885 | 55219.376 |
+| `Handle` DeleteFace27 (a tangent chain of rounds beside a cylinder) | 46300.575 | 47434.441 |
+| `robotic arm shoulder_BASE v2` OffsetFaces5 (a cylinder of radius 67 moved by 8 mm onto one of 75) | 309301.705 | 334338.199 |
+
+Two shells build there and still give no history:
+
+- `Top Cover` of `Security+Camera+IND (1).f3d`, Shell1 (2.5 mm, two faces open): Revolve1 takes two
+  adjoining regions, and SolidCraft's body keeps a face for each line of the profile where the
+  file has one (6 faces against 4, volume and area the same), which the shell refuses, also with
+  all four flat faces open. With the outline of the two regions drawn as whole lines the shell
+  builds, but 66107.207 mm³ against 66129.004: SolidCraft moves the revolved torus (radii 11.636
+  and 63.364) onto a spline that is not its offset. On the file's body it gives 66129.004.
+- `Ejercicio11_Jarron v3`, Shell1 (4 mm): 153647.688 on the file's body against 153677.309.
+
+Refused on a body equal to the file's, not asked on the file's own:
+
+- `Base Plate` of `Powersports Water Pump Assembly.f3d` DeleteFace1, "the neighbouring faces do not close
+  the gap": 8526.399, then 8695.809.
+- `midspan_panel_clip` Fillet8 and `corner_panel_clip` Fillet6 (0.4 mm at (14.114, -0.794, -3)): 1576.348, then
+  1576.576.
+- `Case` of `Four Button Module.f3d`, C-Pattern1: it repeats a fillet of 0.5 mm, whose copy at (-11.27, -8.07,
+  10.26) is refused as a fillet of its own too.
+- `z_joint_lower_x4` Draft1, "the offset is refused at face 2: how far its neighbours extend to meet it has no
+  certified bound".
+- OffsetFaces1 of `Short case`, on a base feature's solid, "a blend on a moved face cut by other faces could not
+  be taken off": 47512.179, then 48352.179.
+
 ## Not reproduced, reading not checked beyond the words
 
 By components / files, the words without names and places. No design of our own exists for
@@ -236,6 +281,13 @@ them, and whether our reading is right was not looked at; they are not ready for
   tangent, so that their contact lines cross before the corner" and "SmBlendSetback: a round must
   be one Bezier span across its rails", in other files than `Device Clip` (`z_motor_mount_a_x2` Fillet4,
   52 edges); a chamfer's corner 1.
+- Each after steps that are all the file's: Chamfer1 of `end bit v4` in `dual chanel end bit (spring.f3z`
+  (a hollow edge; "the largest distance that fits is 1.113 mm"), Fillet2 of `torch extender.f3d` ("larger than
+  the faces beside its edges allow") and Fillet3 of `[a]_z_tensioner_x4_6mm.f3d` ("builds at a radius of
+  0.546 mm").
+- `BH SB3 spinbike Insert v2.f3d` and `BH SB3 spinbike +Insert v3.f3d`, Extrude2: a join of 3 mm by a ring about
+  Extrude1's body, whose walls meet it 2.5e-13 mm apart: "relating the operands' entities failed", for its
+  regions together and one by one; the file's step has one body of 13450.370 mm³.
 - "narrows to a point": Chamfer6 of `Z_Stepper_Right` in `z_mounts_front.f3d`; our body leaves the file's
   steps before it, at the refused Fillet2.
 - SMLib's own failures, 1 file each: "Unable to Make Topology", "trim_leaks", "SMLib's check refuses the
@@ -246,18 +298,20 @@ them, and whether our reading is right was not looked at; they are not ready for
   face whose section is no circle"; its Fillet1 is not the file's either ("Builds, and is not the stored solid").
 - OffsetFaces: "the offset is refused at face N: how far its neighbours extend to meet it has
   no certified bound" 4 / 4 (and since, on 0.68.0, `Ball` of `Device Stand.f3d` and three
-  components of `tangletron-3000.f3z`; OffsetFaces2 of `Plug` in both `Shifter_Cover` files), "a blend on a moved face could not be taken off" 1,
+  components of `tangletron-3000.f3z`; OffsetFaces2 of `Plug` in both `Shifter_Cover` files), "a blend on a moved face could not be taken off" 1 (since also
+  OffsetFaces1 of `leadscrew-knob-big-wheel`, `the-circuit-graver-ii v42.f3z`: "... cut by other faces could not be taken off"),
   "the surface of a face moved by 2 collapses onto its spine" 1 (`WheelRight` of `Robotito
   v3.f3z`, where Fusion lets the face vanish); a thread:
   "its surface opens across its seam" 1 (since also `XGantry` of the B1 files; `XRoller Bottom` there and the two input links of `tangletron-3000.f3z` "no certified bound"), "an offset edge use's UV trim curve does not span
   its edge's interval" 1.
+- DeleteFace of `VZ330-AluZ-BedWago.f3d`: DeleteFace1 "borders face 14, a cylinder: to remove a tangent
+  chain of rounds, select all the round faces", DeleteFace3 to 5 "healing this selection requires planar
+  neighbours to close the gap". Its joined Mirror1 behind them makes the three bodies of the file's step.
 - Base-feature solids (the solid is the file's, not a history; 26 files looked at again on
   0.72.1): "needs repair before it can be modelled" alone holds one component
   (MAPPING.md "History", condition 3), on the plugin only: `90065A113` of `Case_Revision 1 v39.f3d`,
   where `evaluate` says it in the history and not of the exact solid; the command line keeps
-  that history. What else holds one: "N faces between two edges that lie within
-  0.00001 mm of each other left out" with "not imported" (4 VEX files, `1x1 Angle` and `3x C-Chan`),
-  and a later feature refused because "SMLib's check fails it as it was before this feature"
+  that history. What else holds one: a later feature refused because "SMLib's check fails it as it was before this feature"
   (Revolve1 of both `Filter_Challenge` components, Split1 of `Main body` of both `Assembly_2` files). Seam edges, edges off their faces and
   patches continued past their knot range leave the solid as written: volume, box and centre
   are those 0.68.0 measured (MAPPING.md "History", condition 3).
@@ -301,6 +355,7 @@ the edges gave no feature here the file's solid.
 | `Design 16 v1.f3d`, Loft1, 4 line sections and 2 rails | 16736.022 / 16737.203 mm² | SolidCraft's surface runs over its sections and rails, y 0.0165 to -70.0165 and z ±35.0165, the file's ends on them (0 to -70, ±35); the same with every `rail_fit` and with each rail as one curve of degree 5; without rails 17544.137. Thickened: 167230.003 / 167170.636 mm³. Fillet1 after it, a full round of 35 mm, is refused ("Fillet Surface Computation Failure") |
 | `LM2596` of `FlangeCutter.f3z`, Fillet1, 0.4826 mm | 405.1992 / 405.2024 mm³, 360.1619 / 360.1866 mm² | the round at the pin's end: the file's body still reaches x -9.0678, SolidCraft's -9.0570 |
 | `wristBearingSupport` of `MOD_JOINT`, Hole1, countersunk, its place 3 mm below the body | each hole cuts 12.617 / 6.283 mm³ | the file's cone ends before it reaches the body, SolidCraft's begins where the axis enters the body. Plain holes would be the file's |
+| `LeMond Promaster.f3d` (`github/doudar__SmartSpin2k`), Fillet1, 2 mm on 4 lines along a bulb; `Peloton.f3d` beside it the same | 15299.751 / 15304.387 mm³, 6633.665 / 6638.547 mm² | at the bottom, where the face goes on past the bulb in one plane, SolidCraft runs the round to the vertex and closes it with a flat piece (0.86 mm²; the round 63.26 mm²), the file's stops on the bulb's wall continued (51.2 mm²), as both do at the top. The same without the chain, for each pair alone and with `keep_edges` |
 | `Rejilla` of `Box.f3d`, Web1, 7 walls of 4 mm in a frame | without a depth 3623.389, with one of 2 mm 5673.798 / 5682.243 mm³; 8081.797, 9059.814 / 9045.441 mm² | without a depth the walls stop at the frame's step, at half its height; with one they end square at the line's end in the frame's round corners, where the file's run on to it. `extend`, `whole_curves: false`, `symmetric` and `flip` change nothing |
 
 **An extrude of a face with a hole that touches its outer edge at a corner fills every hole
@@ -343,8 +398,8 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `Untitled` of `OneRing_v2.f3d`: every feature builds as the file's; the stored solid has besides
   a small engraved piece (three spline faces and one of the cylinder) whose operations 1572 to
   1574 belong to no feature of the file: most likely its feature was deleted.
-- `z_chain_guide.f3d`, Loft1 (a cut): 6642.057 against 6637.786 mm³. The file has one spline face over
-  the whole rounded square, SolidCraft eight: another surface between the same sections (0.72.1 too).
+- `VacuumCleanerNozzle.f3d` (`Exercise5`), Shell1 (outside): "the face can't be moved by this amount", on the
+  body with the file's own loft too (MAPPING.md "A loft between a circle and an outline of several pieces").
 - `C01_2_base_snapshot.f3d`: with the outline of Extrude18's regions drawn (MAPPING.md "A sketch
   with a curve twice"; Sketch16 has 8 circles with arcs over each other) every step to Fillet3 is the
   file's but Extrude34's, and Extrude35 is again. Fillet3 (1.5 mm) is SolidCraft's: "larger than the faces beside its edges allow
@@ -359,6 +414,15 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   16529.0913 mm³ and 6350.673 mm² against 16529.0006 and 6350.780; Fillet3 "the fillet meets a
   corner of this kind at (-7.888, -1.800, 17.800), which SMLib's blends do not handle yet";
   Fillet4 "larger than the faces beside its edges allow" at (-13.556, -1.800, 6.800), builds at 0.89999 mm.
+- `[a]_y_endstop_pod` of `ba_drive_units.f3d`: Fillet4 "larger than the faces beside its edges allow"
+  at (44.048, 57.499, 7.694), builds at 0.252 mm; Fillet5 the same; Fillet8 status 1001, "a blend past
+  its faces lies on the body's boundary away from its creases". Its two sweeps are the file's steps.
+- `Y Idler` of `EnderWire-Open-Initial.f3z` (two designs), up to Loft4 as the file's steps: `Chamfer1
+  (3)` at (-20.000, -17.344, 4.967) fits up to 0.515156 mm, Chamfer5 at (-14.302, -40.000, 1.461) up to
+  0.0648 mm, Chamfer3 at (20.375, 0.000, 17.263) up to 0.305442 mm.
+- `locker-test` of `the-circuit-graver-ii v42.f3z`, up to Sweep2 as the file's steps; Fillet1 is not built.
+- **A sweep with a guide surface** (`body.f3z` 5926): `solid.sweep` has rails, no surface that
+  guides the profile (0.72.1).
 - `Housing` of `Powersports Water Pump Assembly.f3d` (8 copies): Fillet5 "Fillet Surface
   Computation Failure" (status 1001), and Fillet8.
 - `Z_Chain_Lower_2hole` of `z_chain_lower.f3d`: Fillet20, a corner at (-20.229, -21.000, 3.000) that is
@@ -377,7 +441,11 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `Echelon Mount` of `bike mount v4.f3d`, Fillet2: its edge turns 13.72° only, SolidCraft takes the round
   for nothing.
 - `Top` of `Minimalist Wallet_CAM.f3d` and of the imperial wallet, Extrude5: a thin cut whose "wall is
-  thicker than the radius of a curve it follows" (whether the wall is read right was not looked at).
+  thicker than the radius of a curve it follows". The wall (0.127 mm, inside three closed chains) is
+  read right: without it our history has 18.743 mm³ more than the stored body; inside it takes 18.71
+  (inner corners round, a little more when sharp), centred at least 18.90, outside at least 18.87.
+  Four of the outline's splines end with a radius of 0.013 to 0.077 mm, below the wall: SolidCraft
+  refuses any such free-form curve, Fusion trims the offset there.
 - `Hook` of `Chip Hook.f3d`, Thread1 (size): the bent pipe from radius 3.175 to 3.1242 mm, "SMLib cannot
   recover its radius law".
 - `BKHM12_BF12_Risers.f3d`: `BF12` DeleteFace1 ("the gap left by face 11 cannot close"; the file's step has
@@ -389,6 +457,20 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `2-17 Surface Modeling Example File.f3d` SurfacePatch and `BiomecanichalLegProsthesisPrototype.f3d` 398: a patch
   through curves inside its outline. `surface.patch` takes `points` and no curves. Not tried:
   `surface.boundary`; the point inside of 398.
+- An extrude that starts on a curved face: `Tire.f3d` Extrude2, eight of `WonderWomanTiara.f3d`,
+  `BiomechanicalLegProsthesisWithSocket.f3d` 20040, `Annelise.f3z` Extrude5. `from` a point on a cylinder
+  starts level at that point (0.72.1; radius 50, 6 × 10 mm by 3.5 mm: a flat box of 210 mm³), and the end,
+  the face moved along the extrude, has no form either: `to_offset` makes a cylinder of another radius.
+- An extrude that ends at a body where the profile meets several of its faces (`Top_Assembly_112926.f3z`
+  Extrude12, 74577; the ends of the 3D labels and of `Monitor_5-Zoll`): `to` takes one face.
+- `Tapered Impeller - Challenge.f3d`, Draft1: "the offset is refused at face 1: how far its neighbours
+  extend to meet it has no certified bound"; its Extrude1 is the file's step (16148.745 mm³).
+- `Mount` of `EnderWire-Open-Initial.f3z`: every extrude is the file's; Fillet5 (3) fails at a corner (SMLib,
+  1001) and Chamfer1 at walls that touch along a line ("at most 1.326 mm").
+- `deck_panel_rear_right_silverpsu-meanwellpsu v9` of `Prusawire.2026.R1_Modeled_Belts.f3z`, MoveFace1
+  ("the face can't be moved by this amount"): the file's steps up to it (30532.4925 mm³), after it 30260.9325.
+- `CW2 Chain Anchor 3 Hole SW Short v0` of the same file: its three DeleteFace and its OffsetFaces on the
+  body of the base feature ("no neighbouring plane extends across it").
 
 ## Would need a feature the design does not have
 
@@ -423,6 +505,10 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `RobotBody` of `Motor design v3.f3d`, EdgeFlange3 (117342.565 against 117492.865 mm³), SolidCraft's: where
   the new flange meets the two that stand, Fusion leaves those whole and makes the new one 197.2 mm wide,
   SolidCraft trims all three at the corner (198.08 mm; MAPPING.md, `sheet_flange`).
+- `base` of `sheet metal v1.f3d`, EdgeFlange3, the same: 28847.085 against 29180.908 mm³. The new
+  flange stands across the end of a bend. The file ends the standing sheet at y −47.0 and the new one
+  at z 3.0; SolidCraft mitres them to y −47.439 and z 2.561. Its Unfold, the cuts in the flat sheet and its
+  Refold build.
 - `IC4 Mount` of `bike mount v4.f3d`: equal up to Combine2. Fillet4 is ours: the file did not compute it
   (FORMAT.md "A feature's message"). Without it Fillet5 is the file's, and Fillet6 is SolidCraft's: 9 mm on
   three edges "is larger than the faces beside its edges allow" (it builds to 2.274 mm); the file's step has

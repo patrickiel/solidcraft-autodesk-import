@@ -42,7 +42,8 @@ Taken, and can be undone:
   written so and the report names it: a face taken away with a picked one is picked too
   (`delete-face-more`), a pattern of faces takes the faces that close them (`pattern-faces-more`), an extrude
   whose sketch has a curve twice takes its regions' outline as plain curves that no longer follow the sketch (`doubled-outlines`), an emboss round a cylinder has its profile in a
-  copy of the sketch that touches the wall (`emboss-wrapped`). A step that changed nothing is left
+  copy of the sketch that touches the wall (`emboss-wrapped`), a loft between a circle and an outline of
+  several pieces has connectors that pair the two as the file does (`loft-pairing`). A step that changed nothing is left
   out (`cut-of-nothing`, `split-face-nothing`).
 
 ## Where it stands
@@ -162,7 +163,7 @@ tools (it is read by a plane, a planar face and sketch curves: 5 components read
 their history).
 
 What earlier steps left and where to go on is in `docs/fusion/FORMAT.md` "Open questions" and
-below. `Wheel-Assembly-W01` of `Top_Assembly_081426a.f3z`: one plugin build gave its history, every other the exact solid (SolidCraft's healing warning on the base solid); not explained. What is left of Sweep holds 40 / 24 / 1.
+below. `Wheel-Assembly-W01` of `Top_Assembly_081426a.f3z`: one plugin build gave its history, every other the exact solid (SolidCraft's healing warning on the base solid); not explained. What is left of Sweep: guide rails (9 components), paths of splines or in space, twists; no component is known to wait for it alone.
 
 What the first rounds left, by components that name the reason (alone or beside others):
 - `profile-curve`, loop not closed by whole curves: 3 in 3 files, one alone (`DUAL Encoder.f3d`,
@@ -186,7 +187,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   file's own vertex tolerances, which STEP cannot carry; not explained: the VEX angles and channels and others
   (`docs/fusion/FORMAT.md` "Open questions" 5). In about 6 Adafruit files no feature uses the faulty body.
   The plugin keeps a few such histories the command line refuses (`evaluate` does not say the words).
-- Files read whole whose history gives other solids: `z_chain_guide` Loft1 and `nozzle_probe` C-Pattern1 are
+- Files read whole whose history gives other solids: `nozzle_probe` C-Pattern1 is
   SolidCraft's (`docs/fusion/REFUSALS.md`). Read since its last hole form is: `sr42-keyboard.f3d` departs at
   Fillet13 (0.65 mm³ of 74 804, then Fillet15, 36 and 38; every hole is the file's). The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
 - Files read whole and held only by a blend SolidCraft refuses: about 30 (238 files of that kind checked on 2026-12-25).
