@@ -236,6 +236,13 @@ them, and whether our reading is right was not looked at; they are not ready for
   tangent, so that their contact lines cross before the corner" and "SmBlendSetback: a round must
   be one Bezier span across its rails", in other files than `Device Clip` (`z_motor_mount_a_x2` Fillet4,
   52 edges); a chamfer's corner 1.
+- Each after steps that are all the file's: Chamfer1 of `end bit v4` in `dual chanel end bit (spring.f3z`
+  (a hollow edge; "the largest distance that fits is 1.113 mm"), Fillet2 of `torch extender.f3d` ("larger than
+  the faces beside its edges allow") and Fillet3 of `[a]_z_tensioner_x4_6mm.f3d` ("builds at a radius of
+  0.546 mm").
+- `BH SB3 spinbike Insert v2.f3d` and `BH SB3 spinbike +Insert v3.f3d`, Extrude2: a join of 3 mm by a ring about
+  Extrude1's body, whose walls meet it 2.5e-13 mm apart: "relating the operands' entities failed", for its
+  regions together and one by one; the file's step has one body of 13450.370 mm³.
 - "narrows to a point": Chamfer6 of `Z_Stepper_Right` in `z_mounts_front.f3d`; our body leaves the file's
   steps before it, at the refused Fillet2.
 - SMLib's own failures, 1 file each: "Unable to Make Topology", "trim_leaks", "SMLib's check refuses the
@@ -305,6 +312,7 @@ the edges gave no feature here the file's solid.
 | `Design 16 v1.f3d`, Loft1, 4 line sections and 2 rails | 16736.022 / 16737.203 mm² | SolidCraft's surface runs over its sections and rails, y 0.0165 to -70.0165 and z ±35.0165, the file's ends on them (0 to -70, ±35); the same with every `rail_fit` and with each rail as one curve of degree 5; without rails 17544.137. Thickened: 167230.003 / 167170.636 mm³. Fillet1 after it, a full round of 35 mm, is refused ("Fillet Surface Computation Failure") |
 | `LM2596` of `FlangeCutter.f3z`, Fillet1, 0.4826 mm | 405.1992 / 405.2024 mm³, 360.1619 / 360.1866 mm² | the round at the pin's end: the file's body still reaches x -9.0678, SolidCraft's -9.0570 |
 | `wristBearingSupport` of `MOD_JOINT`, Hole1, countersunk, its place 3 mm below the body | each hole cuts 12.617 / 6.283 mm³ | the file's cone ends before it reaches the body, SolidCraft's begins where the axis enters the body. Plain holes would be the file's |
+| `LeMond Promaster.f3d` (`github/doudar__SmartSpin2k`), Fillet1, 2 mm on 4 lines along a bulb; `Peloton.f3d` beside it the same | 15299.751 / 15304.387 mm³, 6633.665 / 6638.547 mm² | at the bottom, where the face goes on past the bulb in one plane, SolidCraft runs the round to the vertex and closes it with a flat piece (0.86 mm²; the round 63.26 mm²), the file's stops on the bulb's wall continued (51.2 mm²), as both do at the top. The same without the chain, for each pair alone and with `keep_edges` |
 | `Rejilla` of `Box.f3d`, Web1, 7 walls of 4 mm in a frame | without a depth 3623.389, with one of 2 mm 5673.798 / 5682.243 mm³; 8081.797, 9059.814 / 9045.441 mm² | without a depth the walls stop at the frame's step, at half its height; with one they end square at the line's end in the frame's round corners, where the file's run on to it. `extend`, `whole_curves: false`, `symmetric` and `flip` change nothing |
 
 **An extrude of a face with a hole that touches its outer edge at a corner fills every hole
@@ -347,8 +355,8 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `Untitled` of `OneRing_v2.f3d`: every feature builds as the file's; the stored solid has besides
   a small engraved piece (three spline faces and one of the cylinder) whose operations 1572 to
   1574 belong to no feature of the file: most likely its feature was deleted.
-- `z_chain_guide.f3d`, Loft1 (a cut): 6642.057 against 6637.786 mm³. The file has one spline face over
-  the whole rounded square, SolidCraft eight: another surface between the same sections (0.72.1 too).
+- `VacuumCleanerNozzle.f3d` (`Exercise5`), Shell1 (outside): "the face can't be moved by this amount", on the
+  body with the file's own loft too (MAPPING.md "A loft between a circle and an outline of several pieces").
 - `C01_2_base_snapshot.f3d`: with the outline of Extrude18's regions drawn (MAPPING.md "A sketch
   with a curve twice"; Sketch16 has 8 circles with arcs over each other) every step to Fillet3 is the
   file's but Extrude34's, and Extrude35 is again. Fillet3 (1.5 mm) is SolidCraft's: "larger than the faces beside its edges allow
