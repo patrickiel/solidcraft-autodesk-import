@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use autodesk_core::names::RESERVED_NAMES;
 use crate::brep::{self, Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
 use crate::drill::{self, Bodies, Start};
@@ -317,18 +318,6 @@ fn valid_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
         && !RESERVED_NAMES.contains(&name)
 }
-
-/// Names SolidCraft's expressions keep for themselves and refuse as a parameter name
-/// (0.68.0; case-sensitive). `tests/test_names.py` asks SolidCraft whether the list is whole.
-const RESERVED_NAMES: &[&str] = &[
-    "pi", "PI", // constants
-    "abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "ceil", "cos", "cosh",
-    "eq", "exp", "floor", "ge", "gt", "hypot", "if", "le", "ln", "log", "log10", "lt", "max",
-    "min", "mod", "ne", "pow", "round", "sign", "sin", "sinh", "sqrt", "tan", "tanh",
-    "trunc", // functions
-    "cm", "deg", "ft", "g", "in", "inch", "kg", "km", "lb", "m", "mil", "ml", "mm", "nm", "rad",
-    "um", "yd", // units
-];
 
 /// What is known about one sketch while and after it is converted.
 #[derive(Default)]

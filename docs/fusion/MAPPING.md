@@ -1282,7 +1282,7 @@ component stays its solids):
   alike and a distance from each, and one of the four places they give is nearest to the
   stored point (`distances from edges`).
 - Every thread (FORMAT.md "Thread") is of class version 2 to 5 with the layout read
-  (`thread-layout` with the class version). A modelled one stands on faces that are read, all
+  (`thread-layout` with the class version), of any profile angle. A modelled one stands on faces that are read, all
   copies of each with one axis and reference direction, on a body that has a name
   ("Bodies of a join or cut"), over the whole length or a length that is read from an offset
   of 0 (`thread-modelled` with what stands in the way).
@@ -1471,9 +1471,9 @@ component stays its solids):
   - through all: `through_all` with the distance `0`; one side: the way from
     the start faces it made to its end faces, where a blob keeps both; else `positive`, or
     `negative` when the header's byte P is 1;
-    symmetric: `symmetric`; without
-    `through_all_to_corner`, which changes joins alone (docs/WORKING-NOTES.md): all 180 such extrudes in the
-    histories read from the corpus's files up to 12 MB are cuts;
+    symmetric: `symmetric`; a join also with
+    `through_all_to_corner`, which changes joins alone (docs/WORKING-NOTES.md): no file shows one, all 180 such
+    extrudes in the histories read from the corpus's files up to 12 MB are cuts;
   - Two sides: the first side as one side is, the second as `distance2`, a length against
     the first side's direction as in the file; or `through_all2` with `distance2` `0`
     (without that length SolidCraft leaves the second side out and says nothing). Both are
@@ -1545,7 +1545,15 @@ component stays its solids):
     (`history::text::way`), the written sketch's x axis is turned round, so that its normal is the
     text's. Where no blob keeps both faces the sketch's normal is taken. Not seen: such a text with a
     start offset or two sides.
-  - It must be whole: as many edges as side faces have numbers, and either no gap in the numbers
+  - **Texts in several parallel planes** under one symmetric join or cut are an extrude for each
+    plane, each on a sketch of its own (`history::text_planes`, `text::outlines`; loss
+    `extrude-of-several-sketches`). A start face belongs to the text plane it lies nearest to.
+    The texts are whole together, by the next point's count over all of them. Of one side or two,
+    or for a new body, they stay refused (`of several sketches, not in one plane`; no sample).
+  - It is not written as SolidCraft's own sketch text: that one takes an installed font by name, a font
+    file or its built-in font (`sketch_text.rs`), so its outlines are not told to be Fusion's.
+  - It must be whole: as many edges as side faces have numbers, or as there are side faces (an
+    edge cut in two has two of one number), and either no gap in the numbers
     or a region at least for each character of the texts that is not blank. Every blob
     where it is whole must give the same outline. A later feature that cut part of the
     text away leaves edges without a side face or characters without a region: refused. What
@@ -1581,7 +1589,9 @@ component stays its solids):
   not read` (another W), `no thickness`, `two thicknesses`, `with a taper angle`. Single
   sketch curves of an extrude that is not thin make a surface ("Surfaces a Thicken
   thickens"); of one nothing thickens `profile-sketch` with `single sketch curves`, as for a
-  sweep or a revolve.
+  sweep or a revolve. Lead: where later extrudes only end at a face of that surface (`Mirror v6` of
+  `OpenHornet Canopy Bow.f3z`, Extrude8, 9 and 10), it can be left out by name, their lengths being
+  written; tried on that one sample, which SolidCraft refuses at OffsetFaces1.
 - **An extrude of a face** (its profile is one face selection, FORMAT.md "A profile of
   faces") → two features: a sketch `NAME (face)` and the extrude `NAME` of it. The face
   is the one-face body its selection's copy leads to by its number (FORMAT.md "The roots"),
@@ -2147,6 +2157,10 @@ component stays its solids):
   - Behind a SplitFace an OffsetFaces of several faces is one feature for each (`OffsetFaces1
     (1)`, `(2)`, ...; loss `faces-one-by-one`): SolidCraft refuses the four pieces of a box's
     sides at once ("not a manifold solid") and builds the same solid one by one.
+  - An OffsetFaces of the faces of several bodies is one feature for each body (`OffsetFaces1 (1)`,
+    `(2)`, ...; loss `offset-by-body`), where each body has a name of its own: SolidCraft
+    offsets the faces of one body at a time (the idler blocks of
+    `Prusawire.2026.R1_Modeled_Belts.f3z`: "no face at" for the second body's).
   - A face is the one its selection's copy leads to by its number (`copies_of`, as a fillet's:
     FORMAT.md "Which copy is the picked face"). It must stand alone and share a tag with the
     recipe's first entry. When one selection of the feature has no such face, the tags
@@ -2330,7 +2344,8 @@ component stays its solids):
     all of the profile over it.
   - **A sketch text** is drawn from the faces the Emboss made, as an extrude's (loss
     `text-outlines`; `history::text::embossed`). The numbers of its side walls run on through
-    the body, so a text counts as whole only with a region for each character.
+    the body: a text is whole when they follow one on another, wherever they start, or with a
+    region for each character. Round a cylinder it is refused: its faces are not flat.
   - Refused (`emboss`): `on a curved face` (any but the outer wall of a round cylinder), `wall
     not named` (no such Cylinder: an extruded circle's wall is `F<id>:side:c<curve>`, not
     written yet), `on a slanted face` (also a cylinder that does not lie along the sketch, or
@@ -2413,6 +2428,12 @@ component stays its solids):
   The face's ends are those of a stored copy of the thread's size, else those before the
   thread, each moved along a stored cone it borders on (a chamfer) to the new radius. A face kept from
   before a chamfer ends at that chamfer's cone (`ThreadTurn::end_at_chamfers`).
+  A tapped hole's thread that names the body and no face takes the walls its hole made
+  (`grooved_walls`): the cylinders of the minor diameter at each of the hole's points, from the first arc to the last.
+  When a later move took the one bore of a hole at one point elsewhere, it is put back with the
+  end it was drilled from at that point (`Objective Holder` of `Optical Path.f3z`). Refused
+  (`thread-modelled`): `no wall of the hole`, `no wall of the hole at its place`, `face stored in
+  several ways`, `face without ends`.
   The section reaches a twentieth of the pitch out of the material. Numbers, no designation
   (loss `thread-groove`). The screws of `Prusawire.2026.R1_Modeled_Belts.f3z` hold alone, but
   the file's design is over SolidCraft's 256 MB limit and stays its solids. Not SolidCraft's

@@ -248,6 +248,19 @@ the feature in the file.
 | `side_skirt_a_250_x2` Fillet1 | 51760.885 | 55219.376 |
 | `Handle` DeleteFace27 (a tangent chain of rounds beside a cylinder) | 46300.575 | 47434.441 |
 | `robotic arm shoulder_BASE v2` OffsetFaces5 (a cylinder of radius 67 moved by 8 mm onto one of 75) | 309301.705 | 334338.199 |
+| `Bottle Sample.f3d` and `Bottle Sample - Small.f3d` Shell1 (2 mm inside, 8 faces open) | 2814043.146 | 236579.520 |
+| the same files BoundaryFill1 (the cavity below a plane at z 70, a new body) | 236579.520 | 2384804.989 (the new body) |
+
+- The Shell of the Bottles: "the face comes to a sharp crease or point at (16.51933, -27.324938,
+  151.887882) ... so the face's offset would fold there at any wall", with walls of 2, 1 and 0.2 mm, with the
+  8 faces, the bottom or none open, and on the file's step before the SplitFace. The corners are the
+  file's own surfaces' (FORMAT.md "Shell"). Outside: "the face can't be moved by this amount". With all
+  16 faces of the rim open: "SMLib's check refuses the result (the body already fails it): 10 failed tests:
+  SmSurface::Test #1 Bad Surf FlatCorner".
+- Their BoundaryFill (`solid.boundary_fill`): "SMLib's check refuses the result: 10 failed tests:
+  SmBrep::Test #59 Tolerance: Edge tolerance relative to brep tolerance (offset=0.11833069,
+  tolerance= 0.01)"; the file's body has edges up to 0.0789 mm off its faces. So these two files stay their
+  exact solids; their Shell and BoundaryFill are not read further.
 
 Two shells build there and still give no history:
 
@@ -299,9 +312,10 @@ them, and whether our reading is right was not looked at; they are not ready for
 - OffsetFaces: "the offset is refused at face N: how far its neighbours extend to meet it has
   no certified bound" 4 / 4 (and since, on 0.68.0, `Ball` of `Device Stand.f3d` and three
   components of `tangletron-3000.f3z`; OffsetFaces2 of `Plug` in both `Shifter_Cover` files), "a blend on a moved face could not be taken off" 1 (since also
-  OffsetFaces1 of `leadscrew-knob-big-wheel`, `the-circuit-graver-ii v42.f3z`: "... cut by other faces could not be taken off"),
+  OffsetFaces1 of `leadscrew-knob-big-wheel`, `the-circuit-graver-ii v42.f3z`, `Mirror v6` of `OpenHornet Canopy Bow.f3z`: "... cut by other faces could not be taken off"),
   "the surface of a face moved by 2 collapses onto its spine" 1 (`WheelRight` of `Robotito
-  v3.f3z`, where Fusion lets the face vanish); a thread:
+  v3.f3z`, where Fusion lets the face vanish; since also OffsetFaces1, moved by 20, of `Cube Holder` and
+  `Collimator Holder` of `Optical Path.f3z`, not looked at further); a thread:
   "its surface opens across its seam" 1 (since also `XGantry` of the B1 files; `XRoller Bottom` there and the two input links of `tangletron-3000.f3z` "no certified bound"), "an offset edge use's UV trim curve does not span
   its edge's interval" 1.
 - DeleteFace of `VZ330-AluZ-BedWago.f3d`: DeleteFace1 "borders face 14, a cylinder: to remove a tangent
