@@ -227,6 +227,51 @@ design of our own yet.
 - `rear_vertext_upper_brace` Fillet9: "not a closed solid" with the chain; without it one edge
   stays sharp (6983.829 against 6983.268 mm³).
 
+### Refused on the file's own body too
+
+The refused feature in our words, put on the body the file keeps of the step before in place of
+ours (WORKING-NOTES.md "A refused feature on the file's own body"): SolidCraft refuses it there
+the same, so neither our body nor its faces are the cause. Volumes in mm³, before and after
+the feature in the file.
+
+| Component, feature | Before | After |
+|---|---|---|
+| `btt-hdmi-5-prusawire-mount` Chamfer1 | 7781.729 | 7670.237 |
+| `screw on part` of the APP2 files Fillet1 (a round that ends in the thread) | 1539.697 | 1533.330 |
+| `end bit v4` of the same files Chamfer1 (2 mm) | 11171.822 | 11214.040 |
+| `Design 20 v1` Fillet2 | 80567.281 | 79910.619 |
+| `[a]_filter_access_cover` Fillet2 | 24863.890 | 24861.385 |
+| `Echelon Mount` of `bike mount v4` Fillet2 | 18668.783 | 18709.123 |
+| `spool_holder_base` Fillet2 (6 mm) | 23950.018 | 23882.891 |
+| `round_hydrogel_mould_smaller v5` Fillet1 ("a blend past its faces would take off ...") | 168.865 | 162.705 |
+| `[a]_Z_Cover_Rear` Fillet5 | 13592.725 | 13591.105 |
+| `side_skirt_a_250_x2` Fillet1 | 51760.885 | 55219.376 |
+| `Handle` DeleteFace27 (a tangent chain of rounds beside a cylinder) | 46300.575 | 47434.441 |
+| `robotic arm shoulder_BASE v2` OffsetFaces5 (a cylinder of radius 67 moved by 8 mm onto one of 75) | 309301.705 | 334338.199 |
+
+Two shells build there and still give no history:
+
+- `Top Cover` of `Security+Camera+IND (1).f3d`, Shell1 (2.5 mm, two faces open): Revolve1 takes two
+  adjoining regions, and SolidCraft's body keeps a face for each line of the profile where the
+  file has one (6 faces against 4, volume and area the same), which the shell refuses, also with
+  all four flat faces open. With the outline of the two regions drawn as whole lines the shell
+  builds, but 66107.207 mm³ against 66129.004: SolidCraft moves the revolved torus (radii 11.636
+  and 63.364) onto a spline that is not its offset. On the file's body it gives 66129.004.
+- `Ejercicio11_Jarron v3`, Shell1 (4 mm): 153647.688 on the file's body against 153677.309.
+
+Refused on a body equal to the file's, not asked on the file's own:
+
+- `Base Plate` of `Powersports Water Pump Assembly.f3d` DeleteFace1, "the neighbouring faces do not close
+  the gap": 8526.399, then 8695.809.
+- `midspan_panel_clip` Fillet8 and `corner_panel_clip` Fillet6 (0.4 mm at (14.114, -0.794, -3)): 1576.348, then
+  1576.576.
+- `Case` of `Four Button Module.f3d`, C-Pattern1: it repeats a fillet of 0.5 mm, whose copy at (-11.27, -8.07,
+  10.26) is refused as a fillet of its own too.
+- `z_joint_lower_x4` Draft1, "the offset is refused at face 2: how far its neighbours extend to meet it has no
+  certified bound".
+- OffsetFaces1 of `Short case`, on a base feature's solid, "a blend on a moved face cut by other faces could not
+  be taken off": 47512.179, then 48352.179.
+
 ## Not reproduced, reading not checked beyond the words
 
 By components / files, the words without names and places. No design of our own exists for
