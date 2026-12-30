@@ -62,12 +62,13 @@ type Why = (&'static str, String);
 /// The faces only the operations `operations` made, each with its blob and the number that says
 /// which face of the extrude it is. A face a later feature copied has that one's operation
 /// beside the extrude's, one that grew together with a face of another feature that one's name:
-/// neither shows the text.
+/// neither shows the text. One of an extrude to both sides has the one number twice, once for
+/// each side's operation.
 fn own<'a>(stored: &'a [StoredFace], operations: &'a BTreeSet<u64>) -> impl Iterator<Item = (&'a str, i32, &'a StoredFace)> {
     stored.iter().filter_map(|face| {
         let (blob, _) = face.record.as_ref()?;
-        let [(kind, numbers)] = &face.face.tags[..] else { return None };
-        let made = !numbers.is_empty() && numbers.iter().all(|n| u64::try_from(*n).is_ok_and(|n| operations.contains(&n)));
+        let (kind, _) = face.face.tags.first()?;
+        let made = face.face.tags.iter().all(|(k, numbers)| k == kind && !numbers.is_empty() && numbers.iter().all(|n| u64::try_from(*n).is_ok_and(|n| operations.contains(&n))));
         Some((blob.as_ref(), kind.parse().ok().filter(|_| made)?, face))
     })
 }
@@ -98,6 +99,48 @@ pub(super) fn outline(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: 
     started_with(stored, operations, plane, characters, true)
 }
 
+/// As [`outline`], of texts in the parallel planes `planes`, which one extrude to both sides
+/// took: the outline in each. Each start face belongs to the plane it lies nearest to; a blob is
+/// whole when all of them together are.
+pub(super) fn outlines(stored: &[StoredFace], operations: &BTreeSet<u64>, planes: &[[[f64; 3]; 3]], characters: Option<usize>) -> Result<Vec<Outline>, Why> {
+    let normal = cross(planes[0][1], planes[0][2]);
+    let nearest = |face: &StoredFace| -> usize {
+        let Some(Surface::Plane { origin, .. }) = &face.face.surface else { return 0 };
+        let off = |p: &[[f64; 3]; 3]| dot3([0, 1, 2].map(|k| origin[k] - p[0][k]), normal).abs();
+        (0..planes.len()).min_by(|a, b| off(&planes[*a]).total_cmp(&off(&planes[*b]))).unwrap_or(0)
+    };
+    let mut found: Option<Vec<Outline>> = None;
+    let mut missing: Why = ("its faces not kept", "whose outline no kept face shows".into());
+    for (caps, sides) in started_blobs(stored, operations).values() {
+        if caps.is_empty() || sides.is_empty() {
+            continue;
+        }
+        let read = (0..planes.len()).map(|at| {
+            let mine: Vec<&StoredFace> = caps.iter().copied().filter(|c| nearest(c) == at).collect();
+            outline_of(&mine, planes[at], true, loops)
+        });
+        let read = match read.collect::<Result<Vec<_>, _>>() {
+            Ok(read) => read,
+            Err(why) => {
+                missing = why;
+                continue;
+            }
+        };
+        let regions = read.iter().flat_map(|o| &o.loops).filter(|l| l.outer).count();
+        let curves: usize = read.iter().map(|o| o.curves.len()).sum();
+        if !each_walled(curves, sides) || read.iter().any(|o| o.curves.is_empty()) || (gaps(sides) && characters.is_none_or(|n| regions < n)) {
+            missing = ("its faces not all kept", "whose outline is not whole in the faces kept".into());
+            continue;
+        }
+        match &found {
+            Some(one) if !one.iter().zip(&read).all(|(a, b)| same(a, b)) => return Err(("two outlines", "whose outline the kept faces show in two ways".into())),
+            Some(_) => {}
+            None => found = Some(read),
+        }
+    }
+    found.ok_or(missing)
+}
+
 /// As [`outline`], to be laid over the sketch's own curves and not drawn: its numbers may have
 /// gaps, and an edge may be a spline that SolidCraft's sketch does not take or one the file
 /// keeps only nearly. An edge cut in two has two side faces of one number, and a blob may hold
@@ -111,17 +154,42 @@ pub(super) fn traced(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [
 }
 
 fn started_with(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [[f64; 3]; 3], characters: Option<usize>, drawn: bool) -> Result<Outline, Why> {
-    let mut blobs: BTreeMap<&str, (Vec<&StoredFace>, BTreeSet<i32>)> = BTreeMap::new();
+    let blobs = started_blobs(stored, operations);
+    agreed(blobs.values().map(|(caps, sides)| (caps, sides.as_slice(), gaps(sides))), plane, characters, drawn)
+}
+
+/// Of each blob the start faces the operations `operations` made and the numbers of their side
+/// faces.
+fn started_blobs<'a>(stored: &'a [StoredFace], operations: &'a BTreeSet<u64>) -> BTreeMap<&'a str, (Vec<&'a StoredFace>, Vec<i32>)> {
+    let mut blobs: BTreeMap<&str, (Vec<&StoredFace>, Vec<i32>)> = BTreeMap::new();
     for (blob, kind, face) in own(stored, operations) {
         let (caps, sides) = blobs.entry(blob).or_default();
         match kind {
             1 => caps.push(face),
             2 => {}
-            _ => _ = sides.insert(kind),
+            _ => sides.push(kind),
         }
     }
-    let whole = blobs.values().map(|(caps, sides)| (caps, sides.len(), sides.last().is_none_or(|n| *n as usize != sides.len() + 2)));
-    agreed(whole, plane, characters, drawn)
+    for (_, sides) in blobs.values_mut() {
+        sides.sort_unstable();
+    }
+    blobs
+}
+
+/// Whether the numbers `sides` of an extrude's side faces, which start at 3, have gaps.
+fn gaps(sides: &[i32]) -> bool {
+    sides.last().is_none_or(|n| *n as usize != numbers(sides) + 2)
+}
+
+/// How many numbers there are in `sides`, sorted.
+fn numbers(sides: &[i32]) -> usize {
+    sides.chunk_by(|a, b| a == b).count()
+}
+
+/// Whether `curves` edges are one for each side face `sides`: for each number (a blob may hold
+/// the body twice), or for each face (an edge cut in two has two of one number).
+fn each_walled(curves: usize, sides: &[i32]) -> bool {
+    curves == sides.len() || curves == numbers(sides)
 }
 
 /// The plane the extrude with the operations `operations` started in (a point and its unit
@@ -245,7 +313,7 @@ impl Kept<'_> {
 /// text's `characters` say that none is missing.
 pub(super) fn embossed(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [[f64; 3]; 3], characters: Option<usize>) -> Result<Outline, Why> {
     let normal = cross(plane[1], plane[2]);
-    let mut blobs: BTreeMap<&str, (Vec<&StoredFace>, BTreeSet<&str>)> = BTreeMap::new();
+    let mut blobs: BTreeMap<&str, (Vec<&StoredFace>, Vec<i32>)> = BTreeMap::new();
     for face in stored {
         let (Some((blob, _)), [(kind, numbers)]) = (&face.record, &face.face.tags[..]) else { continue };
         let along = matches!(face.face.surface, Some(Surface::Plane { normal: n, .. }) if (dot3(n, normal).abs() - 1.0).abs() < 1e-9);
@@ -253,20 +321,28 @@ pub(super) fn embossed(stored: &[StoredFace], operations: &BTreeSet<u64>, plane:
         let (caps, sides) = blobs.entry(blob.as_ref()).or_default();
         match (&own[..], along) {
             ([true, true], true) => caps.push(face),
-            ([true], false) => _ = sides.insert(kind),
+            ([true], false) => sides.extend(kind.parse::<i32>()),
             _ => {}
         }
     }
-    agreed(blobs.values().map(|(caps, sides)| (caps, sides.len(), true)), plane, characters, true)
+    for (_, sides) in blobs.values_mut() {
+        sides.sort_unstable();
+    }
+    agreed(blobs.values().map(|(caps, sides)| (caps, sides.as_slice(), !in_one_run(sides))), plane, characters, true)
+}
+
+/// Whether the numbers `sides` follow one on another.
+fn in_one_run(sides: &[i32]) -> bool {
+    matches!((sides.first(), sides.last()), (Some(a), Some(b)) if usize::try_from(b - a).is_ok_and(|n| n + 1 == numbers(sides)))
 }
 
 /// The one outline the bodies `blobs` show: of each its caps, the count of its side faces, and
 /// whether one of these may be missing.
-fn agreed<'a>(blobs: impl Iterator<Item = (&'a Vec<&'a StoredFace>, usize, bool)>, plane: [[f64; 3]; 3], characters: Option<usize>, drawn: bool) -> Result<Outline, Why> {
+fn agreed<'a>(blobs: impl Iterator<Item = (&'a Vec<&'a StoredFace>, &'a [i32], bool)>, plane: [[f64; 3]; 3], characters: Option<usize>, drawn: bool) -> Result<Outline, Why> {
     let mut found: Option<Outline> = None;
     let mut missing: Why = ("its faces not kept", "whose outline no kept face shows".into());
     for (caps, sides, gap) in blobs {
-        if caps.is_empty() || sides == 0 {
+        if caps.is_empty() || sides.is_empty() {
             continue;
         }
         let read = match outline_of(caps, plane, drawn, loops) {
@@ -276,7 +352,7 @@ fn agreed<'a>(blobs: impl Iterator<Item = (&'a Vec<&'a StoredFace>, usize, bool)
                 continue;
             }
         };
-        if read.curves.len() != sides || (gap && characters.is_none_or(|n| read.loops.iter().filter(|l| l.outer).count() < n)) {
+        if !each_walled(read.curves.len(), sides) || (gap && characters.is_none_or(|n| read.loops.iter().filter(|l| l.outer).count() < n)) {
             missing = ("its faces not all kept", "whose outline is not whole in the faces kept".into());
             continue;
         }
@@ -662,12 +738,41 @@ mod tests {
         faces.extend(walls(8));
         let got = read(&faces, Some(1)).unwrap();
         assert_eq!((got.curves.len(), got.loops.len()), (8, 2));
-        // the numbers of the walls run on through the body: only the characters say it is whole
+        // the numbers of the walls follow one on another: letters that touch are one region
+        assert_eq!(read(&faces, Some(2)).unwrap().curves.len(), 8);
+        // with a gap in them only the characters say it is whole
+        faces.pop();
+        faces.push(tagged("a", &[("499", &[7, -9])], None, None));
+        assert_eq!(read(&faces, Some(1)).unwrap().curves.len(), 8);
         assert_eq!(read(&faces, Some(2)), Err("its faces not all kept"));
         assert_eq!(read(&faces, None), Err("its faces not all kept"));
         faces.pop();
         assert_eq!(read(&faces, Some(1)), Err("its faces not all kept"));
         assert_eq!(read(&faces[1..], Some(1)), Err("its faces not kept"));
+    }
+
+    #[test]
+    fn texts_in_parallel_planes_under_one_symmetric_extrude_are_an_outline_each() {
+        let far = [[10.0, 0.0, 25.0], PLANE[1], PLANE[2]];
+        let read = |faces: &[StoredFace], characters| outlines(faces, &[7, 8].into(), &[PLANE, far], characters).map_err(|why| why.0);
+        let half = |n: i32| tagged("a", &[(&n.to_string(), &[7]), (&n.to_string(), &[8])], None, None);
+        // both start faces lie half the length beside their planes; an edge of the second is cut
+        // in two, which gives two walls of one number
+        let split = [[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]];
+        let mut faces = vec![cap("a", OWN, &[&split], 20.2), cap("a", OWN, &[&square(0.0, 3.0)], 0.2), cap("a", &[("2", &[8])], &[&square(0.0, 3.0)], -0.2)];
+        faces.extend([3, 4, 5, 6, 7, 7, 8, 9, 10].map(half));
+        let got = read(&faces, Some(3)).unwrap();
+        assert_eq!(got.iter().map(|o| o.curves.len()).collect::<Vec<_>>(), [4, 5]);
+        assert_eq!(got[0].curves[0], Piece::Line([0.0, 0.0], [3.0, 0.0]));
+        // a wall gone, and with it an edge without its side face
+        let wall = faces.pop().unwrap();
+        assert_eq!(read(&faces, Some(2)), Err("its faces not all kept"));
+        // no start face near one of the planes
+        faces.push(wall);
+        assert!(read(&faces[1..], Some(2)).is_err());
+        // a wall that names another feature's number too is none of the extrude's own
+        let other = tagged("a", &[("3", &[7]), ("3", &[40])], None, None);
+        assert_eq!(own(&[other], &[7, 8].into()).count(), 0);
     }
 
     #[test]

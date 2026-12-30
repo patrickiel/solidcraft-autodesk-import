@@ -299,7 +299,7 @@ them, and whether our reading is right was not looked at; they are not ready for
 - OffsetFaces: "the offset is refused at face N: how far its neighbours extend to meet it has
   no certified bound" 4 / 4 (and since, on 0.68.0, `Ball` of `Device Stand.f3d` and three
   components of `tangletron-3000.f3z`; OffsetFaces2 of `Plug` in both `Shifter_Cover` files), "a blend on a moved face could not be taken off" 1 (since also
-  OffsetFaces1 of `leadscrew-knob-big-wheel`, `the-circuit-graver-ii v42.f3z`: "... cut by other faces could not be taken off"),
+  OffsetFaces1 of `leadscrew-knob-big-wheel`, `the-circuit-graver-ii v42.f3z`, `Mirror v6` of `OpenHornet Canopy Bow.f3z`: "... cut by other faces could not be taken off"),
   "the surface of a face moved by 2 collapses onto its spine" 1 (`WheelRight` of `Robotito
   v3.f3z`, where Fusion lets the face vanish); a thread:
   "its surface opens across its seam" 1 (since also `XGantry` of the B1 files; `XRoller Bottom` there and the two input links of `tangletron-3000.f3z` "no certified bound"), "an offset edge use's UV trim curve does not span

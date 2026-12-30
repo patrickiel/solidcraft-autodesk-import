@@ -2608,6 +2608,16 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       - Side faces can stand in two pieces with one number, start faces can be cut by the body
         they were joined with, and two blobs can hold the extrude in two places
         (`Case_Revision` `Logo (1)`): then the counts do not fit or the outlines differ.
+      - **Texts in several planes under one symmetric extrude**: the four idler blocks of
+        `Prusawire.2026.R1_Modeled_Belts.f3z` (designs 38, 74, 147, 156), a text on either end of the
+        block, one cut. Each start face lies nearest to its own text's plane, all moved the same way
+        and as far (0.2 mm, half the cut), and the side faces of both texts have one series of
+        numbers. As in every symmetric extrude a side face has one number with both operations, a
+        tag for each; the start faces have the one operation, the end faces the other. An edge that is
+        cut in two gives two side faces of one number and is two edges of the start face: then the
+        edges are as many as the side faces, not as the numbers.
+      - **Fonts**: the entity names the font and holds no outline, so a text drawn anew follows the
+        font installed where it is drawn. The outline Fusion drew is there only as edges of faces.
       - Regions of sketch curves taken beside a text make faces with the same tags in one
         series of numbers: nothing found tells the text's faces from theirs.
       - **A text has a front of its own, and its extrude runs along that one's normal**, not
@@ -2668,7 +2678,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       and 33111 a join, 32446 a cut. Not written: with 19613 tried as one revolve for
       each sketch, its component's history still fails in a boolean of SolidCraft's (SMLib's
       check refuses the result), and the other components have more reasons; nothing proves
-      the rule.
+      the rule. The regions of all its sketches drawn as one outline on one sketch read every one of them;
+      SolidCraft does not build that component either (the same check, and OffsetFaces4).
     - Not seen: a sketch of the own component behind the extrude; a sketch whose feature
       the timeline does not hold; a selection without the id text.
   - **Pieces object**, after the s8 name: `00 00`; a reference to the selection; **u32
@@ -6478,7 +6489,14 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   `Minimalist Wallet.f3d`). In the bodies stored after it a floor it sank has one tag
   `(N, [a, -c, b])`, one N for each region (431 to 441 for eleven characters), a side wall
   `(M, [a, -c])` with its own M, 488 and up, and what is left of the face at the sketch's side
-  `(N, [a, -c])`. Later copies add more numbers behind.
+  `(N, [a, -c])`. Later copies add more numbers behind. The side walls of a text run on in one
+  series that does not start at 3. A series without a gap is a whole text also where it has fewer
+  regions than characters, letters that touch being one region (`mcu_base_einsy v2`,
+  design 155 of `Prusawire.2026.R1_Modeled_Belts.f3z`; `key caps`, design 7 of `macro keyboard v2.f3z`).
+- **A text round a cylinder** (`LM8LUU v17` and `LM8UU v14`, designs 42 and 65 of the same
+  Prusawire file, `Bottom Shell` of `Casing.f3z`): its floors and tops are cylinders, their edges
+  the outline wrapped on them, kept as splines in space. No flat face shows the outline. Lead: unroll
+  those edges by the arc length (next point), which gives it only as near as the splines are kept.
 - **Confirmed** as an extrude on the flat face, sunk by the depth: SolidCraft builds exactly the
   stored solids of `Top` and `Bottom` of `Wallet _ Challenge Exercise_CAD.f3d` and `…_CAM.f3d`, and
   of `Bottom` of `Minimalist Wallet.f3d`.
