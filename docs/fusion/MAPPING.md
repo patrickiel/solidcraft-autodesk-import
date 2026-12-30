@@ -2778,7 +2778,9 @@ tried in SolidCraft.
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
    profile of one sketch whose bodies, the survivor and those of list 2, are all the bodies one
-   extrude, revolve, Box or Cylinder made, and no other. That join has its `participants` always
+   extrude, revolve, Box or Cylinder made, and no other, except every body of other features no join in
+   front went into (`Taken::others`; `3D Label.f3d` Extrude3: the plate of Extrude1 and six letters into
+   the seventh). That join has its `participants` always
    (without them it takes in every other body it touches: `hitbox box v18` of `hitbox_shell.f3z`,
    Extrude2). When a later Combine, Move, Mirror,
    pattern, RemoveBody or Shell names the survivor, that body is no longer one of the feature's several, and
@@ -2831,10 +2833,14 @@ in 76 files) is told, or proved surplus:
 
 - **The history proves it** (`selfcheck::decide`): when the built history does not equal all
   stored solids of the component, it is compared with those without the bodies a join took in,
-  all of them at once. Equal in every measure, and at least one solid left: the component
+  all of them at once. Equal in every measure: the component
   holds its history, and these bodies are in no design written, counted as `body-used-up` and
   in `history.used_up` (`import::settle`, the same for both routes). A component refused
-  later, in the whole design, keeps them.
+  later, in the whole design, keeps them. **Where no solid is left** the comparison says nothing: the
+  history is held only when a component whose history has features of this one (its body was moved
+  there: `History::lenders`) holds that history, equal to its stored solids (`refuse_unproved`);
+  otherwise `history-differs`. The root of the three `3D Label` files: seven bodies joined, the one
+  that is left moved out, the file still stores them.
 - **Otherwise it stays and is named** (`body-joined-kept`). The choice between history and
   solids does not change by it. A history given only by the option `content` = `history` does
   not hold it as a solid, so there it is not named.

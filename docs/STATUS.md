@@ -137,7 +137,7 @@ What reading alone holds is spread thin: no kind holds more than 3 files by itse
 | File | Not read | SolidCraft with it and behind it | Verdict | Effort |
 |---|---|---|---|---|
 | `5906 Proto Doubler PiCowBell.f3d` | nothing | builds exactly the stored solids | **read**, whole file | done |
-| `3D Label_CAM.f3d`, `3D Label.f3d`, `3D Label _ Challenge Exercise_CAM.f3d` | Emboss1 and RemoveBody (which of an extrude's bodies), Extrude8 (to a body); the last two also Arrange | Emboss1, Web1, Extrude8 as a fixed length and both holes build each stored step (2.8 s) | **worth decoding**, the first two whole (Arrange changes no body); the third has another text and web, its steps not asked; six letters stay, bodies a join used up | medium |
+| `3D Label_CAM.f3d`, `3D Label.f3d`, `3D Label _ Challenge Exercise_CAM.f3d` | nothing | builds exactly the stored solids | **read**, all three whole; Extrude8 has a fixed length, Arrange is not imported | done |
 | `3-8 Sample File.f3d`, `Switch` | Fillet1 13185, whose selections keep no copy of the edge | r 5 on the top edge is the stored solid | worth decoding, one component | small |
 | `mcu_base_einsy v2` (Prusawire) | Combine8 names a body Combine6, an intersect, made | not asked | open, no whole file | small |
 | `Extruder Swiveling Drag Chain v15.f3z` | nothing | refuses Fillet2 (8 mm) and Chamfer6 | refused | |
