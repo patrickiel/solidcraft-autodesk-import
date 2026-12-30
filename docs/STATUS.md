@@ -102,6 +102,11 @@ as it is handed over.
 bodies alone, about 685 s the histories, of them 207 s `LED Carrier`, whose Chamfer2 SolidCraft refuses
 only after minutes). It is a TIMEOUT in a full run.
 
+**Slower since run 17**, each near or over the check's 300 s: `Adjust_screw.f3d` (about 10 minutes, 404 s
+of them SolidCraft refusing OffsetFaces1; exact solids), `Case_Revision 1 v39.f3d` (289 s alone),
+`Annelise.f3z` (287 s, 67 s before; 4 of 6 components have their history, before 2). A new TIMEOUT of
+one of them in the next full run is that. Ask `Adjust_screw` again on the next SolidCraft.
+
 **Order of the history work, by whole files** (owner: a file should open with its whole
 history). Measured on run 17 with the reading of today
 (`tools/fusion_blockers.py --whole`): 548 files hold a history, in 4030 components that can have one;
@@ -159,14 +164,16 @@ left of each step (upper bounds are in the tool's output):
 - MoveFace, the rest: a record or a list of faces not read, a body not found (a MoveFace is read as one feature for each face it changes, a chamfer taken along made again: 39 components read, 5 whole by the importer's check; the rule for a turn is not confirmed on a file)
 
 Left of Draft: `face not read` 3, `two angles` 2, inside a Mirror
-or pattern 3. Left of Split: a curved face (`4-4 Sample File.f3d`), the order of more than two
+or pattern 3. A Split by a sketch of
+another component is read (2 components of `Annelise.f3z`); `rover_2020_wheel_flex.f3d` stays its exact
+solids, SolidCraft refuses Split1 and Revolve1. Left of Split: a curved face (`4-4 Sample File.f3d`), the order of more than two
 lumps (`endstop` of `uniDelta.f3z`), a body as tool that is solid or a bent sheet (one flat
 sheet is read: `Assem1.f3z` is whole). Left of SplitFace: a body as tool, several
 tools (it is read by a plane, a planar face and sketch curves: 5 components read, 2 of them with
 their history).
 
 What earlier steps left and where to go on is in `docs/fusion/FORMAT.md` "Open questions" and
-below. `Wheel-Assembly-W01` of `Top_Assembly_081426a.f3z`: one plugin build gave its history, every other the exact solid (SolidCraft's healing warning on the base solid); not explained. What is left of Sweep: guide rails (9 components), paths of splines or in space, twists; no component is known to wait for it alone.
+below. `Wheel-Assembly-W01` of `Top_Assembly_081426a.f3z`: one plugin build gave its history, every other the exact solid (SolidCraft's healing warning on the base solid); not explained. What is left of Sweep: guide rails that are no screw beside their path (`MGB_3.f3z`, `prop_v1.f3d`), paths of splines or in space, twists; no component is known to wait for it alone.
 
 What the first rounds left, by components that name the reason (alone or beside others):
 - `profile-curve`, loop not closed by whole curves: 3 in 3 files, one alone (`DUAL Encoder.f3d`,

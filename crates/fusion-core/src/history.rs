@@ -9,7 +9,7 @@
 //! the history gives the stored solids is not decided here (`selfcheck::history`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::rc::Rc;
 
 use autodesk_core::brep::{Border, Curve as EdgeCurve, LoneEdge, NamedEdge, SplineSurface, Surface, SurfaceGrid, TaggedFace};
@@ -402,8 +402,9 @@ pub enum PrimitiveShape {
     Torus,
     /// Right-handed about its axis, a unit vector, from the angle `start` in degrees: the
     /// section inside (-1), on (0) or outside (1) the diameter, a circle or a triangle that
-    /// points at the axis.
-    Coil { axis: [f64; 3], start: f64, position: i32, triangle: bool },
+    /// points at the axis; or the triangle that points away from it, drawn on the sketch
+    /// `outward` in a plane of the axis, whose angle and position say nothing then.
+    Coil { axis: [f64; 3], start: f64, position: i32, triangle: bool, outward: Option<usize> },
 }
 
 /// Why a design's history is not written: the design stays its exact solids.
@@ -734,6 +735,9 @@ pub enum Feature {
         path: Vec<String>,
         /// The profile moves along the path without turning; else it stays square to it.
         parallel: bool,
+        /// The path and its guide rail are screws of one axis: the profile is carried along that
+        /// screw, and there is no sketch of the path (its place is the profile's).
+        screw: Option<Screw>,
         operation: &'static str,
         /// The names of the bodies it makes or acts on, when a later feature names one.
         bodies: Vec<String>,
@@ -1312,6 +1316,7 @@ fn places_of(f: &mut Feature) -> Vec<&mut usize> {
     match f {
         Feature::Surface { sheet, .. } => sheet.places().into_iter().collect(),
         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Pipe { sketch, .. } | Feature::Rib { sketch, .. } | Feature::Sheet { sketch, .. } | Feature::Coil { sketch, .. } => vec![sketch],
+        Feature::Primitive { shape: PrimitiveShape::Coil { outward: Some(sketch), .. }, .. } => vec![sketch],
         Feature::Emboss { sketch, cylinder, .. } => vec![sketch, cylinder],
         Feature::Sweep { sketches, .. } => sketches.iter_mut().collect(),
         Feature::Loft { sketches, .. } => sketches.iter_mut().collect(),
@@ -2464,7 +2469,22 @@ impl History {
                     feature
                 }
                 // the whole path, the profile square to it: SolidCraft's defaults
-                Feature::Sweep { name, sketches, points, path, parallel, operation, bodies } => {
+                Feature::Sweep { name, sketches, points, screw: Some(screw), operation, bodies, .. } => {
+                    let mut feature = json!({
+                        "type": "coil", "id": id, "name": name, "sketch": first + sketches[0] as u64,
+                        "profiles": self.regions(sketches[0], points), "base": screw.base, "axis": screw.axis,
+                        "pitch": screw.pitch.to_string(), "turns": screw.turns.to_string(), "section": "circular",
+                        "operation": operation, "component": component,
+                    });
+                    if screw.left {
+                        feature["clockwise"] = json!(true);
+                    }
+                    if !bodies.is_empty() {
+                        feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
+                    }
+                    feature
+                }
+                Feature::Sweep { name, sketches, points, path, parallel, screw: None, operation, bodies } => {
                     let mut feature = json!({
                         "type": "sweep", "id": id, "name": name, "sketch": first + sketches[0] as u64,
                         "profiles": self.regions(sketches[0], points),
@@ -2585,7 +2605,8 @@ impl History {
                         PrimitiveShape::Box => json!({ "type": "box", "corner": at }),
                         PrimitiveShape::Sphere => json!({ "type": "sphere", "center": at }),
                         PrimitiveShape::Torus => json!({ "type": "torus", "center": at }),
-                        PrimitiveShape::Coil { axis, start, position, triangle } => {
+                        PrimitiveShape::Coil { axis, outward: Some(sketch), .. } => json!({ "type": "coil", "base": at, "axis": axis, "section": "circular", "sketch": first + *sketch as u64 }),
+                        PrimitiveShape::Coil { axis, start, position, triangle, outward: None } => {
                             let mut coil = json!({ "type": "coil", "base": at, "axis": axis, "section": if *triangle { "triangle" } else { "circular" } });
                             if *position != 0 {
                                 coil["position"] = json!(position);
@@ -3757,7 +3778,8 @@ fn carried(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
 /// The sketches the extrudes and revolves of `list` take from a component that stood
 /// elsewhere, with the transform their holders name. The refusal: one sketch by two.
 fn carried_sketches(design: &Design, list: &[u64]) -> Result<HashMap<u64, [f64; 16]>, Refusal> {
-    let mut seen: HashMap<u64, [f64; 16]> = HashMap::new();
+    // a Split's curves are taken where the sketch stands only
+    let mut seen: HashMap<u64, [f64; 16]> = list.iter().filter(|f| design.group(**f) == SPLIT).filter_map(|f| Some((cut_sketch(design, *f)?, IDENTITY))).collect();
     for &f in list.iter().filter(|f| [EXTRUDE, REVOLVE].contains(&design.group(**f))) {
         for holder in design.refs_of(f, PROFILE) {
             let Some(m) = transform(design, holder) else { continue };
@@ -3945,7 +3967,8 @@ fn selection_sketch(d: &[u8]) -> Option<u64> {
 }
 
 /// The sketches the extrude, revolve, sweep, pipe or loft `f` takes its profiles, its path
-/// and its sections from; none of another feature.
+/// and its sections from, and the one by whose curves the Split `f` cuts; none of another
+/// feature.
 fn drawn_from(design: &Design, f: u64) -> Vec<u64> {
     let along = |path: Option<u64>| path.and_then(|h| path_picks(design, h).ok()).into_iter().flatten().map(|p| p.0);
     let profiles = |holders: Vec<u64>| holders.into_iter().flat_map(|h| profile_sketches(design, h));
@@ -3965,6 +3988,7 @@ fn drawn_from(design: &Design, f: u64) -> Vec<u64> {
         PIPE => pipe_header(design, f).map_or_else(Vec::new, |h| along(h.path).collect()),
         RIB | WEB => rib_record(design, f).map_or_else(Vec::new, |h| h.curves.into_iter().flat_map(|c| along(Some(c))).collect()),
         CONTOUR_FLANGE => flange_record(design, f).map_or_else(Vec::new, |h| profiles(h.profiles.clone()).chain(h.profiles.iter().flat_map(|p| along(Some(*p)))).collect()),
+        SPLIT => cut_sketch(design, f).into_iter().collect(),
         LOFT => {
             let sections = loft_header(design, f).map_or_else(Vec::new, |h| h.sections);
             profiles(sections.into_iter().filter_map(|s| loft_section(design, s, f)).map(|s| s.holder).collect()).collect()
@@ -4764,6 +4788,170 @@ fn revolve_header(design: &Design, id: u64) -> Option<RevolveHeader> {
     let items = against.iter().chain(&along).all(|i| design.group(*i) == ITEM);
     let acts = acts(design, &mut c);
     (holders && items).then_some(RevolveHeader { operation, settings, against, along, axis, other: first.is_some() || second.is_some(), profiles, acts })
+}
+
+/// The screw of a sweep's path (one edge of a body) that carries its guide surface along
+/// itself, and the share of it at which the profile's plane, through `origin` with the normal
+/// `normal`, cuts the path: the path is one of the surface's two borders, and those and the
+/// line half way between them are that screw (docs/fusion/FORMAT.md "Sweep", "A guide
+/// surface"). The refusal is what is not read.
+fn screw_on_surface(path: &[&LoneEdge], surface: Option<&Surface>, origin: [f64; 3], normal: [f64; 3]) -> Result<(Screw, f64), &'static str> {
+    let ([path], Some(Surface::Spline(surface))) = (path, surface) else { return Err("guide surface beside a path of several edges, or no spline") };
+    let grid = surface.knots_alone().ok_or("guide surface not read")?;
+    let points = stepped(path, false).ok_or("guide surface beside a path that is no screw")?;
+    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() <= 1e-5);
+    let along = |points: &[[f64; 3]], screw: &Screw| {
+        let ends = [0, 1].map(|d| [surface.knots[d].first().copied().unwrap_or_default(), surface.knots[d].last().copied().unwrap_or_default()]);
+        // the lines of the surface that run in its direction d, at the share s across them
+        let line = |d: usize, s: f64, back: bool| -> Vec<[f64; 3]> {
+            let across = ends[1 - d][0] + s * (ends[1 - d][1] - ends[1 - d][0]);
+            let run = |i: usize| if back { 1.0 - i as f64 / SCREW_STEPS as f64 } else { i as f64 / SCREW_STEPS as f64 };
+            (0..=SCREW_STEPS).map(|i| ends[d][0] + run(i) * (ends[d][1] - ends[d][0])).map(|t| if d == 0 { surface.point(&grid, t, across)[0] } else { surface.point(&grid, across, t)[0] }).collect()
+        };
+        (0..2).any(|d| {
+            [false, true].into_iter().any(|back| {
+                let lines = [0.0, 0.5, 1.0].map(|s| line(d, s, back));
+                let border = [&lines[0], &lines[2]].into_iter().any(|l| l.iter().zip(points).all(|(a, b)| near(a, b)));
+                border && lines.iter().all(|l| follows(screw, l))
+            })
+        })
+    };
+    let off = |p: &[f64; 3]| dot([0, 1, 2].map(|k| p[k] - origin[k]), normal);
+    // from the end the profile stands at, where it stands at one
+    let points = if off(&points[SCREW_STEPS]).abs() <= 1e-5 { points.into_iter().rev().collect() } else { points };
+    let screw = screw_through(&points).ok_or("guide surface beside a path that is no screw")?;
+    if !along(&points, &screw) {
+        return Err("guide surface that is not carried along itself by the path's screw");
+    }
+    if off(&points[0]).abs() <= 1e-5 {
+        return Ok((screw, 0.0));
+    }
+    let cuts: Vec<usize> = (0..SCREW_STEPS).filter(|k| off(&points[*k]) * off(&points[k + 1]) <= 0.0).collect();
+    let [cut] = cuts[..] else { return Err("guide surface beside a path that the profile's plane does not cut once") };
+    let side = off(&points[cut]).signum();
+    let (mut low, mut high) = (cut as f64 / SCREW_STEPS as f64, (cut + 1) as f64 / SCREW_STEPS as f64);
+    for _ in 0..60 {
+        let middle = (low + high) / 2.0;
+        *(if off(&screw.carried(points[0], middle)) * side > 0.0 { &mut low } else { &mut high }) = middle;
+    }
+    Ok((screw, (low + high) / 2.0))
+}
+
+/// A turn about an axis with an even climb along it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Screw {
+    /// A point of the axis, mm.
+    base: [f64; 3],
+    /// The direction it climbs in.
+    axis: [f64; 3],
+    /// How far it climbs in one turn, mm.
+    pitch: f64,
+    /// How many turns, above 0.
+    turns: f64,
+    /// Against the right hand about `axis`.
+    left: bool,
+}
+
+impl Screw {
+    /// Where the point `p` is after the share `t` of the whole screw.
+    fn carried(&self, p: [f64; 3], t: f64) -> [f64; 3] {
+        let k = self.axis;
+        let (sin, cos) = (t * self.turns * TAU * if self.left { -1.0 } else { 1.0 }).sin_cos();
+        let v = [0, 1, 2].map(|i| p[i] - self.base[i]);
+        let (up, side) = (dot(v, k), cross(k, v));
+        [0, 1, 2].map(|i| self.base[i] + v[i] * cos + side[i] * sin + k[i] * (up * (1.0 - cos) + t * self.turns * self.pitch))
+    }
+}
+
+impl Screw {
+    /// The plane `plane` (origin, x, y) after the share `t` of the whole screw.
+    fn plane_carried(&self, plane: [[f64; 3]; 3], t: f64) -> [[f64; 3]; 3] {
+        let [o, x, y] = plane;
+        let at = self.carried(o, t);
+        let turned = |v: [f64; 3]| {
+            let q = self.carried([0, 1, 2].map(|i| o[i] + v[i]), t);
+            unit([0, 1, 2].map(|i| q[i] - at[i])).map(num)
+        };
+        [at.map(num), turned(x), turned(y)]
+    }
+}
+
+/// The points of an edge that is a spline, at `SCREW_STEPS` even steps of its parameter; the
+/// other way round with `back`.
+fn stepped(edge: &LoneEdge, back: bool) -> Option<Vec<[f64; 3]>> {
+    let (from, to) = edge.range?;
+    let (from, to) = if back { (to, from) } else { (from, to) };
+    (0..=SCREW_STEPS).map(|i| edge.curve.spline_point(from + (to - from) * i as f64 / SCREW_STEPS as f64)).collect()
+}
+
+const SCREW_STEPS: usize = 128;
+
+/// The screw whose points at even steps are `points` (docs/fusion/FORMAT.md "Sweep", "A guide
+/// rail"): the second difference of three of them stands square to the axis and points to it.
+/// None: they are no screw that climbs, or turn by half a turn and more in one step.
+fn screw_through(points: &[[f64; 3]]) -> Option<Screw> {
+    let n = points.len().checked_sub(1).filter(|n| *n >= 8)?;
+    let bend = |i: usize, k: usize| [0, 1, 2].map(|a| points[i - k][a] - 2.0 * points[i][a] + points[i + k][a]);
+    let angle = |a: [f64; 3], b: [f64; 3]| {
+        let c = cross(a, b);
+        dot(c, c).sqrt().atan2(dot(a, b))
+    };
+    let small = angle(bend(1, 1), bend(2, 1));
+    if !(small > 1e-6 && small < 3.0) {
+        return None;
+    }
+    // over as wide a turn as the points allow: about a quarter
+    let k = ((FRAC_PI_2 / small).round() as usize).clamp(1, n / 4);
+    let (first, second) = (bend(k, k), bend(2 * k, k));
+    let mut axis = unit(cross(first, second));
+    let climb = dot([0, 1, 2].map(|a| points[n][a] - points[0][a]), axis);
+    if climb.abs() < 1e-6 {
+        return None;
+    }
+    let left = climb < 0.0;
+    if left {
+        axis = axis.map(|c| -c);
+    }
+    let step = angle(first, second) / k as f64;
+    let share = 1.0 / (2.0 * (1.0 - (step * k as f64).cos()));
+    let on = [0, 1, 2].map(|a| points[k][a] + first[a] * share);
+    // the axis' point at the height of the start
+    let up = dot([0, 1, 2].map(|a| points[0][a] - on[a]), axis);
+    let turns = step * n as f64 / TAU;
+    let screw = Screw { base: [0, 1, 2].map(|a| num(on[a] + axis[a] * up)), axis: axis.map(num), pitch: num(climb.abs() / turns), turns: num(turns), left };
+    follows(&screw, points).then_some(screw)
+}
+
+/// Whether the points `points` at even steps are the first of them carried by `screw`.
+fn follows(screw: &Screw, points: &[[f64; 3]]) -> bool {
+    let last = (points.len() - 1) as f64;
+    points.iter().enumerate().all(|(i, p)| {
+        let q = screw.carried(points[0], i as f64 / last);
+        (0..3).all(|a| (p[a] - q[a]).abs() <= 1e-5)
+    })
+}
+
+/// The screw a sweep's path and its guide rail both are, each one edge of a body, by a profile
+/// in the plane through `origin` with the normal `normal`: both start in that plane. The refusal
+/// is what is not read.
+fn screw_of_both(path: &[&LoneEdge], rail: &[&LoneEdge], origin: [f64; 3], normal: [f64; 3]) -> Result<Screw, &'static str> {
+    let ([path], [rail]) = (path, rail) else { return Err("guide rail of several edges") };
+    // from its end in the plane; an edge with both of them there has no start
+    let from_plane = |edge: &LoneEdge| {
+        let points = stepped(edge, false)?;
+        let on = |p: &[f64; 3]| dot([0, 1, 2].map(|k| p[k] - origin[k]), normal).abs() <= 1e-5;
+        match (on(points.first()?), on(points.last()?)) {
+            (true, false) => Some(points),
+            (false, true) => stepped(edge, true),
+            _ => None,
+        }
+    };
+    let (Some(path), Some(rail)) = (from_plane(path), from_plane(rail)) else { return Err("guide rail that does not start with the path in the profile's plane, or is no screw") };
+    let screw = screw_through(&path).ok_or("guide rail beside a path that is no screw")?;
+    if !follows(&screw, &rail) {
+        return Err("guide rail that is not the path's screw");
+    }
+    Ok(screw)
 }
 
 /// The record of a Sweep (docs/fusion/FORMAT.md "Sweep").
@@ -6135,6 +6323,33 @@ fn torus_outline(ring: f64, tube: f64, params: [Option<&str>; 2]) -> Value {
         }
     }
     constraints.extend([away, across]);
+    json!({ "points": points, "curves": curves, "constraints": constraints })
+}
+
+/// The section of a coil that is a triangle pointing away from its axis, which is the sketch's
+/// y: equal sides, the apex at the distance `apex` from the axis, the side across from it
+/// `height` nearer. The two parameters are those of the two lengths.
+fn triangle_outline(apex: f64, height: f64, params: [Option<&str>; 2]) -> Value {
+    let half = height / 3f64.sqrt();
+    let points: Vec<Value> = [[0.0, 0.0], [apex, 0.0], [apex - height, half], [apex - height, -half]]
+        .iter()
+        .enumerate()
+        .map(|(k, p)| json!({ "id": if k == 0 { "origin".into() } else { format!("p{k}") }, "pos": p.map(num), "fixed": k == 0 }))
+        .collect();
+    let curves: Vec<Value> = [(1, 2), (2, 3), (3, 1)].iter().zip(1..).map(|((a, b), k)| json!({ "type": "line", "a": a, "b": b, "id": format!("l{k}"), "construction": false })).collect();
+    let mut constraints = vec![
+        json!({ "type": "horizontal_points", "p": 0, "q": 1, "id": "k1" }),
+        json!({ "type": "vertical", "l": 1, "id": "k2" }),
+        json!({ "type": "equal", "a": 0, "b": 1, "id": "k3" }),
+        json!({ "type": "equal", "a": 1, "b": 2, "id": "k4" }),
+    ];
+    for ((p, q, value, id), param) in [(0, 1, apex, "k5"), (2, 1, height, "k6")].into_iter().zip(params) {
+        let mut away = json!({ "type": "distance_x", "p": p, "q": q, "value": num(value), "id": id });
+        if let Some(param) = param {
+            away["param"] = json!(param);
+        }
+        constraints.push(away);
+    }
     json!({ "points": points, "curves": curves, "constraints": constraints })
 }
 
@@ -10383,6 +10598,22 @@ fn split_bodies(design: &Design, holders: &[u64]) -> Option<Vec<u64>> {
     Some(out)
 }
 
+/// The sketch by whose curves the Split `id` cuts; none when it cuts by planes, which one line
+/// and parallel lines are too ([`split_curves`]): those need no sketch.
+fn cut_sketch(design: &Design, id: u64) -> Option<u64> {
+    let mut tools: Vec<(u64, u64)> = Vec::new();
+    for holder in split_record(design, id)?.tools {
+        tools.extend(listed(design, holder)?.into_iter().map(|s| (holder, s)));
+    }
+    if tools.is_empty() {
+        return None;
+    }
+    match split_curves(design, &tools) {
+        Ok(SplitBy::Curves(sketch, _)) => Some(sketch),
+        _ => None,
+    }
+}
+
 /// What a Split does (docs/fusion/FORMAT.md "Split").
 #[derive(Debug, PartialEq)]
 struct SplitParts {
@@ -14087,7 +14318,7 @@ fn counts(design: &Design, only: Option<&BTreeSet<u64>>, s: u64) -> bool {
 }
 
 /// The features `list` of the component `component` with, in front of each extrude, revolve
-/// or sweep whose profile (a sweep's path too) is of a sketch of another component that stands before it in the
+/// or sweep whose profile (a sweep's path too), and each Split whose curves, are of a sketch of another component that stands before it in the
 /// first of the orders `order` that holds both, that sketch's feature, once (docs/fusion/MAPPING.md "History", "A sketch of
 /// another component"); a sketch drawn inside a base feature, of any component, is put in
 /// the same way, as the sketch object itself. And how many of each of the two were put in.
@@ -14096,7 +14327,7 @@ fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64,
     let mut out: Vec<u64> = Vec::with_capacity(list.len());
     let mut count = (0, 0);
     for &f in list {
-        if [EXTRUDE, REVOLVE, EMBOSS, RIB, WEB, SWEEP].contains(&design.group(f)) {
+        if [EXTRUDE, REVOLVE, EMBOSS, RIB, WEB, SWEEP, SPLIT].contains(&design.group(f)) {
             for sketch in drawn_from(design, f) {
                 let Some(&(home, feature)) = homes.get(&sketch) else { continue };
                 if is_base(design.group(feature)) {
@@ -14383,7 +14614,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
                 history.losses.push(Loss {
                     code: "sketches-of-other-components",
                     count,
-                    message: "a sketch of another component that an extrude or a revolve of this one takes its profile from stands here as a copy: in Fusion it is the other component's".into(),
+                    message: "a sketch of another component that an extrude or a revolve of this one takes its profile from, or a Split its curves, stands here as a copy: in Fusion it is the other component's".into(),
                 });
             }
             history
@@ -14805,6 +15036,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the extrudes whose profile is of several sketches
     // the outlines drawn of regions a thin extrude's wall runs along
     let mut outlines_drawn = 0;
+    let (mut sweep_screws, mut sweep_outlines) = (0, 0);
     let mut of_several = 0;
     let mut texts_drawn = 0;
     let (mut profiles_drawn, mut faces_drawn) = (0, 0);
@@ -17116,10 +17348,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 3 => 1,
                 _ => return Err(refusal("coil-section", "position not known", me("has its section at a place of its diameter that is not known"))),
             };
+            // SolidCraft's coil has no triangle that points outwards: it is drawn
+            let outward = record.section == 3;
             let triangle = match record.section {
                 1 => false,
+                3 if position == -1 => false,
                 4 => true,
-                3 => return Err(refusal("coil-section", "a triangle that points outwards", me("has a triangle that points away from its axis as its section, which SolidCraft's coil has not"))),
+                3 => return Err(refusal("coil-section", "a triangle that points outwards, not inside its diameter", me("has a triangle that points away from its axis as its section, which does not lie inside its diameter"))),
                 _ => return Err(refusal("coil-section", "not known", me("has a section that is not known"))),
             };
             let Some(plane) = record.placement.map_or(Some(IDENTITY), |on| placement(design, on)) else {
@@ -17141,10 +17376,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 2 => sizes.extend([value(record.pitch, "Pitch")?, value(record.turns, "Revolutions")?]),
                 _ => sizes.extend([value(record.height, "Height")?, value(record.pitch, "Pitch")?]),
             }
-            // a negative height or pitch runs against its plane's normal; of the two together no
-            // negative one is seen
-            let down = record.measure != 3 && sizes[2].value < 0.0;
-            if let Some(p) = sizes.iter().enumerate().find(|(k, p)| p.value.abs() < 1e-9 || p.value < 0.0 && !(down && *k == 2)).map(|(_, p)| p) {
+            // a negative height or pitch runs against its plane's normal; of the two together
+            // both are negative then
+            let down = sizes[2].value < 0.0 && (record.measure != 3 || sizes[3].value < 0.0);
+            if let Some(p) = sizes.iter().enumerate().find(|(k, p)| p.value.abs() < 1e-9 || p.value < 0.0 && !(down && (*k == 2 || *k == 3 && record.measure == 3))).map(|(_, p)| p) {
                 return Err(refusal("coil-size", &format!("{} is zero or negative", p.role), me(&format!("has a {} of zero, or a negative one whose meaning is not proved", p.role))));
             }
             for p in &sizes {
@@ -17152,7 +17387,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     wanted.push(p);
                 }
             }
-            let (axis, start) = coil_start(axes[2].map(|c| if down { -c } else { c }), axes[0]);
+            let climb = axes[2].map(|c| if down { -c } else { c });
+            let (axis, start) = coil_start(climb, axes[0]);
+            let name = unique(named(d, "Coil", place));
+            let outward = outward.then(|| {
+                out.features.push(Feature::Sketch { name: unique(format!("{name} (section)")), plane: Some([at.map(num), axes[0].map(num), climb.map(num)]), sketch: Value::Null });
+                out.features.len() - 1
+            });
             let standing = out.features.len();
             if operation == "new_body" {
                 makers.insert(f, standing);
@@ -17161,8 +17402,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let bodies = known.acted(design, f, false, &mut out.features);
             primitives.push(Standing { place: standing, outline: false, offsets: Vec::new(), along: Default::default(), sizes, ring: 0.0, coil: Some(record.measure) });
             out.features.push(Feature::Primitive {
-                name: unique(named(d, "Coil", place)), at: at.map(|c| json!(num(c))),
-                shape: PrimitiveShape::Coil { axis: axis.map(num), start, position, triangle }, sizes: Vec::new(), operation, bodies,
+                name, at: at.map(|c| json!(num(c))),
+                shape: PrimitiveShape::Coil { axis: axis.map(num), start, position, triangle, outward }, sizes: Vec::new(), operation, bodies,
             });
             continue;
         }
@@ -17325,8 +17566,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 _ => return Err(refusal("sweep-operation", "", me("has an operation that is not known"))),
             };
             match (header.surface, header.rail, header.kind) {
+                (Some(_), None, 5) if header.path.is_some_and(|path| path_of_edges(design, path)) => {}
                 (Some(_), ..) | (.., 5) => return Err(refusal("sweep-guide", "guide surface", me("follows a guide surface"))),
-                (_, Some(_), _) | (.., 3) => return Err(refusal("sweep-guide", "guide rail", me("follows a guide rail"))),
+                (_, None, 3) => return Err(refusal("sweep-guide", "guide rail not named", me("follows a guide rail that is not named"))),
+                // two screws of one axis turn the profile as the one of them does
+                (_, Some(rail), 3) if header.path.is_some_and(|path| path_of_edges(design, path)) && path_of_edges(design, rail) => {}
+                (_, Some(_), _) => return Err(refusal("sweep-guide", "guide rail", me("follows a guide rail"))),
                 (.., 1 | 2) => {}
                 (.., kind) => return Err(refusal("sweep-kind", &format!("kind {kind}"), me("is of a kind that is not read"))),
             }
@@ -17341,6 +17586,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             match header.flags {
                 [0 | 1, 0, 0] => {}
+                // seen with a guide surface alone
+                [0 | 1, 1, 0] if header.surface.is_some() => {}
                 _ if unset => {}
                 b => return Err(refusal("sweep-flags", &bytes(b), me("has flags that are not read"))),
             }
@@ -17427,6 +17674,55 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 whole_path(against, along, ends.is_empty(), at_end, between).map_err(|what| refusal("sweep-extent", what, me("runs its path in a way that is not read")))?;
                 Ok(matches!(off[..], [a, b] if a.abs() > 1e-6 && b.abs() <= 1e-6))
             };
+            // its path and its guide rail: screws of one axis, along which the profile is carried
+            if header.rail.is_some() || header.surface.is_some() {
+                let no = |(what, why): (&'static str, &'static str)| refusal("sweep-path", what, me(why));
+                let path = path_edges(design, shared, home, path).map_err(no)?;
+                // and the share of it the profile stands at
+                let (screw, stands) = match (header.rail, header.surface) {
+                    (Some(rail), _) => {
+                        let rail = path_edges(design, shared, home, rail).map_err(no)?;
+                        (screw_of_both(&path, &rail, sketch.origin, sketch.normal).map_err(|what| refusal("sweep-guide", what, me("follows a guide rail that does not turn its profile as its path does")))?, 0.0)
+                    }
+                    (_, guide) => {
+                        let picks = guide.and_then(|g| held(design, g)).unwrap_or_default();
+                        let copies = picked_tags(design, &picks).and_then(|tags| copies_of(design, shared, home, &picks, &tags));
+                        let Some([face]) = copies.as_deref() else {
+                            return Err(refusal("sweep-guide", "guide surface not read", me("follows a guide surface that is not read as one face")));
+                        };
+                        screw_on_surface(&path, face.face.surface.as_ref(), sketch.origin, sketch.normal).map_err(|what| refusal("sweep-guide", what, me("follows a guide surface that does not turn its profile as its path does")))?
+                    }
+                };
+                // a profile inside its path runs the whole of both sides
+                let whole = |item: Option<u64>, role: &str| matches!(value(item, role), Ok(Some(v)) if (v - 1.0).abs() <= 1e-9);
+                if !whole(header.others[0], "AgainstRailDistance") || !whole(header.others[1], "AlongRailDistance") || (against - f64::from(stands > 0.0)).abs() > 1e-9 || (along - 1.0).abs() > 1e-9 {
+                    return Err(refusal("sweep-extent", "a part of a path with a guide", me("runs a part of its path beside a guide rail or surface")));
+                }
+                let name = unique(named(d, "Sweep", place));
+                let mut from = sketch.place;
+                // SolidCraft's coil takes one region: several side by side, and one its sketch's
+                // curves part, are their outline
+                if points.len() != 1 || stands > 0.0 {
+                    let outline = regions_outline(design, f, &pieces, sketch).filter(|(_, points)| points.len() == 1);
+                    let (Some((curves, inside)), Some(Feature::Sketch { plane, .. })) = (outline, out.features.get(from)) else {
+                        return Err(refusal("sweep-guide", "guide rail and regions apart", me("carries regions that are not side by side along a guide rail")));
+                    };
+                    // SolidCraft's coil starts at its profile: one that stands further along its
+                    // path is carried back to the start
+                    let plane = if stands > 0.0 { Some(screw.plane_carried(plane.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), -stands)) } else { *plane };
+                    out.features.push(Feature::Sketch { name: unique(format!("{name} (outline)")), plane, sketch: tables(&curves) });
+                    (from, points) = (out.features.len() - 1, inside);
+                    sweep_outlines += 1;
+                }
+                sweep_screws += 1;
+                if operation == "new_body" {
+                    makers.insert(f, out.features.len());
+                }
+                let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+                let bodies = known.acted(design, f, false, &mut out.features);
+                out.features.push(Feature::Sweep { name, sketches: [from; 2], points, path: Vec::new(), parallel: false, screw: Some(screw), operation, bodies });
+                continue;
+            }
             // its path: edges of a body, drawn in a sketch of its own: the whole of them, or a part
             // of one arc
             if path_of_edges(design, path) {
@@ -17464,7 +17760,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 let bodies = known.acted(design, f, false, &mut out.features);
-                out.features.push(Feature::Sweep { name, sketches: [sketch.place, drawn], points, path: ids, parallel: header.kind == 1, operation, bodies });
+                out.features.push(Feature::Sweep { name, sketches: [sketch.place, drawn], points, path: ids, parallel: header.kind == 1, screw: None, operation, bodies });
                 continue;
             }
             // its path: curves of one sketch, each named once
@@ -17484,6 +17780,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 points,
                 path: ids,
                 parallel: header.kind == 1,
+                screw: None,
                 operation,
                 bodies,
             });
@@ -18835,21 +19132,37 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
+        // the triangle of a coil drawn for it, its apex on the diameter
+        if let (Feature::Primitive { shape: PrimitiveShape::Coil { outward: Some(sketch), .. }, .. }, [diameter, section, ..]) = (&out.features[s.place], &s.sizes[..]) {
+            let sketch = *sketch;
+            let mut radius = None;
+            if name(diameter).is_some() {
+                let used = |n: &str| all.iter().any(|p| p.name == n) || out.params.iter().any(|p| p["name"] == n);
+                let free = (1..).map(|k| format!("coil_radius_{k}")).find(|n| !used(n)).unwrap_or_default();
+                out.params.push(json!({ "name": free, "expr": format!("({}) / 2", size(diameter, false)), "unit": "mm" }));
+                radius = Some(free);
+            }
+            if let Feature::Sketch { sketch, .. } = &mut out.features[sketch] {
+                *sketch = triangle_outline(diameter.value * MM / 2.0, section.value * MM, [radius.as_deref(), name(section).as_deref()]);
+            }
+        }
         let Feature::Primitive { at, shape, sizes, .. } = &mut out.features[s.place] else { continue };
         if let (PrimitiveShape::Torus, [major, minor]) = (&*shape, &s.sizes[..]) {
             sizes.extend([("major", radius(major, minor)), ("minor", format!("({}) / 2", size(minor, false)))]);
             continue;
         }
-        if let (Some(measure), PrimitiveShape::Coil { triangle, .. }, [diameter, section, first, second]) = (s.coil, &*shape, &s.sizes[..]) {
-            sizes.push(("diameter", size(diameter, false)));
-            // the file's size of a triangle is its height, SolidCraft's the side
-            sizes.push(("section_size", if *triangle { format!("({}) * 2 / sqrt(3)", size(section, false)) } else { size(section, false) }));
+        if let (Some(measure), PrimitiveShape::Coil { triangle, outward, .. }, [diameter, section, first, second]) = (s.coil, &*shape, &s.sizes[..]) {
+            if outward.is_none() {
+                sizes.push(("diameter", size(diameter, false)));
+                // the file's size of a triangle is its height, SolidCraft's the side
+                sizes.push(("section_size", if *triangle { format!("({}) * 2 / sqrt(3)", size(section, false)) } else { size(section, false) }));
+            }
             let along = size(first, first.value < 0.0);
             let count = |p: &Parameter| name(p).unwrap_or_else(|| num(p.value).to_string());
             let (pitch, turns) = match measure {
                 1 => (format!("({along}) / ({})", count(second)), count(second)),
                 2 => (along, count(second)),
-                _ => (size(second, false), format!("({along}) / ({})", size(second, false))),
+                _ => (size(second, second.value < 0.0), format!("({along}) / ({})", size(second, second.value < 0.0))),
             };
             sizes.extend([("pitch", pitch), ("turns", turns)]);
             continue;
@@ -18974,6 +19287,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
     lose("sweep-along-edge", sweep_edges, "a sweep along edges of a body runs along lines and arcs drawn where the file has those edges, as far as the file's distances say: it no longer follows the body");
+    lose("sweep-as-screw", sweep_screws, "a sweep whose path and guide (a rail or a surface) follow a screw of one axis stands here as a coil that carries the same profile along that screw: it no longer follows the edges it was picked on");
+    lose("sweep-outline-drawn", sweep_outlines, "a sweep along such a screw stands on a sketch of its profile's outline, at the start of its path: it no longer follows its sketch");
     lose("sweep-fixed", sweeps, "a sweep runs the whole of its path and holds its profile to it as the file has it: its distances along the path, its taper and its twist are no longer parameters");
     lose("pipe-fixed", piped, "a pipe runs the whole of its path, as the file has it: its distances along the path are no longer parameters");
     lose("pipe-path-drawn", pipes_in_space, "a pipe's path that lies in no plane parallel to its sketch's stands in a 3D sketch of its own: it no longer follows the first one");
@@ -24600,6 +24915,8 @@ mod tests {
             (class(PLANE_NAME), 29, vec![0, 0]),
             (class(RECIPE), 30, recipe(&[&[("4", &[301])]], "face_recipe_data")),
             (class("E2CEFD18"), 31, vec![0, 0]),
+            // the curve 107 of the sketch 80
+            (class("E2CEFD18"), 32, [vec![0; 10], 80u64.to_le_bytes().to_vec(), 107u64.to_le_bytes().to_vec()].concat()),
             (class(BODY_RECORD), 34, record(44, 50)),
             (class(BODY_RECORD), 35, record(45, 10)),
             (class(BODY_RECORD), 36, record(46, 50)),
@@ -24617,6 +24934,12 @@ mod tests {
         }
         // the objects of one class stand together
         let mut selections: Vec<(String, u64, Vec<u8>)> = tools.iter().zip(60..).map(|((group, to), id)| (class(group), id, refers(to))).collect();
+        for (_, _, d) in selections.iter_mut().zip(tools).filter(|(_, tool)| **tool == BY_CURVE).map(|(s, _)| s) {
+            d.extend(1u32.to_le_bytes());
+            d.extend(s16("$"));
+            d.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            [2u32, 0, 0].iter().for_each(|v| d.extend(v.to_le_bytes()));
+        }
         selections.extend(cut.iter().zip(20..).map(|(record, id)| (class(BODY_SELECTION), id, refers(&[*record]))));
         selections.sort_by(|a, b| a.0.cmp(&b.0));
         objects.extend(selections);
@@ -24626,6 +24949,7 @@ mod tests {
 
     const BY_PLANE: (&str, &[u64]) = (PLANE_SELECTION, &[29, 26]);
     const BY_FACE: (&str, &[u64]) = (FACES_PROFILE, &[30]);
+    const BY_CURVE: (&str, &[u64]) = (PLANE_SELECTION, &[32]);
 
     #[test]
     fn a_split_is_read_by_its_lists() {
@@ -24644,6 +24968,28 @@ mod tests {
         // other bytes behind the GUID, and a made body that is no body record
         assert_eq!(read(&[34], &[35], false, [0, 1, 0]), None);
         assert_eq!(read(&[34], &[44], false, [0; 3]), None);
+    }
+
+    #[test]
+    fn a_split_takes_the_sketch_another_component_lends() {
+        let read = |tool: (&str, &[u64]), moved: &[f64], order: [u64; 2]| {
+            let (meta, bulk) = split_streams_moved(&[tool], &[34], &[35], false, [0; 3], Some(moved));
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            // the sketch 80 is that of the feature 90 of another component
+            let homes: HashMap<u64, (u64, u64)> = [(80, (1, 90))].into();
+            let order = [order.into_iter().zip(0..).collect::<HashMap<u64, usize>>()];
+            assert_eq!(carried_sketches(&design, &[10]).unwrap(), HashMap::new());
+            lent(&design, &homes, &order, 4, &[10])
+        };
+        assert_eq!(read(BY_CURVE, &[], [90, 10]), (vec![90, 10], (1, 0)));
+        // a sketch made behind the Split, and a plane, which needs no sketch
+        assert_eq!(read(BY_CURVE, &[], [10, 90]), (vec![10], (0, 0)));
+        assert_eq!(read(BY_PLANE, &[], [90, 10]), (vec![10], (0, 0)));
+        // the other component stood elsewhere: the Split is refused, nothing is lent
+        let mut moved = IDENTITY;
+        moved[11] = 2.0;
+        assert_eq!(read(BY_CURVE, &moved, [90, 10]), (vec![10], (0, 0)));
     }
 
     #[test]
@@ -27874,7 +28220,7 @@ mod tests {
     #[test]
     fn a_sweep_is_written_with_its_two_sketches_and_its_path() {
         let sweep = |operation, bodies: Vec<String>| Feature::Sweep {
-            name: "Sweep1".into(), sketches: [1, 0], points: vec![[1.0, 2.0]], path: vec!["l2".into(), "a1".into()], parallel: false, operation, bodies,
+            name: "Sweep1".into(), sketches: [1, 0], points: vec![[1.0, 2.0]], path: vec!["l2".into(), "a1".into()], parallel: false, screw: None, operation, bodies,
         };
         let h = History { features: vec![sweep("new_body", vec!["Body 3".into()]), sweep("join", vec!["Body 3".into()]), sweep("join", vec![])], ..History::default() };
         let written = h.written(4, 2);
@@ -27895,6 +28241,121 @@ mod tests {
         }
         let moved = History { features: vec![moved], ..History::default() }.written(4, 2);
         assert_eq!((written[0].get("orientation"), &moved[0]["orientation"]), (None, &json!("parallel")));
+    }
+
+    /// The points a screw carries `from` to at even steps, about the axis z.
+    fn helix(from: [f64; 3], pitch: f64, turns: f64, left: bool) -> Vec<[f64; 3]> {
+        let screw = Screw { base: [0.0; 3], axis: [0.0, 0.0, 1.0], pitch, turns, left };
+        (0..=SCREW_STEPS).map(|i| screw.carried(from, i as f64 / SCREW_STEPS as f64)).collect()
+    }
+
+    /// An edge through `points` at even steps of its parameter.
+    fn stepped_edge(points: Vec<[f64; 3]>) -> LoneEdge {
+        let (ends, last) = ((points[0], points[points.len() - 1]), points.len() - 1);
+        let multiplicities = (0..=last).map(|k| if k == 0 || k == last { 2 } else { 1 }).collect();
+        let curve = EdgeCurve::Spline { degree: 1, knots: (0..=last).map(|k| k as f64).collect(), multiplicities, points, weights: None, closed: false, tolerance: 0.0 };
+        LoneEdge { curve, range: Some((0.0, last as f64)), ends }
+    }
+
+    #[test]
+    fn a_path_and_its_guide_rail_are_one_screw_or_refused() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        let up = [0.0, 0.0, 1.0];
+        for (turns, left) in [(0.25, false), (0.25, true), (3.0, false), (0.1, true)] {
+            let edges = [9.0, 10.5].map(|r| stepped_edge(helix([r, 0.0, 0.0], 48.0, turns, left)));
+            let screw = screw_of_both(&[&edges[0]], &[&edges[1]], [0.0; 3], up).unwrap();
+            assert!(near(screw.pitch, 48.0) && near(screw.turns, turns) && screw.left == left && near(screw.axis[2], 1.0), "{screw:?}");
+            assert!(screw.base.iter().all(|c| near(*c, 0.0)), "{screw:?}");
+            // an edge that runs the other way starts at the profile all the same
+            let mut back = helix([10.5, 0.0, 0.0], 48.0, turns, left);
+            back.reverse();
+            assert_eq!(screw_of_both(&[&edges[0]], &[&stepped_edge(back)], [0.0; 3], up).ok(), Some(screw));
+        }
+        let path = stepped_edge(helix([9.0, 0.0, 0.0], 48.0, 0.25, false));
+        let what = |path: &LoneEdge, rail: Vec<[f64; 3]>| screw_of_both(&[path], &[&stepped_edge(rail)], [0.0; 3], up).err();
+        // another pitch, the other hand, another axis
+        assert_eq!(what(&path, helix([10.5, 0.0, 0.0], 40.0, 0.25, false)), Some("guide rail that is not the path's screw"));
+        assert_eq!(what(&path, helix([10.5, 0.0, 0.0], 48.0, 0.25, true)), Some("guide rail that is not the path's screw"));
+        let beside = helix([10.5, 0.0, 0.0], 48.0, 0.25, false).into_iter().map(|p| [p[0] + 1.0, p[1], p[2]]).collect();
+        assert_eq!(what(&path, beside), Some("guide rail that is not the path's screw"));
+        let above = helix([10.5, 0.0, 1.0], 48.0, 0.25, false);
+        assert_eq!(what(&path, above), Some("guide rail that does not start with the path in the profile's plane, or is no screw"));
+        let line = stepped_edge((0..=SCREW_STEPS).map(|k| [9.0, 0.0, k as f64]).collect());
+        assert_eq!(what(&line, helix([10.5, 0.0, 0.0], 48.0, 0.25, false)), Some("guide rail beside a path that is no screw"));
+        assert_eq!(screw_of_both(&[&path, &path], &[&path], [0.0; 3], up).err(), Some("guide rail of several edges"));
+    }
+
+    /// `body.f3z` Sweep1: its path is the edge of a coil's flank, the profile stands 5 mm down it.
+    #[test]
+    fn a_guide_surface_carried_along_itself_by_the_path_is_the_paths_screw() {
+        let lines = |to: [f64; 3], pitch: f64| [helix([22.5, 0.0, 0.0], 2000.0, 0.09, false), helix(to, pitch, 0.09, false)];
+        let surface = |[a, b]: [Vec<[f64; 3]>; 2]| {
+            let last = a.len() - 1;
+            let along: Vec<usize> = (0..=last).map(|k| if k == 0 || k == last { 2 } else { 1 }).collect();
+            Surface::Spline(SplineSurface {
+                degree: [1, 1], knots: [vec![0.0, 1.0], (0..=last).map(|k| k as f64).collect()], multiplicities: [vec![2, 2], along], count: [2, last + 1],
+                points: [a, b].concat(), weights: None, closed: [false; 2], forward: true, tolerance: 0.0, search: [0; 2],
+            })
+        };
+        let flank = surface(lines([11.25, 0.0, 6.5], 2000.0));
+        let points = helix([22.5, 0.0, 0.0], 2000.0, 0.09, false);
+        let up = [0.0, 0.0, 1.0];
+        let (screw, stands) = screw_on_surface(&[&stepped_edge(points.clone())], Some(&flank), [0.0, 0.0, 5.0], up).unwrap();
+        assert!((screw.pitch - 2000.0).abs() < 1e-5 && (stands - 5.0 / 180.0).abs() < 1e-9, "{screw:?} {stands}");
+        // the plane of the profile, carried back to the start
+        let [at, x, y] = screw.plane_carried([[0.0, 0.0, 5.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], -stands);
+        let turn = 5.0 / 2000.0 * TAU;
+        for (is, meant) in at.iter().chain(&x).chain(&y).zip([0.0, 0.0, 0.0, turn.cos(), -turn.sin(), 0.0, turn.sin(), turn.cos(), 0.0]) {
+            assert!((is - meant).abs() < 1e-6, "{at:?} {x:?} {y:?}");
+        }
+        // at an end of the path: from there
+        let at_end = screw_on_surface(&[&stepped_edge(points.clone())], Some(&flank), [0.0, 0.0, 180.0], up).unwrap();
+        assert!(at_end.1 == 0.0 && at_end.0.axis[2] < -0.999, "{at_end:?}");
+        let what = |surface: Option<&Surface>, height: f64| screw_on_surface(&[&stepped_edge(points.clone())], surface, [0.0, 0.0, height], up).err();
+        assert_eq!(what(Some(&flank), 200.0), Some("guide surface beside a path that the profile's plane does not cut once"));
+        // one that is not carried along itself, one the path is no border of, a plane
+        let not = "guide surface that is not carried along itself by the path's screw";
+        assert_eq!(what(Some(&surface(lines([11.25, 0.0, 6.5], 1900.0))), 5.0), Some(not));
+        assert_eq!(what(Some(&surface([helix([22.6, 0.0, 0.0], 2000.0, 0.09, false), helix([11.25, 0.0, 6.5], 2000.0, 0.09, false)])), 5.0), Some(not));
+        let plane = Surface::Plane { origin: [0.0; 3], normal: up, u: [1.0, 0.0, 0.0] };
+        assert_eq!(what(Some(&plane), 5.0), Some("guide surface beside a path of several edges, or no spline"));
+    }
+
+    #[test]
+    fn a_sweep_along_a_screw_is_written_as_a_coil_of_its_sketch() {
+        let sweep = |left, bodies: Vec<String>| Feature::Sweep {
+            name: "Sweep1".into(), sketches: [0; 2], points: vec![[1.0, 2.0]], path: Vec::new(), parallel: false,
+            screw: Some(Screw { base: [0.0; 3], axis: [0.0, 0.0, 1.0], pitch: 48.0, turns: 0.25, left }), operation: "cut", bodies,
+        };
+        let written = History { features: vec![sweep(true, vec!["Body 3".into()]), sweep(false, vec![])], ..History::default() }.written(4, 2);
+        assert_eq!(
+            written[0],
+            json!({
+                "type": "coil", "id": 4, "name": "Sweep1", "sketch": 4, "profiles": { "type": "points", "points": [[1.0, 2.0]] },
+                "base": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "pitch": "48", "turns": "0.25", "section": "circular",
+                "clockwise": true, "operation": "cut", "component": 2, "participants": ["Body 3"],
+            })
+        );
+        assert_eq!((written[1].get("clockwise"), written[1].get("participants")), (None, None));
+    }
+
+    #[test]
+    fn a_coils_triangle_that_points_outwards_is_drawn_with_its_apex_on_the_diameter() {
+        let drawn = triangle_outline(22.5, 11.25, [Some("coil_radius_1"), None]);
+        let points: Vec<[f64; 2]> = drawn["points"].as_array().unwrap().iter().map(|p| [0, 1].map(|k| p["pos"][k].as_f64().unwrap())).collect();
+        assert_eq!(points[1], [22.5, 0.0]);
+        // three equal sides
+        for (a, b) in [(1, 2), (2, 3), (3, 1)] {
+            let side = (points[a][0] - points[b][0]).hypot(points[a][1] - points[b][1]);
+            assert!((side - 11.25 * 2.0 / 3f64.sqrt()).abs() < 1e-6, "{side}");
+        }
+        let k = &drawn["constraints"];
+        assert_eq!((&k[4]["param"], k[5].get("param"), &k[5]["value"]), (&json!("coil_radius_1"), None, &json!(11.25)));
+        let shape = PrimitiveShape::Coil { axis: [0.0, 0.0, -1.0], start: 0.0, position: -1, triangle: false, outward: Some(0) };
+        let coil = Feature::Primitive { name: "Coil1".into(), at: [json!(0.0), json!(0.0), json!(-2.0)], shape, sizes: vec![("pitch", "2000 mm".into()), ("turns", "0.1".into())], operation: "new_body", bodies: vec!["Body 1".into()] };
+        let written = History { features: vec![coil], ..History::default() }.written(4, 2);
+        assert_eq!((&written[0]["type"], &written[0]["sketch"], &written[0]["section"]), (&json!("coil"), &json!(4), &json!("circular")));
+        assert_eq!((written[0].get("position"), written[0].get("start_angle"), written[0].get("diameter")), (None, None, None));
     }
 
     /// What a loft says of one end: `a`, the item of its angle, its kind, the item of its

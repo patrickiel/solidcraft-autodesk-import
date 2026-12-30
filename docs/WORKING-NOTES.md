@@ -2566,8 +2566,8 @@ loop".
   (a coil of 200 turns, wire 0.1 mm) rebuilds with the volume, area and centre of mass of its
   stored solid (3e-8), and `inspect.measure` puts the stored one's box 0.093 mm out on four
   sides, where nothing of the wire is. The part reads DIFFERS for it.
-- **`solid.coil`** (0.68.0): takes one closed profile without holes, in a plane at any angle to the
-  axis; the profile is carried along the screw as drawn. A projected sketch line given as the
+- **`solid.coil`** (0.68.0): takes one closed profile without holes (one region: several side by
+  side are refused, "the sketch has 4"), in a plane at any angle to the axis; the profile is carried along the screw as drawn. A projected sketch line given as the
   axis runs whichever way SolidCraft made it. Turns that touch along a line without overlapping are
   refused ("the result would not be a solid"). No taper and no flat ends. (An end that
   runs out flat: a sweep along a drawn path, `docs/inventor/MAPPING.md` "Coil".)
