@@ -397,6 +397,7 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 | `Six Axial Cobot` Loft1, two sections and two rails, with the body it joins | 648410.684 mm³ | `scale` 734305.784, `stretch` 656805.743, plain 590332.630 |
 | `FanBlades.f3d`, `direction` at the last end, angle 0, weight 1 | 28340.919 mm³, 8130.843 mm² | plain 27693.978, 7863.800; `g1` there 29023.275, 8345.643; `g1` at both ends 28363.685, 8176.190 |
 | `LampCap` of `TinyEngineerHalloween.f3d`, four sections, `direction` at the first end | 1368.312 mm³, 1015.632 mm² | plain 1239.005, 999.958; `g1` there 1431.979, 1038.796; `g1` at both ends 1450.076 |
+| `UAV_V1.f3d` Loft1, a section to a point with two rails (the sections taken from the sketches) | 12174896.72 mm³, 435606.21 mm², 4 faces | with the rails 10772516.9, 418804.5, 18 faces (0.8 s); plain 1333055.7, 130245.8 |
 | Bevel gears of `MOD_JOINT.f3z`, a cut to a point | 24.29 mm³ per tooth gap | 22.30 |
 
 `leave` with the angle 0 changes nothing at any strength, so it is not Fusion's `direction`.
@@ -568,7 +569,8 @@ SurfaceDeleteFace"), measured on 0.72.1, headless, on the bodies the file keeps 
   Split and Combines are refused too; `BiomechanicalLegProsthesisWithSocket.f3d` 20040 and
   `Annelise.f3z` Extrude5 stand beside other refusals.
 - An extrude that ends at a body where the profile meets several of its faces (`Top_Assembly_112926.f3z`
-  Extrude12, 74577; the ends of the 3D labels and of `Monitor_5-Zoll`): `to` takes one face.
+  Extrude12, 74577; the ends of `Monitor_5-Zoll`): `to` takes one face. The 3D labels' Extrude8 ends on one
+  flat floor and builds (`docs/fusion/FORMAT.md` "To a body").
 - `Tapered Impeller - Challenge.f3d`, Draft1: "the offset is refused at face 1: how far its neighbours
   extend to meet it has no certified bound"; its Extrude1 is the file's step (16148.745 mm³).
 - `Mount` of `EnderWire-Open-Initial.f3z`: every extrude is the file's; Fillet5 (3) fails at a corner (SMLib,
@@ -577,6 +579,42 @@ SurfaceDeleteFace"), measured on 0.72.1, headless, on the bodies the file keeps 
   ("the face can't be moved by this amount"): the file's steps up to it (30532.4925 mm³), after it 30260.9325.
 - `CW2 Chain Anchor 3 Hole SW Short v0` of the same file: its three DeleteFace and its OffsetFaces on the
   body of the base feature ("no neighbouring plane extends across it").
+
+## Behind a feature that is not read
+
+Asked on 0.72.1 of the bodies the file keeps of the step before, so that nothing is decoded for a
+history SolidCraft refuses anyway:
+
+- **ReplaceFace** (`8BD31492`), in all three files that have it: "the face can't be moved by this amount".
+  `SocketForLegProsthesis.f3d`, steps 8 to 11: each takes away one corner shelf (plane z = -20, 134.717 or
+  94.424 mm²) and runs the cylinder of radius 30 down to the spline face, 55678.87 to 53229.78 mm³ and 26 to
+  22 faces; `face.delete` is refused there too ("borders face 11, a free-form (spline) face"). Combine1
+  behind them gives two pieces for the file's one. `Robotito v3.f3z` `Body1`, step 25: two faces beside y = -3 go
+  into that plane; the one tilted by 0.04° (353.2 mm²) is refused, the parallel one goes and changes nothing.
+  `BiomechanicalLegProsthesisWithSocket.f3d` 1816, step 6: a plane becomes a spline surface, "the target
+  face must be planar".
+- `Raspberry Pi 5 Case.f3z`: Chamfer1 (19678, 1 mm on the slot's loop at y = -31) is the file's step 9
+  (26181.01 mm³, 27668.77 mm²), and the features behind it are the file's up to Fillet4 (step 24). Fillet5
+  (1.5 mm, both sides and the end of a slot in a floor of 2 mm) is not: "one blend runs inside the band another takes off a face
+  they share; it builds at a radius of 1 mm". Three of its four edges build (28524.25 mm³, the file 28522.13); the
+  fourth after them, before them or with the chain off is refused. Fusion rolls the second round on the
+  edge where the first begins.
+- `Extruder Swiveling Drag Chain v15.f3z`: Combine3 (intersect, step 32): "SMLib's check refuses the result:
+  ... Edge tolerance relative to brep tolerance (offset=0.0053, tolerance=0.005)". Fillet2 (8 mm) on the
+  body of step 37: "the fillet is larger than the faces beside its edges allow ... a contact line leaves the
+  face it rolls on", each edge alone too.
+- `UAV_V1.f3d` Fillet1 (12 mm) on the file's own Loft: "the blend failed (status 1001)" (2.0 s).
+- `3-8 Sample File.f3d`, main component: Draft 213 is step 3, Fillet1 to Fillet3 are the file's. Drafts 606 and
+  2358 with the plane the file names: "a drafted plane is not parallel to the pull"; about a plane laid along the
+  face through the same hinge line they build the stored steps. Fillet4 (25 mm, a slanted elliptical rim) is off by 8e-6
+  in volume and 1.05e-5 in area. OffsetFaces 13243 and 13257 (-10 mm, a swept wall): "its surface opens across its
+  seam". The base solid of `Neck` "needs repair", so its Combines, Extrude1 and Chamfer1 are refused.
+- `Direct Mount Mod v12.f3z`: Chamfer1 (67284) and Fillet5 are the file's; Fillet13 (67402, 1.5 mm, 19 edges):
+  "larger than the faces beside its edges allow" on one body, "could not be certified within its tolerance
+  in the work allowed" on the other (13 s), with the chain off and the edge not read added too.
+- `New assembly.f3z` `new toolhead` DeleteFace2 and `PrintNC_Logo.f3d` DeleteFace1: "the gap left by face 17
+  (15) cannot close: no neighbouring plane extends across it".
+- `Arms_Body v1`: a later feature names a base mesh body that is "not closed".
 
 ## Would need a feature the design does not have
 

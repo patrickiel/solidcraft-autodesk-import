@@ -680,7 +680,9 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit, `0D9CECE3` Web ("Web"),
   `6050B41C` the older base mesh feature ("Mesh"),
   `49004167` BoundaryFill, `68691143` MeshRepair, `04CA8901` Lip,
-  `BE693D4C` MeshReduce, `99F375B3` unfold group ("Unfold and Refold"), `827B3935` a package's custom feature,
+  `BE693D4C` MeshReduce, `99F375B3` unfold group ("Unfold and Refold"), `827B3935` a package's custom feature
+  (`ElectronicsPackageGenerator`, object 6336 of `5906 Proto Doubler PiCowBell.f3d`: it changes no body,
+  step 88 is step 87),
   `8DBAF917` (no name, 11). `7AFA0A65` ContourFlange is read ("ContourFlange"), so is
   `74479086` MoveBody ("Move").
 - **Within reach**: the feature list holds only Sketch and Extrude in 49 designs (all of
@@ -1084,6 +1086,10 @@ extrudes, fillets and chamfers).
   further occurrences of the same component. No creation item names a MirrorComponent (0 of
   151); the component it made holds a derived base feature in its own item list ("Features
   the feature list leaves out"). No body record names any of them.
+- **PathPattern** `B0B3D9E5`, of bodies along a path (`EBCDE6CC` is the one of components): not read.
+  `UAV_V1.f3d` 6084 makes three copies of a blade of 7140.39 mm³, turned with the path; `Six Axial
+  Cobot.f3d` has two in `Jaw 4`, one in `Jaw 7.1` and four in its main component. SolidCraft has
+  `solid.pattern.path`; not tried on them.
 - **Decal** `1339A425` (83/15): a picture on a face. It reaches the record of the body it lies on
   (83 of 83) and no body record names it as maker.
 - **Convert to Sheet Metal** `ACE707B5` (`ConvertToSheetMetal`; 15 in 4 files, class version 0):
@@ -1097,7 +1103,8 @@ extrudes, fillets and chamfers).
 - **Align** `359F7902` (63/20) changes bodies: it derives from Move and reaches a body selection
   `9716F783` and body records in 63 of 63 ("Align"). It is not one of these entries. **Arrange**
   `8ADB24F3` (17/11) is by its class one that moves occurrences; what it selects was not looked
-  at, and it is not passed over.
+  at, and it is not passed over. In `3D Label.f3d` it is the last step (18), and the eight bodies the file
+  keeps of its component are those of step 17, in the same place.
 - No entry of the feature lists is named "Rigid Group": the class of one is not known.
 - **Confirmed on stored solids**: components that list such an entry beside features that are
   read, built in SolidCraft without it, are exactly their stored solids, and stand in the opened
@@ -2377,7 +2384,13 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     history gives the stored solid exactly.
   - **To a body** (`body_recipe_data`): the end lies on every face of the body that the profile
     meets. `Top_Assembly_112926.f3z` Extrude12 (74577): end faces in z = 87 and z = 17 and on a
-    cylinder of radius 172.
+    cylinder of radius 172. `3D Label_CAM.f3d` Extrude8 (13178, a join; steps 15 and 16): the two
+    circles of radius 4.445 of Sketch6 at (±56.515, ±15.24) with the slivers between circle and corner,
+    from z = 7.62 down to the label's floor z = 2.54. As an extrude of 5.08 mm it is the stored step
+    (29411.96 mm³, 322 faces), and both holes on it step 17 (29204.48 mm³, 326 faces). The body it names and the one
+    Emboss1 (8183) sinks its text into are the lump the join Extrude3 left of several bodies; its
+    record is one of the extrude of letters. RemoveBody-Body1 (14772) then takes the first
+    extrude's own body away.
   - **Two sides, both to a curved face**: each side ends on its own face, its offset along that
     face's outward normal. `Shifter_Cover_single.f3d` Extrude9 (18860): to two cylinders of radius
     5, −0.9 each; its end faces are cylinders of radius 5.9 on the axes y = ±12.3, z = 6.846.
@@ -4049,7 +4062,9 @@ sets.
 
   Proved by the solid with a set: `Cam Mount` of `Micro Class Drone.f3d` (one extrude, three
   fillets, one chamfer; one of the fillets is a rule fillet) gives exactly its stored solid. Without a
-  set no solid checks it yet. What the rule is (`5E1EC0D0`) is not looked at.
+  set 13185 does: r 5 on the top circular edge of `Switch`, with its chain, is the stored solid
+  (14342.49 mm³, 3158.27 mm², 4 faces); its selections name `71D91267` and keep no copy, so the edge
+  has to come from elsewhere. What the rule is (`5E1EC0D0`) is not looked at.
 - **No set, no size**: 6956 of `door_hinge_x4.f3d` (258 bytes) and 262114, 306403 and 307183 of
   `Halo Controller v137.f3d` (stream 3) name neither an item nor a holder; 63615, the same fillet
   in the six files of PrintNC V4 (stream 8), names a holder of 8 selections and no item, and no
@@ -4818,7 +4833,9 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   design holds no fillet, two of its corners are neither the triangle nor the point, and its
   stored body has a `VBL_SURF`, a surface that blends a corner,
   which the reader of stored solids does not carry over; bodies 1 and 2 of 67284's design in `Direct
-  Mount Mod v12.f3z` have it too; 19678 of `Raspberry Pi 5 Case.f3z` (1 mm) shows none. **2 is not proved**
+  Mount Mod v12.f3z` have it too; 19678 of `Raspberry Pi 5 Case.f3z` (1 mm) shows none.
+  Where no three picked edges meet, 3 says nothing: 19678 (the closed loop of a slot) and 67284 (four sets of one edge
+  each, 11, 4, 11 and 4 mm, on two bodies) are the plain chamfer, proved by the steps the files keep. **2 is not proved**
   (a mitre, the planes meeting in a point, is the guess): 65419 and 91980 of
   `y_motor_bracket_16T_Pulley` (designs `83e8e032-...` and `f402ba37-...` of
   `Prusawire.2026.R1_Modeled_Belts.f3z`) follow flat outlines, no corner of three edges.
@@ -5429,8 +5446,10 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
     holder` of `macro keyboard v2.f3z` (a tool of a linked design).
   - `base cover spring loader` of `macro keyboard v2.f3z`: Combine 2931 cuts with the same
     tool at the same place as 2869 before it, so it removes nothing, without a message.
-- **The operation**: 0 join 765, 1 cut 495, 2 four times (by elimination intersect; not
-  proved: `out/fusion-extracted/d298efa5cb46fa5474c3/4.f3d`, `fc149a5a7d76ad524c1d/155.f3d`,
+- **The operation**: 0 join 765, 1 cut 495, 2 intersect, four times (proved by Combine3,
+  object 7908, of `Extruder Swiveling Drag Chain v15.f3z`: step 31 keeps two copies of a body of
+  12332.76 mm³ and a box; step 32 leaves 8463.84 of the first, and Combine2, a cut of the second by
+  the same box, 3868.92 at step 33: together the whole; the others: `out/fusion-extracted/d298efa5cb46fa5474c3/4.f3d`, `fc149a5a7d76ad524c1d/155.f3d`,
   `946b88961450785ccaed/7.f3d`, `TinyEngineer.f3d`). By (operation, keep tools, new
   component): (0,0,0) 713; (1,1,0) 326; (1,0,0) 167; (0,1,0) 39; (0,0,1) 11; (2,0,0) 3;
   (1,1,1) 2; (0,1,1) 2; (2,1,0) 1. Tools: one 923, two 130, three 46, four 44, five 25, up
@@ -5521,7 +5540,7 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   component with one record 576, with two or more 89, by a base feature outside the list
   157; tools mostly by patterns (`AE12AD3F`, `11F1A5CE`), `B1E5B971` outside the list 815,
   extrudes with one record 432, base features of other components 412.
-- Open: the operation 2; which lump of an extrude that makes several bodies has which
+- Open: which lump of an extrude that makes several bodies has which
   record where its profile has not one entry for each body ("Which record is which lump"),
   and the same for a revolve and for the pieces of a cut; the second byte of a body record; the pairs' numbers and `2E3AC990`; a
   target that names no record (`docs/TEST-FILES-WANTED.md` 15).
@@ -6645,7 +6664,12 @@ the parts (the holders and their selections); u32; the name.
 - In the Socket a face z = −20 is replaced by a plane y = −32 or y = 24, square to it. SolidCraft's
   `replace_face` takes flat faces and a plane, also a tilted one, and refuses one square to
   the face ("breakthrough winding", a block's top). In the Biomechanical one the target is a
-  spline surface. So only Robotito's `Body1` could come from it.
+  spline surface.
+- What it does, from the kept steps: Socket, steps 8 to 11: one shelf z = −20 each goes and the wall behind it, a
+  cylinder of radius 30, runs down to the spline face. Robotito `Body1`, step 25: the faces of 9.62 and
+  353.2 mm² beside y = −3 join the plane's face (2633.53 mm²). Biomechanical, step 6: the plane z = 9.8 (44.18 mm²)
+  of a body of 268.41 mm³ becomes a spline face of 45.17 mm², 195.0 mm³.
+- SolidCraft refuses each of them (`docs/fusion/REFUSALS.md` "Behind a feature that is not read").
 
 #### Rib
 
@@ -6917,7 +6941,10 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   u32 1 and a reference to a `C46D3EEB`. Not read further.
 - **Unlisted Mirrors** (11): 10 of features, 1 of a body
   (`5906 Proto Doubler PiCowBell.f3d` object 5950), each an item of the timeline as the
-  listed ones ("Features the feature list leaves out").
+  listed ones ("Features the feature list leaves out"). Its copy (Body 5982) is moved by Move1 and
+  then repeated by the rectangular R-Pattern3 (6168, count d50 = 20, spacing d52): built so, with the
+  sizes of `Chamfer1 (3)` (its upright edge towards −x) the other way round, the component has the
+  41 bodies of step 87 (739.265978 mm³, 1267.72859 mm²).
 - **Checked against the stored solids** (SolidCraft's mirror of the selected bodies about
   the frame's plane, the histories built whole): new bodies about a construction plane,
   `Prusawire.2026.R1_Modeled_Belts.f3z` design `c30575af…` (`20T v3`: an extrude, the
