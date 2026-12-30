@@ -2147,6 +2147,10 @@ component stays its solids):
   - Behind a SplitFace an OffsetFaces of several faces is one feature for each (`OffsetFaces1
     (1)`, `(2)`, ...; loss `faces-one-by-one`): SolidCraft refuses the four pieces of a box's
     sides at once ("not a manifold solid") and builds the same solid one by one.
+  - An OffsetFaces of the faces of several bodies is one feature for each body (`OffsetFaces1 (1)`,
+    `(2)`, ...; loss `offset-by-body`), where each body has a name of its own: SolidCraft
+    offsets the faces of one body at a time (the idler blocks of
+    `Prusawire.2026.R1_Modeled_Belts.f3z`: "no face at" for the second body's).
   - A face is the one its selection's copy leads to by its number (`copies_of`, as a fillet's:
     FORMAT.md "Which copy is the picked face"). It must stand alone and share a tag with the
     recipe's first entry. When one selection of the feature has no such face, the tags

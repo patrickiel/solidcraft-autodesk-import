@@ -13969,6 +13969,20 @@ fn one_record(design: &Design, list: &[u64]) -> Option<u64> {
     records.all(|r| r == Some(first)).then_some(first)
 }
 
+/// The selections `list` by the one body record each names, where these are several; `None`:
+/// one body, or a selection that names none or several.
+fn by_record(design: &Design, list: &[u64]) -> Option<Vec<(u64, Vec<u64>)>> {
+    let mut out: Vec<(u64, Vec<u64>)> = Vec::new();
+    for s in list {
+        let record = one_record(design, &[*s])?;
+        match out.iter_mut().find(|o| o.0 == record) {
+            Some((_, of)) => of.push(*s),
+            None => out.push((record, vec![*s])),
+        }
+    }
+    (out.len() > 1).then_some(out)
+}
+
 /// Whether the selection `s` counts where only the bodies `only` do: one that names no body
 /// record does.
 fn counts(design: &Design, only: Option<&BTreeSet<u64>>, s: u64) -> bool {
@@ -14807,7 +14821,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut starts: Vec<(u64, usize)> = Vec::new();
     // the Moves that parameters place, and those parameters
     let (mut moves_by_parameters, mut move_parameters, mut aligns) = (0, 0, 0);
-    let (mut faces_one_by_one, mut chamfers_again, mut faces_not_moved) = (0, 0, 0);
+    let (mut offsets_by_body, mut faces_one_by_one, mut chamfers_again, mut faces_not_moved) = (0, 0, 0, 0);
     let mut sweep_parameters = 0;
     // (the pipe, its size, its wall, whether the feature after it cuts its bore)
     let mut ribs: Vec<(usize, &Parameter)> = Vec::new();
@@ -15899,6 +15913,24 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(distance) = by_item.get(&item).copied().filter(|p| p.role == "distance" && p.value.is_finite() && LENGTHS.contains(&p.unit.as_str())) else {
                 return Err(refusal("offset-faces", "record not read", me("has a distance whose parameter is not read")));
             };
+            // the faces of several bodies are a feature for each body: SolidCraft offsets those
+            // of one
+            let by_body = held(&design, holder).map(|l| of_bodies(design, only, l)).and_then(|l| by_record(design, &l)).unwrap_or_default();
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            // a join can have made one body of them
+            let bodies: Vec<String> = by_body.iter().map_while(|b| known.named(design, &[b.0], &mut out.features).ok()?.pop()).collect();
+            if !bodies.is_empty() && bodies.len() == by_body.len() && bodies.iter().collect::<BTreeSet<_>>().len() == bodies.len() {
+                if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
+                    wanted.push(distance);
+                }
+                for (k, ((_, picked), body)) in by_body.iter().zip(bodies).enumerate() {
+                    let faces = selected_faces_by(design, shared, home, picked, deleted_point).map_err(|(what, why)| refusal("offset-faces", what, me(why)))?;
+                    face_moves.push((out.features.len(), distance));
+                    out.features.push(Feature::Offset { name: unique(format!("{} ({})", named(d, "OffsetFaces", place), k + 1)), body: Some(body), faces, distance: String::new() });
+                }
+                offsets_by_body += 1;
+                continue;
+            }
             let faces = offset_faces(&design, shared, home, only, holder).map_err(|(what, why)| refusal("offset-faces", what, me(why)))?;
             // the body is named where it can be: a face may lie in one place with another
             // body's, and SolidCraft takes the first body its point lies on
@@ -18851,6 +18883,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("align-fixed", aligns, "an Align moves its bodies as far as the file says: it no longer follows the points, edges and faces it laid on each other");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies or faces as far as the file says: it no longer follows its parameters");
     lose("faces-not-moved", faces_not_moved, "a MoveFace that changes no face, having no motion or one along its faces only, is left out");
+    lose("offset-by-body", offsets_by_body, "an OffsetFaces of the faces of several bodies stands here as one feature for each body");
     lose("faces-one-by-one", faces_one_by_one, "a MoveFace, or an OffsetFaces of divided faces, of several faces stands here as one feature for each face it changes");
     lose("chamfers-made-again", chamfers_again, "a MoveFace that takes a chamfer along with its face stands here as the face moved past the chamfer, which removes it, and to its place, and the chamfer made there again");
     let without_k = out.features.iter().filter_map(Feature::rule).filter(|r| r.k.is_none()).count();
@@ -23506,6 +23539,16 @@ mod tests {
         patch_and_stitch(6, &[&[20]], &[], &[], (1, false, &[32, 33]), |d| {
             assert!(named_later(d, 10, 60));
             assert!(!named_later(d, 11, 62));
+        });
+    }
+
+    #[test]
+    fn selections_of_several_bodies_are_told_apart_by_the_body_each_names() {
+        patch_and_stitch(6, &[&[20]], &[], &[], (1, false, &[32, 33]), |d| {
+            assert_eq!(by_record(d, &[40, 42, 43]), Some(vec![(61, vec![40, 43]), (60, vec![42])]));
+            // one body, and one that names none
+            assert_eq!(by_record(d, &[40, 43]), None);
+            assert_eq!(by_record(d, &[40, 42, 41]), None);
         });
     }
 
