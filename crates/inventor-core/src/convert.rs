@@ -606,6 +606,8 @@ pub(crate) struct Converter<'a> {
     links: HashMap<u32, u32>,
     /// transforms of sketches placed on a face
     on_face: HashSet<u32>,
+    /// sketch -> the wall it is wrapped around, for the wrapped embosses of the history
+    wraps: HashMap<u32, Wrap>,
     sketches: Vec<SketchState>,
     sketch_slot: HashMap<u32, usize>,
     /// feature node number -> what it built, in the order built
@@ -713,6 +715,51 @@ pub(crate) struct Converter<'a> {
     hole_cuts: HashMap<String, Vec<(V2, f64)>>,
     /// hole feature node number -> designation of its thread, whether that is tapered
     threads: HashMap<u32, (String, bool)>,
+}
+
+/// The round wall a sketch is wrapped around.
+#[derive(Clone, Copy)]
+struct Wrap {
+    centre: V3,
+    axis: V3,
+    radius: f64,
+    /// From the axis to the side of the wall the sketch is on.
+    side: V3,
+    /// The place of the sketch with its plane on the wall, when the file has it off the wall.
+    onto: Option<Frame>,
+}
+
+impl Wrap {
+    /// The wall as the sketch with `frame` meets it.
+    fn of(centre: V3, axis: V3, radius: f64, frame: &Frame) -> R<Wrap> {
+        let off = dot(sub(frame.origin, centre), frame.normal);
+        if dot(axis, frame.normal).abs() > 1e-9 {
+            return Err("its sketch is not along the cylinder it is wrapped around".into());
+        }
+        if off.abs() < radius - 1e-6 {
+            return Err("its sketch lies inside the cylinder it is wrapped around, so its side \
+                        is not known"
+                .into());
+        }
+        let step = off.signum() * radius - off;
+        let onto = (step.abs() > 1e-6)
+            .then(|| Frame { origin: add(frame.origin, mul(frame.normal, step)), ..*frame });
+        Ok(Wrap { centre, axis, radius, side: mul(frame.normal, off.signum()), onto })
+    }
+
+    /// `frame` turned half round, when a circle drawn in it at `centre` (mm, in the part)
+    /// makes this wall and SolidCraft would put the seam of the wall, which lies where the
+    /// sketch's x points, on the side of the profile.
+    fn turned(&self, frame: &Frame, centre: V3, radius: f64) -> Option<Frame> {
+        let off = sub(centre, self.centre);
+        let away = sub(off, mul(self.axis, dot(off, self.axis) / dot(self.axis, self.axis)));
+        let makes = dot(self.axis, frame.x).abs() < 1e-9
+            && dot(self.axis, frame.y).abs() < 1e-9
+            && (radius - self.radius).abs() < 1e-6
+            && dot(away, away).sqrt() < 1e-6;
+        (makes && dot(frame.x, self.side) > 1e-9)
+            .then(|| Frame { x: mul(frame.x, -1.0), y: mul(frame.y, -1.0), ..*frame })
+    }
 }
 
 /// The middle of a coil's profile (mm, in the part), as wide across the axis and along it on
@@ -1105,6 +1152,7 @@ impl<'a> Converter<'a> {
             table_names: HashMap::new(),
             links: HashMap::new(),
             on_face: HashSet::new(),
+            wraps: HashMap::new(),
             sketches: Vec::new(),
             sketch_slot: HashMap::new(),
             built: Vec::new(),
@@ -2338,6 +2386,11 @@ impl<'a> Converter<'a> {
             }
         }
         let mut frame = f;
+        if let Some(out) = self.for_a_wrap(st) {
+            plane = Some(SketchPlane::Free);
+            st.out = Some(out);
+            frame = out;
+        }
         if plane.is_none() && self.on_face.contains(&st.transform) {
             match self.face_pick(st) {
                 Some((at, out)) => {
@@ -6045,6 +6098,7 @@ impl<'a> Converter<'a> {
         }
         let (history, listed) = self.history();
         let order: Vec<u32> = history.iter().map(Entry::number).collect();
+        self.find_wraps(&order);
         for (place, entry) in history.into_iter().enumerate() {
             if place >= listed {
                 self.out.unlisted.push(self.out.features.len());
@@ -10997,7 +11051,7 @@ impl<'a> Converter<'a> {
                 Operation::Join => false,
                 _ => return Err("it neither cuts nor joins".into()),
             };
-            let wall = self.wrapped_wall(number, properties, &frame)?;
+            let wall = self.wrapped_wall(st, number, properties, &profiles)?;
             self.out.steps.push(Step::Emboss(Emboss {
                 name: name.to_string(),
                 sketch: st.name.clone(),
@@ -11048,14 +11102,65 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// The cylinder a wrapped emboss lies on, which the plane of its sketch has to touch:
-    /// SolidCraft wraps only then, and projects onto the wall otherwise.
-    fn wrapped_wall(&self, number: u32, properties: &[u32], frame: &Frame) -> R<Wall> {
-        if self.unfaithful {
-            return Err("an earlier feature is not carried over, so the face it is wrapped \
-                        around cannot be picked on the body"
-                .into());
+    /// The walls the wrapped embosses of the history lie on, by their sketches.
+    fn find_wraps(&mut self, order: &[u32]) {
+        for &number in order {
+            let Some(Record { body: Body::Feature { properties }, .. }) = self.m.get(number) else {
+                continue;
+            };
+            let wrapped = self.m.get(number).and_then(|r| self.kind_of(r)) == Some(Kind::Emboss)
+                && matches!(
+                    self.prop(properties, 8, n::BOOLEAN).map(|r| &r.body),
+                    Some(Body::Boolean { value: true })
+                );
+            if !wrapped {
+                continue;
+            }
+            let bounds = |r: &Record| match &r.body {
+                Body::Bound { sketch, patch, .. } => Some((*sketch, *patch)),
+                _ => None,
+            };
+            let all: Vec<(u32, u32)> =
+                self.m.of_type(&[n::BOUND]).filter_map(bounds).collect();
+            let Some(&(sketch, patch)) = all.iter().find(|(_, p)| *p == properties[1]) else {
+                continue;
+            };
+            let Ok(slot) = self.sketch_slot(sketch) else { continue };
+            let frame = self.sketches[slot].frame();
+            let Ok(mut wrap) = self.wall_around(number, properties, &frame) else { continue };
+            // a sketch that something else uses too stays where it is
+            if all.iter().any(|&(s, p)| s == sketch && p != patch) {
+                wrap.onto = None;
+            }
+            self.wraps.insert(sketch, wrap);
         }
+    }
+
+    /// Where a sketch goes for the sake of a wrapped emboss (MAPPING.md "Emboss"), when that
+    /// is not where the file has it: its own sketch onto the wall, the sketch of the circle
+    /// that makes the wall half round.
+    fn for_a_wrap(&self, st: &SketchState) -> Option<Frame> {
+        if let Some(wrap) = self.wraps.get(&st.number) {
+            return wrap.onto;
+        }
+        if self.wraps.is_empty() || self.on_face.contains(&st.transform) {
+            return None;
+        }
+        let f = st.frame();
+        let circles = st.entities.iter().filter_map(|&e| self.circle(e));
+        let made: Vec<(V3, f64)> = circles
+            .filter(|c| c.closed && !c.construction)
+            .filter_map(|c| {
+                let p = self.point(c.center)?;
+                Some((f.world(p.x * 10.0, p.y * 10.0, 0.0), c.radius * 10.0))
+            })
+            .collect();
+        self.wraps.values().find_map(|w| made.iter().find_map(|&(at, r)| w.turned(&f, at, r)))
+    }
+
+    /// The cylinder a wrapped emboss lies on: all the pieces its face is divided into in the
+    /// file lie on the same one.
+    fn wall_around(&self, number: u32, properties: &[u32], frame: &Frame) -> R<Wrap> {
         let Some(Body::FaceCollection { items }) =
             self.prop(properties, 9, n::FACE_COLLECTION).map(|r| &r.body)
         else {
@@ -11066,28 +11171,88 @@ impl<'a> Converter<'a> {
         let around = (*around).as_ref().map_err(|why| {
             format!("the body it is wrapped around cannot be read from the file ({why})")
         })?;
-        let found = named_faces(&self.face_ids(items, "is wrapped around")?, &around.before, "is wrapped around")?;
-        let [(solid, face, at)] = found[..] else {
-            return Err("it is wrapped around several faces".into());
-        };
-        let (centre, axis, radius) = match solid.surfaces[face.surface] {
-            Surface::Cone { centre, axis, radius, ratio, sine, .. }
-                if sine.abs() < 1e-9 && (ratio - 1.0).abs() < 1e-9 =>
-            {
-                (centre, axis, radius)
+        let mut wall: Option<(V3, V3, f64)> = None;
+        for id in self.face_ids(items, "is wrapped around")? {
+            let faces = around.before.iter().flat_map(|solid| {
+                let named = move |f: &&Face| f.matched.iter().any(|&(face, _)| face == id);
+                solid.faces.iter().filter(named).map(move |f| &solid.surfaces[f.surface])
+            });
+            let mut any = false;
+            for surface in faces {
+                any = true;
+                let (centre, axis, radius) = match *surface {
+                    Surface::Cone { centre, axis, radius, ratio, sine, .. }
+                        if sine.abs() < 1e-9 && (ratio - 1.0).abs() < 1e-9 =>
+                    {
+                        (centre, unit(axis)?, radius)
+                    }
+                    _ => return Err("it is wrapped around a face that is not a cylinder".into()),
+                };
+                let same = wall.is_none_or(|(c, a, r)| {
+                    let off = cross(sub(centre, c), a);
+                    let lean = cross(axis, a);
+                    (radius - r).abs() < 1e-6
+                        && dot(lean, lean).sqrt() < 1e-9
+                        && dot(off, off).sqrt() < 1e-6
+                });
+                if !same {
+                    return Err("it is wrapped around several faces".into());
+                }
+                wall.get_or_insert((centre, axis, radius));
             }
-            _ => return Err("it is wrapped around a face that is not a cylinder".into()),
-        };
-        let off = dot(sub(frame.origin, centre), frame.normal);
-        if dot(axis, frame.normal).abs() > 1e-9 || (off.abs() - radius).abs() > 1e-6 {
-            return Err("its sketch does not touch the cylinder it is wrapped around; \
-                        SolidCraft wraps only a sketch that does"
+            if !any {
+                return Err("a face it is wrapped around is not on the bodies the file had \
+                            before it"
+                    .into());
+            }
+        }
+        let (centre, axis, radius) = wall.ok_or("the face it is wrapped around could not be read")?;
+        Wrap::of(centre, axis, radius, frame)
+    }
+
+    /// The wall of a wrapped emboss whose sketch is made, with a point of it at the height of
+    /// the first of the `profiles`. The plane of the sketch has to touch it: SolidCraft wraps only
+    /// then, and projects onto the wall otherwise.
+    fn wrapped_wall(
+        &mut self,
+        st: &SketchState,
+        number: u32,
+        properties: &[u32],
+        profiles: &[V2],
+    ) -> R<Wall> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the face it is wrapped \
+                        around cannot be picked on the body"
                 .into());
         }
-        // where the plane touches it: a document's emboss goes to the side its point is on
-        let along = dot(sub(at, centre), axis) / dot(axis, axis);
-        let at = std::array::from_fn(|i| centre[i] + along * axis[i] + off * frame.normal[i]);
-        Ok(Wall { at, centre, axis, radius, named: None })
+        let stored = st.frame();
+        let wrap = self.wall_around(number, properties, &stored)?;
+        let frame = st.out.unwrap_or(stored);
+        let off = dot(sub(frame.origin, wrap.centre), wrap.side);
+        if (off - wrap.radius).abs() > 1e-6 {
+            return Err("its sketch does not touch the cylinder it is wrapped around and is \
+                        used by another feature too, so it cannot be moved onto it"
+                .into());
+        }
+        let first = profiles.first().ok_or("its profile was not found")?;
+        let along = dot(sub(frame.world(first[0], first[1], 0.0), wrap.centre), wrap.axis);
+        let at = std::array::from_fn(|i| {
+            wrap.centre[i] + along * wrap.axis[i] + wrap.radius * wrap.side[i]
+        });
+        if wrap.onto.is_some() {
+            self.lose(
+                "degraded",
+                &st.name,
+                format!(
+                    "sketch {} lies {} mm off the wall it is wrapped around in the file; it is \
+                     moved onto the wall, because SolidCraft wraps only a sketch that touches it",
+                    st.name,
+                    num(dot(sub(stored.origin, frame.origin), wrap.side)),
+                ),
+                "sketch-onto-wall",
+            );
+        }
+        Ok(Wall { at, centre: wrap.centre, axis: wrap.axis, radius: wrap.radius, named: None })
     }
 
     /// Whether an extrude is a cut made in the unfolded sheet ("Cut Across Bend").
@@ -16183,6 +16348,49 @@ fn stitch_can_be_checked(bytes: usize) -> R<()> {
 
 #[cfg(test)]
 mod tests {
+    /// A sketch off the wall goes onto it on its own side; one that touches it stays; one
+    /// inside the cylinder names no side.
+    #[test]
+    fn a_wrapped_sketch_goes_onto_its_wall() {
+        let frame = |x: f64| Frame {
+            origin: [x, 4.0, 5.0],
+            x: [0.0, 0.0, -1.0],
+            y: [0.0, 1.0, 0.0],
+            normal: [1.0, 0.0, 0.0],
+        };
+        let of = |x: f64| Wrap::of([0.0; 3], [0.0, 0.0, 1.0], 3.0, &frame(x));
+        let off = of(10.0).ok().unwrap();
+        assert_eq!(off.onto.unwrap().origin, [3.0, 4.0, 5.0]);
+        assert_eq!(off.side, [1.0, 0.0, 0.0]);
+        assert_eq!(of(-10.0).ok().unwrap().onto.unwrap().origin, [-3.0, 4.0, 5.0]);
+        assert!(of(3.0).ok().unwrap().onto.is_none());
+        assert!(of(2.0).is_err());
+    }
+
+    /// The sketch of the circle that makes the wall is turned only when its x points to the
+    /// side of the profile, and only for that wall.
+    #[test]
+    fn the_seam_of_a_wall_goes_to_the_other_side() {
+        let wrap = Wrap {
+            centre: [0.0; 3],
+            axis: [0.0, 0.0, 1.0],
+            radius: 3.0,
+            side: [1.0, 0.0, 0.0],
+            onto: None,
+        };
+        let base = Frame {
+            origin: [0.0; 3],
+            x: [1.0, 0.0, 0.0],
+            y: [0.0, 1.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+        };
+        let out = wrap.turned(&base, [0.0, 0.0, 7.0], 3.0).unwrap();
+        assert_eq!((out.x, out.y, out.normal), ([-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], base.normal));
+        assert!(wrap.turned(&out, [0.0; 3], 3.0).is_none());
+        assert!(wrap.turned(&base, [0.0; 3], 2.0).is_none());
+        assert!(wrap.turned(&base, [1.0, 0.0, 0.0], 3.0).is_none());
+    }
+
     #[test]
     fn a_stitched_solid_too_large_to_open_is_lost() {
         assert!(super::stitch_can_be_checked(256 << 20).is_ok());
