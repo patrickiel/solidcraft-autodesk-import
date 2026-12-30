@@ -248,6 +248,19 @@ the feature in the file.
 | `side_skirt_a_250_x2` Fillet1 | 51760.885 | 55219.376 |
 | `Handle` DeleteFace27 (a tangent chain of rounds beside a cylinder) | 46300.575 | 47434.441 |
 | `robotic arm shoulder_BASE v2` OffsetFaces5 (a cylinder of radius 67 moved by 8 mm onto one of 75) | 309301.705 | 334338.199 |
+| `Bottle Sample.f3d` and `Bottle Sample - Small.f3d` Shell1 (2 mm inside, 8 faces open) | 2814043.146 | 236579.520 |
+| the same files BoundaryFill1 (the cavity below a plane at z 70, a new body) | 236579.520 | 2384804.989 (the new body) |
+
+- The Shell of the Bottles: "the face comes to a sharp crease or point at (16.51933, -27.324938,
+  151.887882) ... so the face's offset would fold there at any wall", with walls of 2, 1 and 0.2 mm, with the
+  8 faces, the bottom or none open, and on the file's step before the SplitFace. The corners are the
+  file's own surfaces' (FORMAT.md "Shell"). Outside: "the face can't be moved by this amount". With all
+  16 faces of the rim open: "SMLib's check refuses the result (the body already fails it): 10 failed tests:
+  SmSurface::Test #1 Bad Surf FlatCorner".
+- Their BoundaryFill (`solid.boundary_fill`): "SMLib's check refuses the result: 10 failed tests:
+  SmBrep::Test #59 Tolerance: Edge tolerance relative to brep tolerance (offset=0.11833069,
+  tolerance= 0.01)"; the file's body has edges up to 0.0789 mm off its faces. So these two files stay their
+  exact solids; their Shell and BoundaryFill are not read further.
 
 Two shells build there and still give no history:
 
