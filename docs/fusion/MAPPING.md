@@ -2485,13 +2485,18 @@ bodies the first that fails is its reason in the report):
    - "healed SMLib's check failures: ..." when it ends with 0 failing tests and each step is
      one of: tolerances tightened, curve pieces of no length cut out (both only with "nothing
      moved more than X mm; no tolerance raised", X at most the 0.001 mm of 5), faces split at
-     their seam.
+     their seam;
+   - "N faces between two edges that lie within X mm of each other left out, the two edges made
+     one ...", X at most 0.00001 mm (`selfcheck::no_width`: a face of no area), and "face #n not
+     imported: / N faces not imported: its coincident boundary edges were collapsed within
+     tolerance" (`collapsed`) while the first remark of the same `solid #` counts at least as many
+     (loss `faces-of-no-width`; 4 VEX files, `20 - 1x1 Angle (Thick 5-Wide)`, `24 - 3x C-Chan`).
 
    A warning shows three remarks and "(+N more)". The rest is read from `defects` of
    `document.inspect` (`selfcheck::all_words`, both routes); when the remarks of one body there
    do not begin with the warning's words and count as many, the warning is not known whole and
-   refuses. Any other heal (sliver faces removed, edges trimmed, folds taken out), faces left
-   out or turned over, "not imported", "imported as surfaces", "pcurves failed" and
+   refuses. Any other heal (sliver faces removed, edges trimmed, folds taken out), other faces left
+   out or turned over, any other "not imported", "imported as surfaces", "pcurves failed" and
    words not known stay `history-rebuild`.
 
    "needs repair before it can be modelled: SMLib's check fails it: N failed tests: ..."
@@ -2500,7 +2505,10 @@ bodies the first that fails is its reason in the report):
    SolidCraft's check of the solid, not of its measures. Such a base feature stands when 5 holds and
    the exact solid would be no sounder (`no_sounder`): each body of the opened history that
    needs repair (`kind` `needs_repair` in `defects`) equals a stored solid of the component of which
-   SolidCraft says it too, opened without the history (`stored_document`). SolidCraft checks a solid it
+   SolidCraft says it too, opened without the history (`stored_document`). SolidCraft repeats the
+   remark on an imported solid word for word on each piece a later feature makes of it (a Split
+   of `20 - 1x1 Angle (Thick 5-Wide)`: also on a box of six planes), so one piece that passes
+   stands for the others with the same words, which 5 compares as every body. SolidCraft checks a solid it
    reads for the first time beside what is asked next, so the plugin asks again until it says so
    (`needing_in_time`, at most 200000 times). A solid a later
    feature used up leaves no such body. Otherwise `history-rebuild`. The loss `base-needs-repair`

@@ -786,7 +786,7 @@ fn cut_short(warning: &str) -> Option<(&str, usize)> {
 /// feature used up is not among them.
 pub fn all_words(inspected: &mut Value) {
     let defects = inspected["defects"].take();
-    let repair = defects.as_array().into_iter().flatten().filter(|d| d["kind"] == "needs_repair").map(|d| d["body"].clone()).collect();
+    let repair = defects.as_array().into_iter().flatten().filter(|d| d["kind"] == "needs_repair").map(|d| json!({ "body": d["body"], "detail": d["detail"] })).collect();
     inspected["repair"] = Value::Array(repair);
     let remarks: Vec<(&Value, &str)> = defects.as_array().into_iter().flatten().map(|d| (&d["body"], d["detail"].as_str().unwrap_or_default())).collect();
     let bodies: Vec<Vec<&str>> = remarks.chunk_by(|a, b| a.0 == b.0).map(|of| of.iter().map(|r| r.1).collect()).collect();
@@ -802,7 +802,8 @@ pub fn all_words(inspected: &mut Value) {
 
 /// Whether what SolidCraft says of an imported solid leaves it the solid that was written, fit to
 /// be built on: seams and vertices added to its faces, edges off their faces, spline patches
-/// carried on to their trims, a finer tolerance, and a heal ([`healed`]). Every other word speaks against it, and so does a
+/// carried on to their trims, a finer tolerance, a heal ([`healed`]), and faces of no width left
+/// out ([`no_width`]). Every other word speaks against it, and so does a
 /// warning cut short. `failing`: a heal may leave tests of SMLib's check failing, and trim edges
 /// ([`needs_repair`]).
 fn solid_stands(words: &str, failing: bool) -> bool {
@@ -821,8 +822,35 @@ fn solid_stands(words: &str, failing: bool) -> bool {
         && !remarks.iter().flatten().any(|w| w.contains("; solid "))
         && remarks.iter().all(|r| match r[0].split_once(": ") {
             Some((_, first)) if first.starts_with(HEALED) => healed(first, &r[1..], failing),
+            Some((solid, first)) if collapsed(first).is_some() => {
+                // which faces they are is said by the remark on their width, of the same solid
+                let of = |r: &Vec<&str>| r[0].split_once(": ").filter(|(s, _)| *s == solid).and_then(|(_, w)| no_width(w));
+                collapsed(first) <= remarks.iter().find_map(of)
+            }
+            Some((_, first)) if no_width(first).is_some() => true,
             _ => r[0].contains(SEAM_EDGES) || r[0].contains(measure::EDGE_GAP) || r[0].ends_with(POLE) || r[0].ends_with(PATCHES) || (r[0].contains(": the file states a tolerance of ") && r[0].contains(": read at ")),
         })
+}
+
+/// How many faces SolidCraft leaves out of an imported solid because the two edges they lie between
+/// are no further apart than 0.00001 mm, a hundredth of what the bodies are compared to: the
+/// solid closes without them (docs/fusion/MAPPING.md "History", condition 3).
+fn no_width(words: &str) -> Option<u32> {
+    let (count, words) = words.split_once(" faces between two edges that lie within ")?;
+    let (width, words) = words.split_once(" mm of each other left out, the two edges made one")?;
+    (width.parse::<f64>().ok()? <= ABS / 100.0 && (words.is_empty() || words.starts_with(" ("))).then(|| count.parse().ok()).flatten()
+}
+
+/// How many faces SolidCraft says it does not import because their edges became one.
+fn collapsed(words: &str) -> Option<u32> {
+    let (which, words) = words.split_once(" not imported: its coincident boundary edges were collapsed within tolerance")?;
+    if !(words.is_empty() || words.starts_with(" (faces #")) {
+        return None;
+    }
+    match which.strip_prefix("face #") {
+        Some(face) => face.parse::<u64>().ok().map(|_| 1),
+        None => which.strip_suffix(" faces")?.parse().ok(),
+    }
 }
 
 /// `words` parted at each "; " that stands in no brackets.
@@ -913,10 +941,15 @@ fn in_need(reply: &Value, features: usize) -> Vec<(usize, String)> {
     timeline.filter(|(_, f)| f["type"] == "BaseFeature" && said(f).is_none()).filter_map(|(at, f)| Some((at, format!("{}: {}", f["name"].as_str().unwrap_or_default(), needs_repair(all_said(f)?)?)))).collect()
 }
 
-/// The solid bodies of an opened design that SolidCraft says need repair; `None`: it was not asked.
+/// The solid bodies of an opened design that SolidCraft says need repair, each with that remark as
+/// its `repair`; `None`: it was not asked.
 fn needing(reply: &Value) -> Option<Vec<Value>> {
-    let names = reply["repair"].as_array()?;
-    Some(solids_apart(reply).0.into_iter().filter(|b| names.contains(&b["name"])).collect())
+    let said = reply["repair"].as_array()?;
+    let of = |mut b: Value| {
+        b["repair"] = said.iter().find(|r| r["body"] == b["name"])?["detail"].clone();
+        Some(b)
+    };
+    Some(solids_apart(reply).0.into_iter().filter_map(of).collect())
 }
 
 /// How often [`needing_in_time`] asks SolidCraft again, at most.
@@ -943,19 +976,22 @@ fn needing_in_time(document: &Value, host: &mut dyn Host, enough: impl Fn(&[Valu
 }
 
 /// Whether each built body of `needy`, which SolidCraft says need repair, is a stored solid of
-/// `want` of its own that needs it too: one of `stored`, the solids opened without a history.
+/// `want` of its own that needs it too: one of `stored`, the solids opened without a history. What
+/// SolidCraft says of an imported solid it says word for word of every piece a later feature made of
+/// it, so one such piece stands for all with the same words.
 fn no_sounder(needy: &[Value], want: &[Value], stored: &[Value]) -> bool {
     let same = |w: &Value, b: &Value| differs(w, b).is_empty() || within(w, b);
     let mut stored: Vec<&Value> = stored.iter().collect();
     let mut free: Vec<&Value> = want.iter().filter(|w| stored.iter().position(|b| same(w, b)).map(|k| stored.swap_remove(k)).is_some()).collect();
-    needy.iter().all(|b| free.iter().position(|w| same(w, b)).map(|k| free.swap_remove(k)).is_some())
+    let (alike, other): (Vec<&Value>, Vec<&Value>) = needy.iter().partition(|b| free.iter().position(|w| same(w, b)).map(|k| free.swap_remove(k)).is_some());
+    other.iter().all(|b| b["repair"].is_string() && alike.iter().any(|a| a["repair"] == b["repair"]))
 }
 
 /// What is said of the base features `of` of a history that stands though their solids need repair.
 fn repair_loss(of: &[(usize, String)]) -> Value {
     let words: Vec<&str> = of.iter().map(|(_, words)| words.as_str()).collect();
     json!({ "code": "base-needs-repair", "count": of.len(),
-            "message": format!("SolidCraft says that the solids of base features need repair before they can be modelled. The history gives the solids the file stores, and none that needs repair where the exact solid does not; a feature added to such a body can fail ({})", words.join(", ")) })
+            "message": format!("SolidCraft says that the solids of base features need repair before they can be modelled. The history gives the solids the file stores, and where SolidCraft says it of a body of the history, it says it of the exact solid of that body too, or of another piece of the same base feature; a feature added to such a body can fail ({})", words.join(", ")) })
 }
 
 /// The message on a history whose base feature's solid `words` needs repair where the exact
@@ -1045,6 +1081,16 @@ fn noted(reply: &Value, such: fn(&str) -> bool) -> Vec<String> {
     let of = |f: &Value| {
         let words = notes(f["warning"].as_str()?).into_iter().find(|n| such(n))?;
         said(f).is_none().then(|| format!("{}: {words}", f["name"].as_str().unwrap_or_default()))
+    };
+    reply["timeline"].as_array().into_iter().flatten().filter_map(of).collect()
+}
+
+/// The base features of the timeline of `reply` whose solids SolidCraft closed without faces of no
+/// width ([`no_width`]), each with its words.
+fn thin_faces(reply: &Value) -> Vec<String> {
+    let of = |f: &Value| {
+        let words = outside_brackets(f["warning"].as_str()?).into_iter().find(|w| w.split_once(": ").is_some_and(|(_, w)| no_width(w).is_some()))?;
+        (f["type"] == "BaseFeature").then(|| format!("{}: {words}", f["name"].as_str().unwrap_or_default()))
     };
     reply["timeline"].as_array().into_iter().flatten().filter_map(of).collect()
 }
@@ -2014,6 +2060,11 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
             loss.push(repair_loss(&need));
         }
     }
+    let thin = thin_faces(&reply);
+    if let (false, Some(loss)) = (thin.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "faces-of-no-width", "count": thin.len(),
+                          "message": format!("SolidCraft leaves faces of no width out of the solids of base features and closes the solids without them; the history gives the solids the file stores ({})", thin.join(", ")) }));
+    }
     let idle = noted(&reply, removes_nothing);
     if let (false, Some(loss)) = (idle.is_empty(), out.about["loss"].as_array_mut()) {
         loss.push(json!({ "code": "cuts-without-effect", "count": idle.len(),
@@ -2086,7 +2137,14 @@ fn repairs_in_design(all: &mut [Decided], reply: &Value, solids: &Value, host: &
         let there = needing(reply);
         let alike = |a: &Value, b: &Value| ["volume_mm3", "area_mm2"].iter().all(|n| matches!((a[n].as_f64(), b[n].as_f64()), (Some(a), Some(b)) if (a - b).abs() <= REL * a.abs().max(1.0)));
         let built = d.built.iter().flatten();
-        let needy: Vec<Value> = built.filter(|b| there.as_ref().is_none_or(|t| t.iter().any(|n| alike(b, n)))).cloned().collect();
+        let of = |b: &Value| {
+            let mut b = b.clone();
+            if let Some(there) = &there {
+                b["repair"] = there.iter().find(|n| alike(&b, n))?["repair"].clone();
+            }
+            Some(b)
+        };
+        let needy: Vec<Value> = built.filter_map(of).collect();
         let mut stands = || {
             let document = stored_document(d.about["name"].as_str().unwrap_or_default(), solids, d.component);
             let alike = |stored: &[Value]| no_sounder(&needy, d.stored.as_deref().unwrap_or_default(), stored);
@@ -3532,6 +3590,8 @@ mod tests {
         for before in [
             String::new(),
             gap.into(),
+            NARROW.into(),
+            format!("{NARROW}; {gap}; solid #9: face #7 not imported: its coincident boundary edges were collapsed within tolerance"),
             heal("tolerances tightened on 2 edges and 4 vertices (nothing moved more than 0.00e0 mm; no tolerance raised); SMLib's check fails 9 tests, was 27"),
             heal("4 edge curves trimmed (max trim gap 0.00e0 mm; no tolerance raised); SMLib's check fails 4 tests, was 12"),
         ] {
@@ -3547,6 +3607,11 @@ mod tests {
         }
         for before in [
             "solid #9: 1 faces between two edges that lie within 0.00001 mm of each other left out",
+            "solid #9: 1 faces between two edges that lie within 0.017 mm of each other left out, the two edges made one",
+            // a face no remark on its width speaks of
+            "solid #9: face #7 not imported: its coincident boundary edges were collapsed within tolerance",
+            &format!("{NARROW}; solid #9: 2 faces not imported: its coincident boundary edges were collapsed within tolerance (faces #7, #8)"),
+            &format!("{NARROW}; solid #8: face #7 not imported: its coincident boundary edges were collapsed within tolerance"),
             "solid #9: 2 faces turned over",
             "imported as surfaces: pcurves failed on 2 of 22 faces",
             "solid 'B': not imported",
@@ -3556,6 +3621,26 @@ mod tests {
             assert_eq!(needs_repair(&format!("{before}; {REPAIR}")), None, "{before}");
         }
         assert_eq!(needs_repair("solid 'A': needs repair before it can be modelled"), None);
+    }
+
+    /// What SolidCraft says of a face of no width.
+    const NARROW: &str = "solid #9: 1 faces between two edges that lie within 0.00001 mm of each other left out, the two edges made one (SMLib's check fails such a face)";
+
+    #[test]
+    fn a_remark_on_a_solid_said_of_each_of_its_pieces_stands_for_all_of_them() {
+        let stored = |volume: f64| json!({ "volume": volume, "area": 6.0, "center": [0.0, 0.0, 0.0], "bbox": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] });
+        let body = |volume: f64, words: Value| json!({ "volume_mm3": volume, "area_mm2": 6.0, "center_of_mass": [0.0, 0.0, 0.0], "bbox": { "min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 1.0] }, "repair": words });
+        let (big, small) = (body(10.0, Value::Null), body(1.0, Value::Null));
+        let want = [stored(10.0), stored(1.0)];
+        let of = |words: &str, volume: f64| body(volume, json!(words));
+        let base = json!({ "name": "Base Feature1", "type": "BaseFeature", "warning": format!("{NARROW}; {NARROW}") });
+        assert_eq!(thin_faces(&json!({ "timeline": [base, { "name": "Split1", "type": "Split" }] })), [format!("Base Feature1: {NARROW}")]);
+        // a split's two pieces, the exact solid of one of them needs repair
+        assert!(no_sounder(&[of("a", 10.0), of("a", 1.0)], &want, &[of("c", 10.0)]));
+        // words of another solid, no words, and no piece whose exact solid needs it
+        assert!(!no_sounder(&[of("a", 10.0), of("b", 1.0)], &want, &[of("c", 10.0)]));
+        assert!(!no_sounder(&[big, small], &want, &[of("c", 10.0)]));
+        assert!(!no_sounder(&[of("a", 10.0), of("a", 1.0)], &want, &[]));
     }
 
     /// Says of the base feature of a history that its solid needs repair, alone or only in

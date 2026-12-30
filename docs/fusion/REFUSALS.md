@@ -266,9 +266,7 @@ them, and whether our reading is right was not looked at; they are not ready for
   0.72.1): "needs repair before it can be modelled" alone holds one component
   (MAPPING.md "History", condition 3), on the plugin only: `90065A113` of `Case_Revision 1 v39.f3d`,
   where `evaluate` says it in the history and not of the exact solid; the command line keeps
-  that history. What else holds one: "N faces between two edges that lie within
-  0.00001 mm of each other left out" with "not imported" (4 VEX files, `1x1 Angle` and `3x C-Chan`),
-  and a later feature refused because "SMLib's check fails it as it was before this feature"
+  that history. What else holds one: a later feature refused because "SMLib's check fails it as it was before this feature"
   (Revolve1 of both `Filter_Challenge` components, Split1 of `Main body` of both `Assembly_2` files). Seam edges, edges off their faces and
   patches continued past their knot range leave the solid as written: volume, box and centre
   are those 0.68.0 measured (MAPPING.md "History", condition 3).
