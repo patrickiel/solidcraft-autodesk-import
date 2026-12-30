@@ -3778,7 +3778,8 @@ fn carried(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
 /// The sketches the extrudes and revolves of `list` take from a component that stood
 /// elsewhere, with the transform their holders name. The refusal: one sketch by two.
 fn carried_sketches(design: &Design, list: &[u64]) -> Result<HashMap<u64, [f64; 16]>, Refusal> {
-    let mut seen: HashMap<u64, [f64; 16]> = HashMap::new();
+    // a Split's curves are taken where the sketch stands only
+    let mut seen: HashMap<u64, [f64; 16]> = list.iter().filter(|f| design.group(**f) == SPLIT).filter_map(|f| Some((cut_sketch(design, *f)?, IDENTITY))).collect();
     for &f in list.iter().filter(|f| [EXTRUDE, REVOLVE].contains(&design.group(**f))) {
         for holder in design.refs_of(f, PROFILE) {
             let Some(m) = transform(design, holder) else { continue };
@@ -3966,7 +3967,8 @@ fn selection_sketch(d: &[u8]) -> Option<u64> {
 }
 
 /// The sketches the extrude, revolve, sweep, pipe or loft `f` takes its profiles, its path
-/// and its sections from; none of another feature.
+/// and its sections from, and the one by whose curves the Split `f` cuts; none of another
+/// feature.
 fn drawn_from(design: &Design, f: u64) -> Vec<u64> {
     let along = |path: Option<u64>| path.and_then(|h| path_picks(design, h).ok()).into_iter().flatten().map(|p| p.0);
     let profiles = |holders: Vec<u64>| holders.into_iter().flat_map(|h| profile_sketches(design, h));
@@ -3986,6 +3988,7 @@ fn drawn_from(design: &Design, f: u64) -> Vec<u64> {
         PIPE => pipe_header(design, f).map_or_else(Vec::new, |h| along(h.path).collect()),
         RIB | WEB => rib_record(design, f).map_or_else(Vec::new, |h| h.curves.into_iter().flat_map(|c| along(Some(c))).collect()),
         CONTOUR_FLANGE => flange_record(design, f).map_or_else(Vec::new, |h| profiles(h.profiles.clone()).chain(h.profiles.iter().flat_map(|p| along(Some(*p)))).collect()),
+        SPLIT => cut_sketch(design, f).into_iter().collect(),
         LOFT => {
             let sections = loft_header(design, f).map_or_else(Vec::new, |h| h.sections);
             profiles(sections.into_iter().filter_map(|s| loft_section(design, s, f)).map(|s| s.holder).collect()).collect()
@@ -10595,6 +10598,22 @@ fn split_bodies(design: &Design, holders: &[u64]) -> Option<Vec<u64>> {
     Some(out)
 }
 
+/// The sketch by whose curves the Split `id` cuts; none when it cuts by planes, which one line
+/// and parallel lines are too ([`split_curves`]): those need no sketch.
+fn cut_sketch(design: &Design, id: u64) -> Option<u64> {
+    let mut tools: Vec<(u64, u64)> = Vec::new();
+    for holder in split_record(design, id)?.tools {
+        tools.extend(listed(design, holder)?.into_iter().map(|s| (holder, s)));
+    }
+    if tools.is_empty() {
+        return None;
+    }
+    match split_curves(design, &tools) {
+        Ok(SplitBy::Curves(sketch, _)) => Some(sketch),
+        _ => None,
+    }
+}
+
 /// What a Split does (docs/fusion/FORMAT.md "Split").
 #[derive(Debug, PartialEq)]
 struct SplitParts {
@@ -14299,7 +14318,7 @@ fn counts(design: &Design, only: Option<&BTreeSet<u64>>, s: u64) -> bool {
 }
 
 /// The features `list` of the component `component` with, in front of each extrude, revolve
-/// or sweep whose profile (a sweep's path too) is of a sketch of another component that stands before it in the
+/// or sweep whose profile (a sweep's path too), and each Split whose curves, are of a sketch of another component that stands before it in the
 /// first of the orders `order` that holds both, that sketch's feature, once (docs/fusion/MAPPING.md "History", "A sketch of
 /// another component"); a sketch drawn inside a base feature, of any component, is put in
 /// the same way, as the sketch object itself. And how many of each of the two were put in.
@@ -14308,7 +14327,7 @@ fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64,
     let mut out: Vec<u64> = Vec::with_capacity(list.len());
     let mut count = (0, 0);
     for &f in list {
-        if [EXTRUDE, REVOLVE, EMBOSS, RIB, WEB, SWEEP].contains(&design.group(f)) {
+        if [EXTRUDE, REVOLVE, EMBOSS, RIB, WEB, SWEEP, SPLIT].contains(&design.group(f)) {
             for sketch in drawn_from(design, f) {
                 let Some(&(home, feature)) = homes.get(&sketch) else { continue };
                 if is_base(design.group(feature)) {
@@ -14595,7 +14614,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
                 history.losses.push(Loss {
                     code: "sketches-of-other-components",
                     count,
-                    message: "a sketch of another component that an extrude or a revolve of this one takes its profile from stands here as a copy: in Fusion it is the other component's".into(),
+                    message: "a sketch of another component that an extrude or a revolve of this one takes its profile from, or a Split its curves, stands here as a copy: in Fusion it is the other component's".into(),
                 });
             }
             history
@@ -24896,6 +24915,8 @@ mod tests {
             (class(PLANE_NAME), 29, vec![0, 0]),
             (class(RECIPE), 30, recipe(&[&[("4", &[301])]], "face_recipe_data")),
             (class("E2CEFD18"), 31, vec![0, 0]),
+            // the curve 107 of the sketch 80
+            (class("E2CEFD18"), 32, [vec![0; 10], 80u64.to_le_bytes().to_vec(), 107u64.to_le_bytes().to_vec()].concat()),
             (class(BODY_RECORD), 34, record(44, 50)),
             (class(BODY_RECORD), 35, record(45, 10)),
             (class(BODY_RECORD), 36, record(46, 50)),
@@ -24913,6 +24934,12 @@ mod tests {
         }
         // the objects of one class stand together
         let mut selections: Vec<(String, u64, Vec<u8>)> = tools.iter().zip(60..).map(|((group, to), id)| (class(group), id, refers(to))).collect();
+        for (_, _, d) in selections.iter_mut().zip(tools).filter(|(_, tool)| **tool == BY_CURVE).map(|(s, _)| s) {
+            d.extend(1u32.to_le_bytes());
+            d.extend(s16("$"));
+            d.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            [2u32, 0, 0].iter().for_each(|v| d.extend(v.to_le_bytes()));
+        }
         selections.extend(cut.iter().zip(20..).map(|(record, id)| (class(BODY_SELECTION), id, refers(&[*record]))));
         selections.sort_by(|a, b| a.0.cmp(&b.0));
         objects.extend(selections);
@@ -24922,6 +24949,7 @@ mod tests {
 
     const BY_PLANE: (&str, &[u64]) = (PLANE_SELECTION, &[29, 26]);
     const BY_FACE: (&str, &[u64]) = (FACES_PROFILE, &[30]);
+    const BY_CURVE: (&str, &[u64]) = (PLANE_SELECTION, &[32]);
 
     #[test]
     fn a_split_is_read_by_its_lists() {
@@ -24940,6 +24968,28 @@ mod tests {
         // other bytes behind the GUID, and a made body that is no body record
         assert_eq!(read(&[34], &[35], false, [0, 1, 0]), None);
         assert_eq!(read(&[34], &[44], false, [0; 3]), None);
+    }
+
+    #[test]
+    fn a_split_takes_the_sketch_another_component_lends() {
+        let read = |tool: (&str, &[u64]), moved: &[f64], order: [u64; 2]| {
+            let (meta, bulk) = split_streams_moved(&[tool], &[34], &[35], false, [0; 3], Some(moved));
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            // the sketch 80 is that of the feature 90 of another component
+            let homes: HashMap<u64, (u64, u64)> = [(80, (1, 90))].into();
+            let order = [order.into_iter().zip(0..).collect::<HashMap<u64, usize>>()];
+            assert_eq!(carried_sketches(&design, &[10]).unwrap(), HashMap::new());
+            lent(&design, &homes, &order, 4, &[10])
+        };
+        assert_eq!(read(BY_CURVE, &[], [90, 10]), (vec![90, 10], (1, 0)));
+        // a sketch made behind the Split, and a plane, which needs no sketch
+        assert_eq!(read(BY_CURVE, &[], [10, 90]), (vec![10], (0, 0)));
+        assert_eq!(read(BY_PLANE, &[], [90, 10]), (vec![10], (0, 0)));
+        // the other component stood elsewhere: the Split is refused, nothing is lent
+        let mut moved = IDENTITY;
+        moved[11] = 2.0;
+        assert_eq!(read(BY_CURVE, &moved, [90, 10]), (vec![10], (0, 0)));
     }
 
     #[test]

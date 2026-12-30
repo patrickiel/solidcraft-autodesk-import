@@ -445,7 +445,7 @@ component stays its solids):
   feature. A feature other than a timeline group that names no item list refuses the
   design (`feature-component`); a design whose structure is not read takes its one
   component's history or none (`several-components`).
-- **A sketch of another component under an extrude, a revolve or a sweep** (FORMAT.md "Extrude",
+- **A sketch of another component under an extrude, a revolve, a sweep or a Split** (FORMAT.md "Extrude",
   "Which sketch"; `history::lent`): SolidCraft takes a sketch of the feature's own component
   only. When the sketch's feature stands before the feature that takes it (in the feature
   list when both are in it, else in the timeline), it is put in front of that feature in its
@@ -462,12 +462,11 @@ component stays its solids):
   - One sketch taken by two different transforms is refused (`profile-sketch`: `sketch of
     another component, by two transforms`; no sample), and so is a sketch that does not
     stand before the feature (`sketch of another component, not before it in the timeline`).
-  - A Split by curves of such a sketch is refused in the same words wherever the sketch
-    stands: `history::lent` does not look at Splits. Tried (sketch and Split in one component's
-    coordinates, the sketch before the Split): `rover_2020_wheel_flex.f3d` is then read and not
-    built (REFUSALS.md); of `Annelise.f3z` `Top Case` and the two components named `Component`
-    (109529, 109640) are read whole, not yet asked of SolidCraft; the components of `Robotito v3.f3z` and
-    `Micro Class Drone.f3d` that say it keep other reasons.
+  - **A Split by curves of such a sketch** (`history::cut_sketch`) takes it by the same rule, where the
+    two components stood alike (else `split`: `sketch of a component that stood elsewhere`); a line or
+    parallel lines cut as planes and need no sketch. A sketch such a Split takes as it stands and an
+    extrude by a transform is refused as by two transforms. Built: the two components named
+    `Component` of `Annelise.f3z` (109529, 109640).
 - **A component with no feature in the feature list that makes or changes a body has
   the features of its item list that the timeline alone holds**, in the timeline's order
   (FORMAT.md "Features the feature list leaves out"; `history::unlisted`), and is then

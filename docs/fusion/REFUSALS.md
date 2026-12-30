@@ -423,9 +423,7 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   - The rest builds. From the file's bodies behind these two, Combine2 to OffsetFaces2 give 111216.65 mm³ and
     51007.44 mm² (the file's) and 88803.76 mm³ and 50090.39 mm² (the file: 50095.96), in 31 s, 26 s of them the
     pattern of 30 and the join of its copies.
-  - The importer stops before SolidCraft, at Split2, whose sketch it does not lend (MAPPING.md "History", "A
-    sketch of another component"). With the sketch lent the component is read whole, stays its solids for
-    the two refusals, and the import takes 17 s for 3 s.
+  - The importer tries it and keeps the exact solids: the import takes 14 to 17 s, 13 s of them for this.
 - `Untitled` of `OneRing_v2.f3d`: every feature builds as the file's; the stored solid has besides
   a small engraved piece (three spline faces and one of the cylinder) whose operations 1572 to
   1574 belong to no feature of the file: most likely its feature was deleted.
