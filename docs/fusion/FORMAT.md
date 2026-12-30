@@ -2383,6 +2383,15 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     is 0, the 8 bytes behind the Side1Offset item and m0 are zeros, as in extrudes that end on
     their one face (14436, 17945). The profile here is wider than the picked face. Looked at
     in this one sample.
+  - **A start on a slanted face**: the extrude starts in the face's plane and ends in that plane
+    moved along the extrude, as on a curved face (next). `Mount` of `EnderWire-Open-Initial.f3z`
+    Extrude12 (9328): written so it is the file's step to the last digit kept. `Dial Caliper Case`
+    `Dial Caliper Box v10` starts one so too (the component keeps no body to compare with).
+  - **The picked face can be gone while the end it made is not**: `CW2 Chain Anchor 3 Hole SW Short v0`
+    of `EnderWire-Open-Initial.f3z` Extrude8 (3944, a join of a face, direction +z, ended below
+    it: P = 1) goes to a face with the tags 19 [-300, -358, -350]; no blob has a face with just
+    these. Faces with 19 and more operations, and the end faces with its own 2 [359], lie in one
+    slanted plane, normal (0.0848, 0.2909, -0.9530).
   - **A start on a curved face** (10 looked at, all with ProfileOffset 0): the extrude has no taper
     angle item, and its end is the start's surface moved along the extrude, not one at a
     distance from it: `Tire.f3d` 486 from a cylinder of radius 50 by 3.5 mm ends at x =
@@ -2422,6 +2431,12 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     up with 0.4, against −1.5: planes at −4.715 and 1.5. Of 34 such extrudes 16 have both
     ends on stored planes, 5 of them with P = 1, which so changes nothing. To an object with
     the other side through all: none seen.
+  - **The first of two sides whose object is gone** (its reference null) ends where its faces are.
+    `deck_panel_rear_right_silverpsu-meanwellpsu v9` of `Prusawire.2026.R1_Modeled_Belts.f3z`
+    Extrude1 (873), from the face in z = 34.5, the second side to the face in z = 37.5: the end faces
+    with its first operation (2 [17400]) lie in z = 34.5, those with its second (2 [17401]) in z = 37.5.
+    So each side has an operation of its own here, in order, and this first side adds nothing;
+    written so the extrude is the file's step 3. Seen in this one sample.
   - **An object that is a plane**: the selection `5A1BF548` with a frame `CC54ECAD`, as a
     Mirror's ("Mirror", "The plane"): an origin plane `8D424E29` or a construction plane. The
     extrude's stored plane lies in it in 5 of 5 (`the-circuit-graver-ii v42.f3z` 120285,
