@@ -4858,6 +4858,35 @@ impl<'a> Converter<'a> {
         })
     }
 
+    /// Whether the material an extrude made reaches the height `end` over its whole profile:
+    /// just before that plane no corner of the profile lies in the air of the file's body
+    /// after the step. A join through all that Inventor trims to the outside of the body
+    /// (`TARM13.ipt` `Extrusion33`) does not.
+    fn filled(&self, number: u32, frame: &Frame, b: &Built, end: f64) -> bool {
+        let Some(index) = self.m.get(number).and_then(|r| r.index) else {
+            return false;
+        };
+        let around = self.around_of(index);
+        let Ok(around) = around.as_ref().as_ref() else {
+            return false;
+        };
+        let bodies = Bodies::of(&around.after);
+        let at = end - 1e-3 * end.signum();
+        b.outer.iter().all(|outer| {
+            let Some(pick) = b.picks.iter().find(|&&p| crate::geom::inside(outer, p)) else {
+                return false;
+            };
+            outer.iter().all(|v| {
+                let p = [0, 1].map(|i| v[i] + 0.01 * (pick[i] - v[i]));
+                !crate::geom::inside(outer, p)
+                    || !matches!(
+                        bodies.start(frame.world(p[0], p[1], at), frame.normal, 1e-3),
+                        Start::Air { .. }
+                    )
+            })
+        })
+    }
+
     /// How far along the normal of `frame` the walls reach that the extrude `number` made in
     /// its own step of the stored solid's history, on the side `towards` (+1 along the normal,
     /// -1 against it): a plane there is behind every face they end on. Where they end on
@@ -11975,6 +12004,51 @@ impl<'a> Converter<'a> {
                             _ => why_not = Some(why),
                         }
                     }
+                }
+            }
+            // 5: through all. Material goes no further than the walls the file shows, where
+            // SolidCraft goes on to the end of the body (MAPPING.md "Extrude")
+            if extent == Some(5)
+                && self.body.is_some()
+                && matches!(operation, Operation::New | Operation::Join)
+            {
+                let (low, high) = self.body_range(&frame);
+                let up = self.step_past(number, &frame, 1);
+                let down = self.step_past(number, &frame, -1);
+                let ends = if symmetric {
+                    (down.zip(up))
+                        .filter(|(d, u)| d - low > 1e-3 || high - u > 1e-3 || (d + u).abs() > 1e-3)
+                } else if b.sign < 0 {
+                    down.filter(|d| d - low > 1e-3).map(|d| (0.0, d))
+                } else {
+                    up.filter(|u| high - u > 1e-3).map(|u| (0.0, u))
+                };
+                let ends = ends.filter(|&(start, end)| {
+                    self.filled(number, &frame, &b, end) && (!symmetric || self.filled(number, &frame, &b, start))
+                });
+                if let (Some((start, end)), Some(pick)) = (ends, b.picks.first()) {
+                    let beside = self.beside(&frame, &b);
+                    if symmetric {
+                        b.sign = 1;
+                        from = Some(vec3(frame.world(beside, pick[1], start)));
+                    }
+                    direction = if (b.sign < 0) != st.flip {
+                        Direction::Negative
+                    } else {
+                        Direction::Positive
+                    };
+                    range = Some((start.min(end), start.max(end)));
+                    to = Some(vec3(frame.world(beside, pick[1], end)));
+                    extent_loss = Some(format!(
+                        "{name} goes through all of the body, and SolidCraft would add material past the last face it meets; it now ends in {} where its walls end in the file ({} mm from sketch {}) and no longer follows the body",
+                        if symmetric { "two planes" } else { "a plane" },
+                        if symmetric {
+                            format!("{} and {}", num(start), num(end))
+                        } else {
+                            num(end.abs()).to_string()
+                        },
+                        st.name
+                    ));
                 }
             }
             if to.is_none() {

@@ -837,6 +837,14 @@ The points are then converted into the frame of the SolidCraft sketch. No region
 - extent 1 or 2 → `distance` = the parameter's name; extent 5 → `through_all: true` (in the
   document with `through_all_to_corner: true`, as SolidCraft's own command writes it: without it a
   join can end elsewhere, `cage2table-mount-M4(top)-M6(bottom)-H50mm.ipt` Extrusion5).
+  A join or a new body through all goes no further in the file than the last face it meets,
+  where SolidCraft goes on to the end of the body (a symmetric one as far to both sides).
+  Where the body's box reaches past the walls the file shows (`step_past`), and just before
+  that end every corner of the profile lies in the file's material (`filled`) → `to` = the
+  plane there, symmetric `from` and `to`, loss `extrude-extent` (degraded): `Diffuser
+  Nozzle.ipt`, `Lifting frame.ipt` `Extrusion5`, `Spool to Winder Transfer Gear.ipt`
+  `Extrusion3`. Where Inventor trims the material to a slanted or round outside of the body
+  the plane would leave too much, and through all stays (`TARM13.ipt` `Extrusion33`).
 - extent 1 with a second extent (property 29, FORMAT.md "A second side") → also
   `distance2` = the second distance parameter's name (document: `"distance2"` in `extent`,
   as SolidCraft saves its Two Sides extrude). `distance` runs along the direction and
