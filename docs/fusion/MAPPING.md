@@ -2898,7 +2898,7 @@ first: that builds three of 101, whose later features stay refused (`REFUSALS.md
 **A history whose starting solid SolidCraft does not cut or join** ("the first operand already fails
 it") is asked once more with its base features' solids written with the uncertainty 3 · d / 100, d the
 largest gap of an edge (`History::with_raised_bases`; docs/WORKING-NOTES.md "above 500 times u"): Case
-Top of `Dial Caliper Case.f3d`. Only then: with it SolidCraft heals some solids it otherwise takes.
+Top of `Dial Caliper Case.f3d`, Split1 of `Top_Assembly_081426a.f3z`. Only then: with it SolidCraft heals some solids it otherwise takes.
 
 **A history that builds other solids** is asked again for its fillets and chamfers, each way for the
 whole history, until one equals the stored solids:
