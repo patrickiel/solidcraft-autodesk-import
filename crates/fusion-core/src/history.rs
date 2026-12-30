@@ -12165,6 +12165,8 @@ struct HoleRecord {
 /// A thread (docs/fusion/FORMAT.md "Thread"); lengths in cm.
 #[derive(Debug, Clone, PartialEq)]
 struct ThreadRecord {
+    /// Between the two flanks of its profile, degrees.
+    angle: f64,
     /// On a shaft (classes `6g`, `3A`), not in a bore.
     external: bool,
     /// The entries of the list behind `external` (class version 4 and later; not understood).
@@ -12207,9 +12209,7 @@ fn thread_record(design: &Design, id: u64) -> Option<ThreadRecord> {
         1 if c.u32()? == 0 => {}
         _ => return None,
     }
-    if c.f64()? != 60.0 {
-        return None;
-    }
+    let angle = c.f64()?;
     let external = c.u8()?;
     let entries = if version >= 4 {
         let n = c.count(16)?;
@@ -12235,7 +12235,9 @@ fn thread_record(design: &Design, id: u64) -> Option<ThreadRecord> {
     let n = c.count(11)?;
     let faces: Vec<u64> = (0..n).map(|_| next(&mut c)?).collect::<Option<_>>()?;
     let is = |object: Option<u64>, group: &str| object.is_none_or(|o| design.group(o) == group);
-    let right = external <= 1
+    let right = angle > 1.0
+        && angle < 179.0
+        && external <= 1
         && full <= 1
         && modelled <= 1
         && (1..=2).contains(&number)
@@ -12246,7 +12248,7 @@ fn thread_record(design: &Design, id: u64) -> Option<ThreadRecord> {
         && items.iter().all(|i| is(*i, ITEM))
         && !faces.is_empty()
         && faces.iter().all(|f| design.group(*f) == PROFILE);
-    right.then_some(ThreadRecord { external: external == 1, entries, class, designation, full: full == 1, major, minor, modelled: modelled == 1, pitch, middle, hole, far: number == 1, items, faces })
+    right.then_some(ThreadRecord { angle, external: external == 1, entries, class, designation, full: full == 1, major, minor, modelled: modelled == 1, pitch, middle, hole, far: number == 1, items, faces })
 }
 
 /// The pitches of the ISO metric coarse series (ISO 261), by diameter, mm: every other
@@ -12521,6 +12523,71 @@ fn thread_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)], radius: f64, i
     Ok(ThreadFace { before, was, at: on(radius), turn, bodies: Vec::new(), maker: None })
 }
 
+/// The walls of a tapped hole drilled at `places` (point, direction) whose groove is cut
+/// already, among the faces `walls` the hole made: what the groove left of the bore of the
+/// thread's radius `radius` (mm) at each place, from the first to the last arc about its axis.
+/// The one bore of a hole at one point may stand elsewhere, taken there by a later move of its
+/// body: it is brought back, the end it was drilled from to the hole's point. Else what stands
+/// in the way.
+fn grooved_walls(walls: &[&StoredFace], radius: f64, places: &[[[f64; 3]; 2]]) -> Result<Vec<ThreadFace>, &'static str> {
+    // how far `p` is along the axis through `base`, and beside it
+    let beside = |p: [f64; 3], base: [f64; 3], axis: [f64; 3]| {
+        let d = [0, 1, 2].map(|k| p[k] - base[k]);
+        let h = dot(d, axis);
+        let aside = [0, 1, 2].map(|k| d[k] - h * axis[k]);
+        (h, dot(aside, aside).sqrt())
+    };
+    // a point of the axis, its direction, the surface's reference direction, the ends
+    let mut bores: Vec<([f64; 3], [f64; 3], [f64; 3], [f64; 2])> = Vec::new();
+    for wall in walls {
+        let Some(Surface::Cone { centre, axis, major, radius: r, ratio, sine, .. }) = &wall.face.surface else { continue };
+        if sine.abs() > 1e-12 || *ratio != 1.0 || (r - radius).abs() > 1e-6 {
+            continue;
+        }
+        let known = bores.iter().position(|b| dot(b.1, *axis).abs() > 1.0 - 1e-9 && beside(*centre, b.0, b.1).1 < 1e-4);
+        let k = known.unwrap_or_else(|| {
+            bores.push((*centre, *axis, *major, [f64::INFINITY, f64::NEG_INFINITY]));
+            bores.len() - 1
+        });
+        let (base, along, ahead, ends) = &mut bores[k];
+        if dot(*along, *axis) < 0.0 || (0..3).any(|k| (ahead[k] - major[k]).abs() > 1e-6) {
+            return Err("face stored in several ways");
+        }
+        for edge in wall.around.iter().flatten() {
+            if let Some(EdgeCurve::Ellipse { centre: at, normal, radius: own, ratio, .. }) = &edge.curve {
+                let (h, aside) = beside(*at, *base, *along);
+                if *ratio == 1.0 && (own - r).abs() < 1e-6 && dot(*normal, *along).abs() > 1.0 - 1e-9 && aside < 1e-4 {
+                    *ends = [ends[0].min(h), ends[1].max(h)];
+                }
+            }
+        }
+    }
+    if places.is_empty() || bores.is_empty() {
+        return Err("no wall of the hole");
+    }
+    let mut out = Vec::new();
+    for &[place, direction] in places {
+        let here = |b: &&([f64; 3], [f64; 3], [f64; 3], [f64; 2])| dot(b.1, direction).abs() > 1.0 - 1e-9 && beside(place, b.0, b.1).1 < 1e-4;
+        let (&(base, axis, major, [from, to]), moved) = match (bores.iter().find(here), &bores[..]) {
+            (Some(bore), _) => (bore, false),
+            (None, [bore]) if places.len() == 1 && dot(bore.1, direction).abs() > 1.0 - 1e-9 => (bore, true),
+            _ => return Err("no wall of the hole at its place"),
+        };
+        if !(to - from > 1e-6) {
+            return Err("face without ends");
+        }
+        let start = match (moved, dot(axis, direction) > 0.0) {
+            (false, _) => [0, 1, 2].map(|k| base[k] + from * axis[k]),
+            (true, true) => place,
+            (true, false) => [0, 1, 2].map(|k| place[k] - (to - from) * axis[k]),
+        };
+        let at = [0, 1, 2].map(|k| start[k] + (to - from) / 2.0 * axis[k] + radius * major[k]);
+        let turn = ThreadTurn { start, axis, ahead: cross(axis, major), length: to - from };
+        out.push(ThreadFace { before: None, was: None, at, turn: Some(turn), bodies: Vec::new(), maker: None });
+    }
+    Ok(out)
+}
+
 impl ThreadTurn {
     /// The groove's ends moved along the chamfers `faces` holds beside the face, which was as
     /// `was` before the thread ([`cone_end`]): the cone meets the face as it was or as it is.
@@ -12567,13 +12634,13 @@ fn cone_end(faces: &[StoredFace], base: [f64; 3], along: [f64; 3], at: (f64, f64
 
 /// The groove of the modelled thread `t` along `turn` (docs/fusion/FORMAT.md "Thread"): the
 /// plane of its sketch (origin, x away from the axis, y along it), the sketch and the
-/// turns. The profile is half a pitch wide at the pitch diameter, its flanks 30 degrees to
-/// each side; it starts a pitch before the face, ends a pitch behind `length` and reaches out of
-/// the material by a twentieth of the pitch.
+/// turns. The profile is half a pitch wide at the pitch diameter, its flanks half
+/// the profile's angle to each side; it starts a pitch before the face, ends a pitch behind
+/// `length` and reaches out of the material by a twentieth of the pitch.
 fn thread_groove(t: &ThreadRecord, turn: &ThreadTurn, length: f64) -> ([[f64; 3]; 3], Value, f64) {
     let [minor, major, middle] = [t.minor, t.major, t.middle].map(|d| d * MM / 2.0);
     let pitch = t.pitch * MM;
-    let half = |r: f64| pitch / 4.0 + (r - middle) * (PI / 6.0).tan() * if t.external { 1.0 } else { -1.0 };
+    let half = |r: f64| pitch / 4.0 + (r - middle) * (t.angle.to_radians() / 2.0).tan() * if t.external { 1.0 } else { -1.0 };
     let (low, high) = if t.external { (minor, major + pitch / 20.0) } else { (minor - pitch / 20.0, major) };
     let mut points = vec![json!({ "id": "origin", "pos": [0.0, 0.0], "fixed": true })];
     for (k, (r, h)) in [(low, -half(low)), (high, -half(high)), (high, half(high)), (low, half(low))].into_iter().enumerate() {
@@ -12631,8 +12698,9 @@ fn same_stretch(face: &StoredFace, other: &StoredFace) -> bool {
 
 /// The faces of the cosmetic thread `t`: whole cylinders, each set to the thread's size
 /// over its whole length, also where the thread covers a part of it. `list` are the features
-/// before the thread. Else what stands in the way.
-fn thread_faces(design: &Design, shared: &Shared, component: u64, only: Option<&BTreeSet<u64>>, list: &[u64], t: &ThreadRecord) -> Result<Vec<ThreadFace>, &'static str> {
+/// before the thread, `places` the points (mm) and directions its tapped hole is drilled at. Else what stands
+/// in the way.
+fn thread_faces(design: &Design, shared: &Shared, component: u64, only: Option<&BTreeSet<u64>>, list: &[u64], t: &ThreadRecord, places: &[[[f64; 3]; 2]]) -> Result<Vec<ThreadFace>, &'static str> {
     let radius = if t.external { t.major } else { t.minor } * MM / 2.0;
     let pairs = operation_pairs(design);
     let mut out = Vec::new();
@@ -12641,6 +12709,15 @@ fn thread_faces(design: &Design, shared: &Shared, component: u64, only: Option<&
             return Err("face not read");
         };
         if !counts(design, only, selection) {
+            continue;
+        }
+        // the thread of a tapped hole may name the body alone: its faces are the walls of
+        // the hole, which has the groove in every copy
+        if let (BODY_SELECTION, true, Some(hole), Some(pairs)) = (design.group(selection), t.modelled, t.hole, &pairs) {
+            let stored = shared.stored.get_or_init(|| (shared.faces)());
+            let walls: Vec<&StoredFace> = stored.iter().filter(|f| made_by(pairs, list, &f.face.tags) == Some(hole)).collect();
+            let bodies = design.refs_of(selection, BODY_RECORD);
+            out.extend(grooved_walls(&walls, radius, places)?.into_iter().map(|face| ThreadFace { bodies: bodies.clone(), maker: Some(hole), ..face }));
             continue;
         }
         if design.group(selection) != FACES_PROFILE {
@@ -12694,8 +12771,8 @@ fn tapped_bore(tap: Option<u32>, thread: Option<(u32, Option<&ThreadRecord>)>) -
 
 /// Whether a thread sets its faces to its size: not those of its tapped hole `hole` when that
 /// is among the `bored`, written with the thread's minor diameter.
-fn sets_the_size(hole: Option<u64>, bored: &BTreeSet<u64>) -> bool {
-    !hole.is_some_and(|h| bored.contains(&h))
+fn sets_the_size(hole: Option<u64>, bored: &BTreeMap<u64, Vec<[[f64; 3]; 2]>>) -> bool {
+    !hole.is_some_and(|h| bored.contains_key(&h))
 }
 
 fn hole_record(design: &Design, id: u64) -> Option<HoleRecord> {
@@ -14747,7 +14824,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut thread_left: Option<String> = None;
     let mut tapped_holes = 0;
     // the holes written with their thread's size, which the thread then need not set
-    let mut bored: BTreeSet<u64> = BTreeSet::new();
+    let mut bored: BTreeMap<u64, Vec<[[f64; 3]; 2]>> = BTreeMap::new();
     let mut holes_past = 0;
     let mut holes_to_faces = 0;
     let mut grooves = 0;
@@ -16539,7 +16616,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 };
                 let name = named(d, "Thread", place);
                 let sizes = sets_the_size(t.hole, &bored);
-                let turned = thread_faces(&design, shared, component, only, &list[..place], &t).map_err(no)?;
+                let turned = thread_faces(&design, shared, component, only, &list[..place], &t, t.hole.and_then(|h| bored.get(&h)).map_or(&[], |p| p.as_slice())).map_err(no)?;
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 for ThreadFace { bodies, before, turn, was, .. } in turned {
                     let body = known.named(&design, &bodies, &mut out.features).map_err(|(what, _)| no(&what))?;
@@ -16586,7 +16663,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let name = named(d, "Thread", place);
             // a tapped hole is drilled to that size already
             let sizes = sets_the_size(t.hole, &bored);
-            let (faces, own) = match thread_faces(&design, shared, component, only, &list[..place], &t) {
+            let (faces, own) = match thread_faces(&design, shared, component, only, &list[..place], &t, t.hole.and_then(|h| bored.get(&h)).map_or(&[], |p| p.as_slice())) {
                 Ok(faces) => (faces, thread_of(&t)),
                 Err(why) => (Vec::new(), Err(why)),
             };
@@ -16898,6 +16975,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let bodies = known.drilled(design, h.bodies, &mut out.features);
             // without a depth it ends at the face it names, else it goes through all
             let end = h.end.filter(|_| h.depth.is_none()).and_then(|end| hole_end(design, shared, component, end));
+            let drilled_at: Vec<[[f64; 3]; 2]> = points.iter().map(|p| [p.map(|c| c * MM), if h.along { normal } else { normal.map(|c| -c) }]).collect();
             for (point, past) in points.into_iter().zip(past) {
                 let at = out.features.len();
                 let to_face = end.as_ref().and_then(|end| depth_to(end.point, end.normal, point.map(|c| c * MM), if h.along { normal } else { normal.map(|c| -c) }, tapped.unwrap_or(diameter.value) * MM / 2.0));
@@ -16920,7 +16998,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             // its thread is a feature of the timeline too, and written there
             if tapped.is_some() {
-                bored.insert(f);
+                bored.insert(f, drilled_at);
                 tapped_holes += 1;
                 if !h.thread.is_some_and(|t| list.contains(&t)) {
                     threads_left += 1;
@@ -20147,6 +20225,72 @@ mod tests {
     }
 
     #[test]
+    fn a_threads_profile_has_the_angle_the_record_says() {
+        let read = |angle: f64| {
+            let (meta, mut bulk) = thread_streams(false, true, true, "7/8");
+            let at = bulk.windows(8).position(|w| w == 60f64.to_le_bytes()).unwrap();
+            bulk[at..at + 8].copy_from_slice(&angle.to_le_bytes());
+            let meta = structure::meta(&meta).unwrap();
+            thread_record(&Design::new(&meta, &bulk).unwrap(), 10)
+        };
+        assert_eq!([29.0, 30.0, 55.0, 60.0].map(|a| read(a).unwrap().angle), [29.0, 30.0, 55.0, 60.0]);
+        assert!([0.0, -60.0, 180.0, f64::NAN].iter().all(|a| read(*a).is_none()));
+        // the ACME 7/8 of `Optical Path.f3z`: its stored root and crest are 1.4315 mm wide and
+        // 4.2333 less 1.5373
+        let t = ThreadRecord { major: 2.2987, minor: 1.80975, middle: 2.03378, pitch: 0.423333, ..read(29.0).unwrap() };
+        let turn = ThreadTurn { start: [0.0; 3], axis: [0.0, 0.0, 1.0], ahead: [1.0, 0.0, 0.0], length: 10.0 };
+        let (_, sketch, _) = thread_groove(&t, &turn, 10.0);
+        let p: Vec<V2> = sketch["points"].as_array().unwrap()[1..].iter().map(|p| [0, 1].map(|k| p["pos"][k].as_f64().unwrap())).collect();
+        let wide = |r: f64| {
+            let k = (r - p[0][0]) / (p[1][0] - p[0][0]);
+            (p[3][1] - p[0][1]) * (1.0 - k) + (p[2][1] - p[1][1]) * k
+        };
+        assert!((wide(11.4935) - 1.4315).abs() < 1e-3 && (wide(9.04875) - 2.6960).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_grooved_hole_gives_its_bore_from_the_first_arc_to_the_last() {
+        let arc = |x: f64, z: f64, radius: f64| NamedEdge {
+            curve: Some(EdgeCurve::Ellipse { centre: [x, 0.0, z], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius, ratio: 1.0 }),
+            ends: None,
+        };
+        let wall = |x: f64, major: [f64; 3], radius: f64, arcs: &[f64]| StoredFace {
+            record: None,
+            face: TaggedFace {
+                tags: vec![("3".to_string(), vec![7])],
+                surface: Some(Surface::Cone { centre: [x, 0.0, 50.0], axis: [0.0, 0.0, 1.0], major, radius, ratio: 1.0, sine: 0.0, cosine: 1.0 }),
+            },
+            forward: false,
+            alone: None,
+            around: Some(arcs.iter().map(|z| arc(x, *z, radius)).collect()),
+            borders: None, outline: None, courses: None,
+        };
+        let x = [1.0, 0.0, 0.0];
+        let of = |walls: &[StoredFace], places: &[[[f64; 3]; 2]]| grooved_walls(&walls.iter().collect::<Vec<_>>(), 4.0, places);
+        let turns = |walls: &[StoredFace], places: &[[[f64; 3]; 2]]| of(walls, places).unwrap().into_iter().map(|f| f.turn.map(|t| (t.start, t.length)).unwrap()).collect::<Vec<_>>();
+        // the crest in two pieces, each with an arc at one end, and the groove's bottom
+        let bore = [wall(0.0, x, 4.0, &[10.0]), wall(0.0, x, 4.0, &[22.0]), wall(0.0, x, 5.0, &[5.0])];
+        let down = [0.0, 0.0, -1.0];
+        assert_eq!(turns(&bore, &[[[0.0, 0.0, 22.0], down]]), [([0.0, 0.0, 10.0], 12.0)]);
+        // the body went elsewhere since: back to the point, drilled down or up
+        assert_eq!(turns(&bore, &[[[30.0, 0.0, 40.0], down]]), [([30.0, 0.0, 28.0], 12.0)]);
+        assert_eq!(turns(&bore, &[[[30.0, 0.0, 40.0], [0.0, 0.0, 1.0]]]), [([30.0, 0.0, 40.0], 12.0)]);
+        // two points, each its own bore
+        let two = [bore[0].clone(), bore[1].clone(), wall(20.0, x, 4.0, &[0.0, 8.0])];
+        let places = [[[20.0, 0.0, 8.0], down], [[0.0, 0.0, 22.0], down]];
+        assert_eq!(turns(&two, &places), [([20.0, 0.0, 0.0], 8.0), ([0.0, 0.0, 10.0], 12.0)]);
+        // which of two bores moved is not said, another direction is another hole
+        let none = Err("no wall of the hole at its place");
+        assert_eq!(of(&two, &[[[30.0, 0.0, 40.0], down]]), none);
+        assert_eq!(of(&bore, &[[[0.0, 0.0, 22.0], x]]), none);
+        assert_eq!(of(&bore, &[]), Err("no wall of the hole"));
+        assert_eq!(of(&bore[2..], &[[[0.0, 0.0, 22.0], down]]), Err("no wall of the hole"));
+        assert_eq!(of(&bore[..1], &[[[0.0, 0.0, 22.0], down]]), Err("face without ends"));
+        let turned = [bore[0].clone(), wall(0.0, [0.0, 1.0, 0.0], 4.0, &[22.0])];
+        assert_eq!(of(&turned, &[[[0.0, 0.0, 22.0], down]]), Err("face stored in several ways"));
+    }
+
+    #[test]
     fn a_thread_of_a_part_of_its_length_is_left_out_and_keeps_its_faces() {
         let read = |full: bool, designation: &str| {
             let (meta, bulk) = thread_streams(false, false, full, designation);
@@ -20512,6 +20656,7 @@ mod tests {
     #[test]
     fn a_tapped_hole_is_as_wide_as_its_threads_minor_diameter() {
         let thread = ThreadRecord {
+            angle: 60.0,
             external: false,
             entries: 0,
             class: "1B".into(),
@@ -20545,7 +20690,7 @@ mod tests {
             assert_eq!(refused(Some(2), Some((5, Some(&other)))), what);
         }
         // its thread need not set that width again; one of another hole or of none does
-        let bored = BTreeSet::from([616]);
+        let bored = BTreeMap::from([(616, Vec::new())]);
         assert_eq!([Some(616), Some(617), None].map(|hole| sets_the_size(hole, &bored)), [false, true, true]);
     }
 
