@@ -4858,6 +4858,57 @@ impl<'a> Converter<'a> {
         })
     }
 
+    /// How far along the normal of `frame` the walls reach that the extrude `number` made in
+    /// its own step of the stored solid's history, on the side `towards` (+1 along the normal,
+    /// -1 against it): a plane there is behind every face they end on. Where they end on
+    /// curved edges a little further, for what lies between the points asked. Docs: MAPPING.md
+    /// "Extrude" (extent 4).
+    fn step_past(&self, number: u32, frame: &Frame, towards: i32) -> Option<f64> {
+        let index = self.m.get(number)?.index?;
+        let around = self.around_of(index);
+        let around = around.as_ref().as_ref().ok()?;
+        if !around.left_out.is_empty() || towards == 0 {
+            return None;
+        }
+        let side = f64::from(towards.signum());
+        let h = |p: V3| side * dot(sub(p, frame.origin), frame.normal);
+        let (mut far, mut more) = (0.0f64, 0.0f64);
+        for s in &around.after {
+            for f in &s.faces {
+                let wall = f.made.iter().any(|n| {
+                    n.makers.len() == 1 && n.makers[0].0 == index && n.kind & 16 != 0
+                });
+                if !wall {
+                    continue;
+                }
+                for l in &f.loops {
+                    let crate::brep::Loop::Edges(es) = l else {
+                        continue;
+                    };
+                    for &(e, _) in es {
+                        let points = crate::winding::edge_points(s, e)?;
+                        let heights = points.iter().map(|&p| h(p));
+                        let (lo, hi) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |r, v| {
+                            (r.0.min(v), r.1.max(v))
+                        });
+                        far = far.max(hi);
+                        let curved =
+                            !matches!(s.curves[s.edges[e].curve], crate::brep::Curve::Line { .. });
+                        if curved && hi - lo > 1e-6 {
+                            let long: f64 = points
+                                .windows(2)
+                                .map(|w| dot(sub(w[1], w[0]), sub(w[1], w[0])).sqrt())
+                                .sum();
+                            more = more.max(hi + 2e-3 * long);
+                        }
+                    }
+                }
+            }
+        }
+        let far = far.max(more);
+        (far > 1e-6).then_some(side * far)
+    }
+
     /// Where the walls that the extrude `number` made in its own step of the stored solid's
     /// history end, on the side away from the sketch plane (`towards`: +1 along the normal
     /// of `frame`, -1 against it, 0: the end further from the sketch plane). `flip`: the
@@ -11899,7 +11950,31 @@ impl<'a> Converter<'a> {
                     (Ok(StepEnd::Flat(_)), _) => {
                         why_not = Some("its walls end in its sketch plane in the file".to_string())
                     }
-                    (Err(why), _) => why_not = Some(why),
+                    (Err(why), pick) => {
+                        let past = if symmetric {
+                            None
+                        } else {
+                            self.step_past(number, &frame, b.sign)
+                        };
+                        match (past, pick) {
+                            (Some(h), Some(pick)) => {
+                                direction = if (b.sign < 0) != st.flip {
+                                    Direction::Negative
+                                } else {
+                                    Direction::Positive
+                                };
+                                range = Some((h.min(0.0), h.max(0.0)));
+                                to =
+                                    Some(vec3(frame.world(self.beside(&frame, &b), pick[1], h)));
+                                extent_loss = Some(format!(
+                                    "{name} ends at the next face of the body, and where that is cannot be given to SolidCraft ({why}); it now ends in a plane at the farthest place its walls reach in the file, {} mm from sketch {}, and no longer follows the body",
+                                    num(h.abs()),
+                                    st.name
+                                ));
+                            }
+                            _ => why_not = Some(why),
+                        }
+                    }
                 }
             }
             if to.is_none() {

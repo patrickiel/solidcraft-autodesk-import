@@ -942,9 +942,20 @@ The points are then converted into the frame of the SolidCraft sketch. No region
     of a cylinder lying across it gives the same body as one that runs on into the
     cylinder), and refuses a face that does not cover the profile ("the profile reaches
     past the To face"): then `feature-refused`;
-  - else through all plus loss `extrude-extent` (degraded), "NAME ends at the next face of
-    the body, and where that is cannot be given to SolidCraft (WHY); it now goes through
-    all". This is a stand-in, not a rule, and never counts as carried over: through all
+  - several faces, several heights, or a face SolidCraft would not end at the right place of
+    (WHY), and the walls are read → `to` = the plane at the farthest place the walls reach
+    (`step_past`; ending on a curved edge, 0.2 % of the edge's length further), loss
+    `extrude-extent` (degraded), "... (WHY); it now ends in a plane at the farthest place its
+    walls reach in the file, D mm from sketch S, and no longer follows the body". Between
+    the walls' ends and that plane lies material (a join) or air (a cut), so the body is the
+    same: `DDR Connector.ipt` `Extrusion11`, `Hexagonal_Shell.ipt`, `Generator.ipt`,
+    `Carburetor Housing.ipt`. Of 89 parts with a stand-in (215 with their copies) 6 (11) more are EXACT and one within
+    the tolerance, none is lost. Not the same where regions of one profile end at heights with
+    something else between (`Fabrication Control Panel Support.ipt` `Extrusion3`: one extrude
+    for each region would do);
+  - else (the walls are not read) through all plus loss `extrude-extent` (degraded), "NAME
+    ends at the next face of the body, and where that is cannot be given to SolidCraft (WHY);
+    it now goes through all". This is a stand-in, not a rule, and never counts as carried over: through all
     builds another body unless nothing but material lies behind the next face (true for 11
     parts of the corpus, 8 of them spring washers `DIN 127` and `DIN 128` cut through). It does not count as
     a lost feature for what follows: fillet and chamfer picks, face picks and projections are
@@ -953,7 +964,7 @@ The points are then converted into the frame of the SolidCraft sketch. No region
     as lost improved no part. Without a body it is not carried over.
   - Of 272 corpus parts with an extent 4 and a reference, 75 rebuild equal by a face (65 of
     them socket screws whose `Slot` through all had filled more than the hole) and 8 by a
-    plane. The stand-in remains in 117 extrudes: several faces 47, a body around the step
+    plane. 117 extrudes got neither (now the farthest place or the stand-in): several faces 47, a body around the step
     that is not read 45, an earlier feature lost 11, a face made by the extrude itself 6,
     several heights 5, a face met more than once 3. SolidCraft refused 3 of the extrudes
     given a face ("nothing lies between the profile and the To object" 2, "the profile
