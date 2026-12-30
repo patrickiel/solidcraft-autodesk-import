@@ -409,6 +409,21 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   kept) is not read either.
 - `Component` (id 102) of `entire assembly v5.f3z`, Combine2: "SMLib's check refuses the result: 3 failed
   tests" (an edge of `Body 1693` is 0.0066 mm off its faces, 0.005 allowed).
+- `Component` (id 174) of `rover_2020_wheel_flex.f3d`, two features, each on the file's own bodies
+  (0.72.1):
+  - Split1, the ring of Base Feature1 (199965.95 mm³) cut by a circle of radius 48.5 mm: "SMLib's check
+    refuses the result: 4 failed tests", first "Gap between edge endPoints exceeds tolerance
+    (offset=0.011201425 ...)", edge 1908. No reading of the cut helps: radii of 48, 48.49, 48.51 and 49 mm
+    are refused too, and by a plane the words are "SMLib's check fails it as it was before this
+    feature" (edge 281). It is the body: 56 edges lie up to 3.98e-4 mm off their faces, and ten
+    end up to 1.6e-4 mm off their vertices.
+  - Revolve1, two regions joined to Extrude1's body (82345.32 mm³; the file has 111112.34 after it): "no
+    radial sector of the edge takes the new edge use". Refused as a new body with a Combine too. The
+    first region alone joins; the second alone gives the file's volume with an area of 65813 mm² for 44378.
+  - The rest builds. From the file's bodies behind these two, Combine2 to OffsetFaces2 give 111216.65 mm³ and
+    51007.44 mm² (the file's) and 88803.76 mm³ and 50090.39 mm² (the file: 50095.96), in 31 s, 26 s of them the
+    pattern of 30 and the join of its copies.
+  - The importer tries it and keeps the exact solids: the import takes 14 to 17 s, 13 s of them for this.
 - `Untitled` of `OneRing_v2.f3d`: every feature builds as the file's; the stored solid has besides
   a small engraved piece (three spline faces and one of the cylinder) whose operations 1572 to
   1574 belong to no feature of the file: most likely its feature was deleted.
@@ -435,8 +450,21 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   (3)` at (-20.000, -17.344, 4.967) fits up to 0.515156 mm, Chamfer5 at (-14.302, -40.000, 1.461) up to
   0.0648 mm, Chamfer3 at (20.375, 0.000, 17.263) up to 0.305442 mm.
 - `locker-test` of `the-circuit-graver-ii v42.f3z`, up to Sweep2 as the file's steps; Fillet1 is not built.
-- **A sweep with a guide surface** (`body.f3z` 5926): `solid.sweep` has rails, no surface that
-  guides the profile (0.72.1).
+- `Adjust_screw.f3d`: OffsetFaces1 and 2, a face of the threaded end moved in by 0.6 mm
+  each. On the file's own body of the step before (14 of its history): "the face may move in too far: no room
+  could be shown inside the body behind it" and "an edge of its offset closes to nothing" (status 203); on the
+  rebuilt one "the face can't be moved by this amount" and "a blend on a moved face whose section is no circle".
+  In the file they take 377.7 and 248.3 mm³.
+  SolidCraft 0.72.1 needs 404 s to refuse OffsetFaces1 (one `smlib_offset_faces` call, `--profile`); the
+  features before it take 49 s, so the file's import takes ten minutes and ends as the exact solids.
+  Open whether the history would equal the stored solid with them: the rebuilt body is 0.109 mm³ over the
+  file's after Sweep1, 3.350 after C-Pattern1 and 4.869 after Thread1 (7384.137 against 7379.268).
+- `body.f3z`: Chamfer4 (1.2 by 13.277 mm at the edge (-9.046, 24.855, -10.400)) "larger than the faces
+  beside its edges allow; the largest that fits is 0.954 times the distances given". The bodies before it are
+  those of the file's step 30 (Extrude11). At 0.95 of its size it builds and takes 25.679 mm³, as the
+  file's 28.520 of step 31 asks for (0.95² of it is 25.739). Its Coil with the outward triangle and its
+  sweep with a guide surface build, 591.432 and 6183.066 mm³ against the file's 591.432 and 6183.071.
+  Behind Chamfer4 only Extrude45 and Combine10 are refused, for a body that is not made without it.
 - `Housing` of `Powersports Water Pump Assembly.f3d` (8 copies): Fillet5 "Fillet Surface
   Computation Failure" (status 1001), and Fillet8.
 - `Z_Chain_Lower_2hole` of `z_chain_lower.f3d`: Fillet20, a corner at (-20.229, -21.000, 3.000) that is
@@ -465,9 +493,14 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `BKHM12_BF12_Risers.f3d`: `BF12` DeleteFace1 ("the gap left by face 11 cannot close"; the file's step has
   34946.851 mm³), MoveFace1 of `HM12-57` and MoveFace3 of `BKHM12 Riser` ("the face can't be moved by this
   amount"; the second changes nothing in the file's step).
-- `DecorativeVase.f3d`, Thicken1 (1.2 mm): SolidCraft's patch of the Form's rim and its stitch give the
-  file's open body (21457.180354 mm²), and the Thicken fails on that body and on the stored one, to
-  either side ("wall is thicker than the face curves", at most 0.6 and 0.28 mm).
+- `DecorativeVase.f3d` (`PracticeSession1`), Thicken1 (+1.2 mm): SolidCraft's patch of the Form's rim and its
+  stitch (23 ms) give the file's open body (21457.180354 mm²), and the Thicken fails on that body and on
+  the stored one, to either side, in 0.03 s: "the wall is thicker than the face curves at (21.083311,
+  -11.162213, 99.117398), so the face's offset would fold there; on that side the wall must be thinner
+  than 0.6 mm" (-1.2 mm: 0.28 mm). The Form's face alone is refused in the same words, the patch alone with
+  "SMLib's result is not a closed solid". Thinner walls build in 4 to 9 s, the limit confirmed (0.59 mm
+  builds, 0.6 does not), and end otherwise than Fusion's at the open rim: the top is at z = 100.31 with
+  0.5 mm, the file's solid (25065.823 mm³, 5 faces) ends at z = 100.00 with 1.2 mm.
 - `2-17 Surface Modeling Example File.f3d` SurfacePatch and `BiomecanichalLegProsthesisPrototype.f3d` 398: a patch
   through curves inside its outline. `surface.patch` takes `points` and no curves. Not tried:
   `surface.boundary`; the point inside of 398.
