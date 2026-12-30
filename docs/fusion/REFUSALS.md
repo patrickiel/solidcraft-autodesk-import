@@ -409,6 +409,23 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   kept) is not read either.
 - `Component` (id 102) of `entire assembly v5.f3z`, Combine2: "SMLib's check refuses the result: 3 failed
   tests" (an edge of `Body 1693` is 0.0066 mm off its faces, 0.005 allowed).
+- `Component` (id 174) of `rover_2020_wheel_flex.f3d`, two features, each on the file's own bodies
+  (0.72.1):
+  - Split1, the ring of Base Feature1 (199965.95 mm³) cut by a circle of radius 48.5 mm: "SMLib's check
+    refuses the result: 4 failed tests", first "Gap between edge endPoints exceeds tolerance
+    (offset=0.011201425 ...)", edge 1908. No reading of the cut helps: radii of 48, 48.49, 48.51 and 49 mm
+    are refused too, and by a plane the words are "SMLib's check fails it as it was before this
+    feature" (edge 281). It is the body: 56 edges lie up to 3.98e-4 mm off their faces, and ten
+    end up to 1.6e-4 mm off their vertices.
+  - Revolve1, two regions joined to Extrude1's body (82345.32 mm³; the file has 111112.34 after it): "no
+    radial sector of the edge takes the new edge use". Refused as a new body with a Combine too. The
+    first region alone joins; the second alone gives the file's volume with an area of 65813 mm² for 44378.
+  - The rest builds. From the file's bodies behind these two, Combine2 to OffsetFaces2 give 111216.65 mm³ and
+    51007.44 mm² (the file's) and 88803.76 mm³ and 50090.39 mm² (the file: 50095.96), in 31 s, 26 s of them the
+    pattern of 30 and the join of its copies.
+  - The importer stops before SolidCraft, at Split2, whose sketch it does not lend (MAPPING.md "History", "A
+    sketch of another component"). With the sketch lent the component is read whole, stays its solids for
+    the two refusals, and the import takes 17 s for 3 s.
 - `Untitled` of `OneRing_v2.f3d`: every feature builds as the file's; the stored solid has besides
   a small engraved piece (three spline faces and one of the cylinder) whose operations 1572 to
   1574 belong to no feature of the file: most likely its feature was deleted.

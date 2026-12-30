@@ -462,6 +462,12 @@ component stays its solids):
   - One sketch taken by two different transforms is refused (`profile-sketch`: `sketch of
     another component, by two transforms`; no sample), and so is a sketch that does not
     stand before the feature (`sketch of another component, not before it in the timeline`).
+  - A Split by curves of such a sketch is refused in the same words wherever the sketch
+    stands: `history::lent` does not look at Splits. Tried (sketch and Split in one component's
+    coordinates, the sketch before the Split): `rover_2020_wheel_flex.f3d` is then read and not
+    built (REFUSALS.md); of `Annelise.f3z` `Top Case` and the two components named `Component`
+    (109529, 109640) are read whole, not yet asked of SolidCraft; the components of `Robotito v3.f3z` and
+    `Micro Class Drone.f3d` that say it keep other reasons.
 - **A component with no feature in the feature list that makes or changes a body has
   the features of its item list that the timeline alone holds**, in the timeline's order
   (FORMAT.md "Features the feature list leaves out"; `history::unlisted`), and is then
