@@ -976,7 +976,14 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
 - A hole drawn beside the plate that cuts nothing is not repeated, though a copy of it would
   meet the plate: `30_Basplate_OT2-Base_Adapter.ipt` `Rectangular Pattern1` repeats 15 holes
   3 × 3; the stored solid has the 54 copies of the six that stand on the plate and none of the
-  nine others, whose copies at x = −190.8 would lie on it.
+  nine others, whose copies at x = −190.8 would lie on it. So for each region of a
+  cut's profile by itself: of `Extrusion3` in `30_Cube_Chipadapter_Fluicis.ipt` (`Circular
+  Pattern1`) and of `Extrusion10` in `20_Cube_Inser_Flexuremanipulator_v3.ipt` (`Runde
+  Anordnung4`; two strips side by side, one along the outside of the body's face x = −41.82)
+  only the region that cuts is copied. It is no rule of the feature: in
+  `20_Cube_Inser_Flexuremanipulator_m3_screws_v3.ipt`, with the same features and settings, the
+  copy of the idle strip did cut (0.14 mm, at y = −7.72). Which it was, the stored solid tells:
+  it has material where the copy would have cut, or none. No record that says so was found.
 - Copies are numbered along direction 1 first (k = 2 … n1), then row by row.
 - Circular, boolean in `head` 0: the angle is the whole angle. A full turn (2π) is shared out
   evenly, step = angle / count (37 patterns); a smaller angle has a copy at both ends, step =

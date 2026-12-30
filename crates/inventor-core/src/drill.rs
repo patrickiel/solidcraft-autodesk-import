@@ -1095,7 +1095,7 @@ fn in_cylinder(p0: V3, p1: V3, c: V3, d: V3, radius: f64, low: f64, high: f64) -
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::brep::{Curve, Edge, Face};
     use std::collections::HashMap;
@@ -1150,7 +1150,7 @@ mod tests {
     }
 
     /// A block 20 x 20 x 7 whose half from x = 10 on is lowered to z = 3.
-    fn stepped() -> Solid {
+    pub(crate) fn stepped() -> Solid {
         let mut points = Vec::new();
         for y in [0.0, 20.0] {
             points.extend([

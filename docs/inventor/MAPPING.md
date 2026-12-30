@@ -2204,6 +2204,14 @@ feature (work plane, axis, point, UCS) leaves nothing to repeat. The mirror or p
 built from its other sources, and the loss that names the source is `degraded`
 (`mirror-source`, `pattern-source`: "... which is not carried over and leaves the body as it
 is (why); there is nothing of it to mirror"), so it is no lost feature for the plugin's rule.
+The file can leave out the copies of a part of a cut that removes nothing where the original
+stands, while SolidCraft makes them (FORMAT.md "Patterns"). A region of a cut with several, or a hole
+of a feature written as several steps, is taken as left out when it meets no material of the body
+before the cut and the stored solid has material where one of its copies would have cut. Such a
+region leaves the cut's own profile (`pattern-idle`, degraded), such a hole is not named as a
+source (`pattern-idle`, info). Not for a cut with a taper, a pattern with left-out copies, or a
+cut whose every part is idle.
+
 A source that is a lost feature stays `dropped` (`mirror-source`) or makes the whole pattern
 lost (`feature-error`); so does a mirror or pattern with no other source.
 
