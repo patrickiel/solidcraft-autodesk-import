@@ -1672,13 +1672,16 @@ starts*, below, says; a revolved cut never.
     `hole-extent` says that the end is a fixed place behind the face.
 - **Extended start** (property 27): asked backwards from the plane as *Where a hole starts*
   asks forwards, with the widest radius of the hole. Air that never ends with nothing beside
-  it at every centre → the hole as without the flag. Otherwise a cut of the widest circle,
-  backwards through all, comes first: `name_start`, its circles drawn as for the cuts below;
+  it at every centre → the hole as without the flag. Otherwise a cut of the widest circle
+  comes first, backwards to the end of the walls the bodies after the hole's step have there
+  (`drill::wall_end`, the farthest of the centres) and a fifth of the radius on, at most
+  halfway to what follows; no wall there and air at every centre → no cut; through all
+  when nothing follows behind that place or the bodies do not tell. It is `name_start`, its circles drawn as for the cuts below;
   a centre inside the material then counts as one on a face. Where the hole itself is made
   of cuts, it is one more of them (`name_<n>`). All of the body in front of the plane → that
   cut alone, under the hole's name (loss `hole-as-cut`).
 - **Both ways** (property 26; a plain hole through all) → as an extended start: what lies in
-  front of the plane goes with the same circle.
+  front of the plane goes with the same circle, always through all.
 - Either of them on a plain hole through all that was placed by other geometry → one hole that
   starts where its axis enters the body from outside (asked as *Where a hole starts* from a
   point in front of the whole body, with nothing beside the axis): SolidCraft wants the
@@ -1726,7 +1729,9 @@ starts*, below, says; a revolved cut never.
   - what hides the material where it is met: an edge, a face the axis runs in, a round face
     it runs along or touches, a face that is neither flat nor on a round cylinder or cone.
     A sphere or torus face hides only where the line meets its whole surface (the face may
-    not reach there), a spline or elliptical face over the whole stretch of its box.
+    not reach there), a spline or elliptical face over the whole stretch of its box. An
+    elliptical cylinder the axis is parallel to and does not lie on hides nothing. Open: one
+    crossed by the axis (`472-2125.ipt` `Hole5`).
   Only what lies at the centre or is the first thing behind it decides; what the axis
   meets further on does not.
   - At the centre itself: a face passed there tells both sides. With no face there, or with
@@ -1775,7 +1780,10 @@ starts*, below, says; a revolved cut never.
       - a drill point: `name_<n>`, the cut of the centres with `from` = the first centre
         moved by the depth along the direction, `distance: "<diameter> / 2 / tan(<point
         angle> / 2)"`, `taper: "-<point angle> / 2"`: the cone from the bore's end to its
-        tip. `from` is a fixed point: it does not follow the depth parameter.
+        tip. `from` is a fixed point: it does not follow the depth parameter. A centre where
+        the body before the hole has that whole cone already (`drill::drill_point`: an
+        earlier hole of the same diameter and end, `T1AKM173.ipt` `Hole2`) is left out of
+        it, with a loss of its own: SolidCraft would take the cone's volume away twice.
       The first cut keeps the hole's name (mirrors and patterns name it; the others are
       its further steps). Loss `hole-as-cut` (degraded): not a hole feature; it says when
       the sketch is the hole's own (the centres no longer follow their sketch points) and

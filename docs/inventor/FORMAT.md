@@ -2161,8 +2161,16 @@ The other positions are null. All parameters are always there; the kind says whi
   Regulator.ipt` `Hole2`: the wall of a bore and, beside the axis, the cone at its end).
 - **Extended start** (27 true; a loss in 54 parts of a full run): what lies on the
   other side of the sketch plane within the widest circle of the hole (the bore; the
-  countersink or counterbore) goes too, through all. The stored solid then has one more
+  countersink or counterbore) goes too, up to the first place where that circle meets no
+  material any more. The stored solid then has one more
   cylinder there (`Rear Casing.ipt` `Hole4`: radius 3.765 from the plane 0.7 mm outwards).
+  What the body has behind that air stays: in `GT2_pulley_LM1034.ipt`,
+  `extruder_knob_11mm_LM1033.ipt` and `shaft_coupler_5mm_LM1035.ipt` `Hole1` starts in the
+  plane through the axis of the bore, has air of 2.24 mm behind it and leaves the wall on
+  that side whole (the parts are exact so, and lose that wall with a cut through all);
+  `Frame_Z_Motor_bracket_L_LM3025.ipt` `Hole2` takes a wall of 5 mm of a body that goes on
+  to 126, `Turbine Shaft.ipt` `Hole1` one of 1.05. *Both ways* (below) is no such case: it
+  goes on across the air.
   Evidence: `Fuselage JF.ipt` rebuilds exactly with a cut of that circle backwards through
   all, and with 0.0723 % too much volume without it. In most of the parts the flag is set with
   nothing on that side, and the hole is the plain one (10 of 12 parts tried rebuild exactly
@@ -2170,7 +2178,9 @@ The other positions are null. All parameters are always there; the kind says whi
   on that side: only the cut backwards is there, and it is the hole.
 - **Both ways** (26 true; 24 holes in 19 parts of a full run, all plain and through all): the
   bore runs through all of the body on both sides of the sketch plane. Evidence: 10 of the
-  parts rebuild exactly and one more within the tolerance with a bore the other way, too
+  parts rebuild exactly and one more within the tolerance with a bore the other way, too;
+  it crosses air on its way (18 mm in `bottom idler housing.ipt`, 13.4 in `3P.01.GC.MAIN WING
+  SPAR.ipt`)
   (`30_IM_LED_holder_v3.ipt`, `bottom idler housing.ipt`, `am-4714 wrist gear.ipt`,
   `15_Opentrons_Additional_Slide.ipt`); in `double-head pulley.ipt` the body is the file's
   right after the hole. The flag on a countersink, a counterbore or another extent was not

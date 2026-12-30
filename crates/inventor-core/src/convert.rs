@@ -15480,6 +15480,65 @@ impl<'a> Converter<'a> {
         Ok((end + radius / 5.0).min(room))
     }
 
+    /// For each of the `centres` whether the body has the drill point of the hole there before
+    /// the hole is made ([`drill::drill_point`]); `false` where that is not told.
+    fn drill_points(
+        &self,
+        number: u32,
+        centres: &[V3],
+        direction: V3,
+        deep: f64,
+        bore: f64,
+        angle: f64,
+    ) -> Vec<bool> {
+        let told = || {
+            let around = self.around_of(self.m.get(number)?.index?);
+            let around = around.as_ref().as_ref().ok()?;
+            let long = bore / (angle / 2.0).tan();
+            Some(
+                centres
+                    .iter()
+                    .map(|&c| {
+                        let end = add(c, mul(direction, deep));
+                        drill::drill_point(&around.before, end, direction, bore, long)
+                    })
+                    .collect(),
+            )
+        };
+        told().unwrap_or_else(|| vec![false; centres.len()])
+    }
+
+    /// How far (mm) the hole `number`, whose start is extended, goes along `back` from its
+    /// plane: to the first place where its circle meets no material, which its step in the
+    /// file shows: past the wall it left there, or 0 where it left none and there is air.
+    /// `None` when nothing of the body follows behind that place or it is not told: then
+    /// through all is the same, or the best there is. Docs: FORMAT.md "Hole" (extended start).
+    fn hole_back(&self, number: u32, centres: &[V3], back: V3, radius: f64) -> Option<f64> {
+        let around = self.around_of(self.m.get(number)?.index?);
+        let around = around.as_ref().as_ref().ok()?;
+        if !around.left_out.is_empty() || around.after.is_empty() {
+            return None;
+        }
+        let after = Bodies::of(&around.after);
+        let (mut end, mut room) = (0.0f64, f64::INFINITY);
+        for &centre in centres {
+            let wall = drill::wall_end(&around.after, centre, back, radius).unwrap_or(0.0);
+            let free = after
+                .room(add(centre, mul(back, wall)), back, radius)
+                .ok()?;
+            end = end.max(wall);
+            room = room.min(wall + free / 2.0);
+        }
+        if room.is_infinite() || room <= end {
+            return None;
+        }
+        Some(if end > 0.0 {
+            (end + radius / 5.0).min(room)
+        } else {
+            0.0
+        })
+    }
+
     /// The circles of a hole made as cuts, about its centres: drawn into its sketch when
     /// that holds no curve that bounds a region (a circle would divide the regions an
     /// earlier feature picked), otherwise into a sketch of the hole's own in the same
@@ -15664,6 +15723,7 @@ impl<'a> Converter<'a> {
         let spotface = kind == Some(3);
         // how deep a blind hole is, mm
         let deep = (value(2) + if spotface { value(4) } else { 0.0 }) * 10.0;
+        let tip_value = value(6);
         let start = centres[0];
 
         let blind = |i: usize| {
@@ -15767,6 +15827,13 @@ impl<'a> Converter<'a> {
                         )
                     })
                 });
+        // an extended start stops at the first free place; both ways goes through all
+        let stop = if back && !both {
+            self.hole_back(number, &centres, mul(direction, -1.0), widest)
+        } else {
+            None
+        };
+        let back = back && stop != Some(0.0);
         let mut starts = match &points {
             // within its widest cylinder: what stands beside a counterbore counts too
             Some(_) if form != HoleForm::Plain => {
@@ -15830,7 +15897,7 @@ impl<'a> Converter<'a> {
                 } else {
                     Direction::Positive
                 },
-                distance: None,
+                distance: stop.map(text),
                 distance2: None,
                 to: None,
                 from: None,
@@ -15918,12 +15985,21 @@ impl<'a> Converter<'a> {
                         None,
                     ));
                 }
-                if let Some(tip) = &tip_angle {
+                let mut tips = at.clone();
+                if tip_angle.is_some() {
+                    // a drill point the body has already is not cut: SolidCraft would take
+                    // its volume away a second time
+                    let there = self.drill_points(number, &centres, direction, deep, bore, tip_value);
+                    let mut there = there.iter();
+                    tips.retain(|_| !there.next().is_some_and(|t| *t));
+                }
+                let there = at.len() - tips.len();
+                if let (Some(tip), false) = (&tip_angle, tips.is_empty()) {
                     // the drill point: a cut that narrows to nothing from where the bore ends
                     b.more.push(format!("{name}_{}", steps.len() + 1));
                     steps.push(step(
                         b.more[b.more.len() - 1].clone(),
-                        at.clone(),
+                        tips.clone(),
                         Some(format!("{diameter} / 2 / tan({tip} / 2)")),
                         Some(vec3(add(start, mul(direction, deep)))),
                         Some(format!("-{tip} / 2")),
@@ -15940,7 +16016,7 @@ impl<'a> Converter<'a> {
                     ));
                 }
                 self.out.steps.extend(steps);
-                let what = match (b.more.len(), &tip_angle) {
+                let what = match (b.more.len(), tip_angle.as_ref().filter(|_| !tips.is_empty())) {
                     (0, _) => "a cut of circles of its diameter".to_string(),
                     (n, None) => format!("{} cuts of circles of its diameters", n + 1),
                     (n, Some(_)) => format!(
@@ -15964,6 +16040,18 @@ impl<'a> Converter<'a> {
                     ),
                     "hole-as-cut",
                 );
+                if there > 0 {
+                    self.lose(
+                        "degraded",
+                        name,
+                        format!(
+                            "the drill point of {name} is not cut at {there} of its {} centres: \
+                             the body has it there already, from an earlier feature",
+                            at.len()
+                        ),
+                        "hole-as-cut",
+                    );
+                }
                 self.lose_thread(number, name);
                 self.built.push((number, b));
                 return Ok(());

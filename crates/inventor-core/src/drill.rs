@@ -76,6 +76,15 @@ enum Shape {
         major: f64,
         minor: f64,
     },
+    /// A cylinder with an elliptical section: half axes `radius` along `major` and
+    /// `radius` · `ratio` across it.
+    Oval {
+        centre: V3,
+        axis: V3,
+        major: V3,
+        radius: f64,
+        ratio: f64,
+    },
     Other,
 }
 
@@ -275,6 +284,32 @@ impl FaceData {
             })
     }
 
+    /// Whether the line through `c` along `d` runs parallel to the elliptical cylinder the face
+    /// lies on and off it: it then meets the face nowhere.
+    fn beside_oval(&self, c: V3, d: V3) -> bool {
+        let Shape::Oval {
+            centre,
+            axis,
+            major,
+            radius,
+            ratio,
+        } = self.shape
+        else {
+            return false;
+        };
+        if dot(axis, d).abs() <= 1.0 - ALONG {
+            return false;
+        }
+        let w = sub(c, centre);
+        let (a, b) = (radius, radius * ratio);
+        let (x, y) = (dot(w, major), dot(w, cross(axis, major)));
+        let value = (x / a).powi(2) + (y / b).powi(2) - 1.0;
+        let slope = 2.0 * (x / (a * a)).hypot(y / (b * b));
+        // near the ellipse the distance to it is value / slope; inside, near its middle, the
+        // slope goes to 0 and the line is far from it
+        value.abs() > 2.0 * slope * ON.max(self.band)
+    }
+
     /// The heights between which the line through `c` along `d` passes the box around the
     /// face's edges, made larger by `more`.
     fn span(&self, c: V3, d: V3, more: f64) -> Option<(f64, f64)> {
@@ -442,6 +477,25 @@ impl Bodies {
                                 sine: *sine,
                                 cosine: *cosine,
                                 forward: face.forward,
+                            };
+                        }
+                    }
+                    Surface::Cone {
+                        centre,
+                        axis,
+                        major,
+                        radius,
+                        ratio,
+                        sine,
+                        ..
+                    } if sine.abs() < 1e-12 && *radius > 0.0 && *ratio > 0.0 => {
+                        if let (Some(axis), Some(major)) = (unit(*axis), unit(*major)) {
+                            data.shape = Shape::Oval {
+                                centre: *centre,
+                                axis,
+                                major,
+                                radius: *radius,
+                                ratio: *ratio,
                             };
                         }
                     }
@@ -693,6 +747,7 @@ impl Bodies {
                         last = now;
                     }
                 }
+                _ if f.beside_oval(c, d) => {}
                 _ => {
                     if let Some((from, to)) = f.span(c, d, ON) {
                         hidden(from, to, OTHER);
@@ -952,6 +1007,56 @@ pub fn wall_end(solids: &[Solid], centre: V3, direction: V3, radius: f64) -> Opt
         }
     }
     (end > SAME).then_some(end)
+}
+
+/// Whether the `solids` already have the whole drill point of a hole hollowed out: a round cone
+/// that narrows from a full circle of `radius` about `end` to its tip `long` further along
+/// `direction` (unit), with its material outside.
+pub fn drill_point(solids: &[Solid], end: V3, direction: V3, radius: f64, long: f64) -> bool {
+    const SAME: f64 = 1e-5;
+    let near = |a: V3, b: V3| dot(sub(a, b), sub(a, b)).sqrt() <= SAME;
+    let tip = add(end, mul(direction, long));
+    solids.iter().any(|s| {
+        s.faces.iter().any(|f| {
+            let Some(Surface::Cone {
+                axis,
+                ratio,
+                sine,
+                cosine,
+                ..
+            }) = s.surfaces.get(f.surface)
+            else {
+                return false;
+            };
+            if *sine == 0.0
+                || (ratio - 1.0).abs() > 1e-12
+                || f.forward != (*cosine < 0.0)
+                || !unit(*axis).is_some_and(|a| dot(a, direction).abs() > 1.0 - ALONG)
+            {
+                return false;
+            }
+            let at_tip = f.loops.iter().any(|l| match l {
+                Loop::Vertex(v) => s.points.get(*v).is_some_and(|p| near(*p, tip)),
+                Loop::Edges(uses) => uses
+                    .iter()
+                    .filter_map(|(e, _)| s.edges.get(*e))
+                    .any(|e| near(s.points[e.start], tip) || near(s.points[e.end], tip)),
+            });
+            // the full circle it starts with, as the one edge of a loop
+            at_tip
+                && f.loops.iter().any(|l| {
+                    let Loop::Edges(uses) = l else { return false };
+                    uses.iter().filter_map(|(e, _)| s.edges.get(*e)).any(|e| {
+                        e.start == e.end
+                            && matches!(s.curves.get(e.curve),
+                                Some(crate::brep::Curve::Ellipse { centre, radius: r, ratio, .. })
+                                    if near(*centre, end)
+                                        && (r - radius).abs() <= SAME
+                                        && (ratio - 1.0).abs() < 1e-12)
+                    })
+                })
+        })
+    })
 }
 
 /// Whether a point of the chord from `p0` to `p1` lies nearer than `radius` to the line
@@ -1336,6 +1441,80 @@ mod tests {
                 beside: false
             }
         );
+    }
+
+    #[test]
+    fn a_drill_point_the_body_has_already() {
+        // the cone from a circle of radius 2 at z 5 down to its tip at z 3, material outside
+        let mut s = Solid {
+            points: vec![[2.0, 0.0, 5.0], [0.0, 0.0, 3.0]],
+            ..Solid::default()
+        };
+        s.curves.push(Curve::Ellipse {
+            centre: [0.0, 0.0, 5.0],
+            normal: [0.0, 0.0, 1.0],
+            major: [1.0, 0.0, 0.0],
+            radius: 2.0,
+            ratio: 1.0,
+        });
+        s.edges.push(Edge {
+            start: 0,
+            end: 0,
+            curve: 0,
+            forward: true,
+        });
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        s.surfaces.push(Surface::Cone {
+            centre: [0.0, 0.0, 5.0],
+            axis: [0.0, 0.0, 1.0],
+            major: [1.0, 0.0, 0.0],
+            radius: 2.0,
+            ratio: 1.0,
+            sine: half,
+            cosine: half,
+        });
+        s.faces.push(Face {
+            surface: 0,
+            forward: false,
+            loops: vec![Loop::Edges(vec![(0, true)]), Loop::Vertex(1)],
+            blends: Vec::new(),
+            made: Vec::new(),
+            matched: Vec::new(),
+        });
+        let (end, down) = ([0.0, 0.0, 5.0], [0.0, 0.0, -1.0]);
+        let there = |s: &Solid, r, long| drill_point(std::slice::from_ref(s), end, down, r, long);
+        assert!(there(&s, 2.0, 2.0));
+        // another angle, another diameter, another end
+        assert!(!there(&s, 2.0, 1.5));
+        assert!(!there(&s, 1.5, 2.0));
+        assert!(!drill_point(&[s.clone()], [0.0, 0.0, 5.5], down, 2.0, 2.5));
+        // the same cone as the outside of a body is no hole
+        s.faces[0].forward = true;
+        assert!(!there(&s, 2.0, 2.0));
+    }
+
+    #[test]
+    fn an_axis_along_an_elliptical_cylinder_passes_beside_it() {
+        // the bar flattened to half its width: half axes 10 (z) and 5 (y)
+        let mut s = bar();
+        for c in &mut s.curves {
+            if let Curve::Ellipse { ratio, .. } = c {
+                *ratio = 0.5;
+            }
+        }
+        for f in &mut s.surfaces {
+            if let Surface::Cone { ratio, .. } = f {
+                *ratio = 0.5;
+            }
+        }
+        let body = Bodies::of(&[s]);
+        let along = [1.0, 0.0, 0.0];
+        assert_eq!(body.start([0.0, 0.0, 7.0], along, 1.0), Start::Face);
+        assert_eq!(body.material_at([-5.0, 0.0, 7.0], along), Some(false));
+        // beside the body, within the box of its edges only when it is round
+        assert_eq!(body.material_at([30.0, 7.0, 0.0], along), Some(false));
+        // on the surface itself the face is not followed
+        assert_eq!(body.material_at([30.0, 5.0, 0.0], along), None);
     }
 
     #[test]

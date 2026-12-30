@@ -279,6 +279,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     formulas give; the same with the sketch normal either way and the cut in either
     direction). Expressions with `tan()` and parameters are taken in both fields. A `from`
     point on the bore's flat end is saved with that face's name.
+    Cut where the body has exactly that cone already, it takes the cone's volume away once
+    more (5397.373 to 5394.856 mm³, one cone of 2.517; 0.72.1) and says nothing.
 - `solid.hole` refuses Inventor's rounded minor diameter as a tap drill (M4x0.7, M6x1); a
   `position` on no face is refused.
 - `solid.hole` at several points of a sketch on a face drills that face's body alone (warning "2
