@@ -401,6 +401,27 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 `leave` with the angle 0 changes nothing at any strength, so it is not Fusion's `direction`.
 `kbd67-case-minimalist-v7.f3d` 323694 has 19 rails, SolidCraft takes 16.
 
+## The Lip of the Device Stand
+
+`Device Stand.f3d` and `Completed Device Stand.f3d` are the only files of the corpus with a Lip (FORMAT.md "Lip"), one
+pair in `Base`, repeated in the lists of `Bottom` and `Top`. The rims are splines, the cut of a loft of three
+sections by a plane. Measured on 0.72.1, headless, on the bodies of `Device Stand.f3d`:
+
+- **`plastic.lip`** on the file's lower half: "raising a band: not supported yet: a rim edge that is a spline; a lip
+  follows only lines and arcs". It has no angle for its walls either.
+- **On the file's own halves nothing joins or cuts**: the lip as a sketch swept round the rim's edge builds as a new
+  body (652.852 mm³), but its join is refused, "SMLib's check refuses the result: 1 failed tests: SmFace::Test #36
+  Face Near missing Seam", and the groove's cut, "SMLib's result is not a closed solid". With the STEP's uncertainty at
+  0.01 to 0.00001 mm in place of 0.1 both are refused too ("relating the operands' entities failed").
+- **The Split before the Lip is refused already** on the solid `Base` starts with (94355.52 mm³): "the first operand
+  already fails it", Test #36, at 0.1, 0.01, 0.004, 0.001 and 0.0001 mm. So reading the Lip gives `Base` no history.
+- **On SolidCraft's own body** (its Shell of the file's step before, 94057.096 against 94355.519 mm³, then its split) the
+  swept join and cut build, in 1 to 2 s: 43619.669 to 44272.498 mm³. The offset of the projected rim is refused
+  there: "free-form offset has a nonsmooth source junction". So the Lip is worth reading once SolidCraft builds
+  the loft of three sections ("Forms of a Loft" above), whose body it needs.
+- Behind it stands the Mirror of a SnapFit (8860), which the importer does not read; `Bottom` and `Top` have the
+  loft itself and bodies of other components as well.
+
 ## Looked at and not to be had from the history
 
 - `Bottom Shell` of `Casing.f3z` and `all together.f3z` (0.72.1): the booleans on its bodies, from Extrude1 (a cut) on and
@@ -504,10 +525,22 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `2-17 Surface Modeling Example File.f3d` SurfacePatch and `BiomecanichalLegProsthesisPrototype.f3d` 398: a patch
   through curves inside its outline. `surface.patch` takes `points` and no curves. Not tried:
   `surface.boundary`; the point inside of 398.
-- An extrude that starts on a curved face: `Tire.f3d` Extrude2, eight of `WonderWomanTiara.f3d`,
-  `BiomechanicalLegProsthesisWithSocket.f3d` 20040, `Annelise.f3z` Extrude5. `from` a point on a cylinder
-  starts level at that point (0.72.1; radius 50, 6 × 10 mm by 3.5 mm: a flat box of 210 mm³), and the end,
-  the face moved along the extrude, has no form either: `to_offset` makes a cylinder of another radius.
+- **A pattern of an extrude that starts on a curved face**: `Tire.f3d` C-Pattern1, 14 × (Extrude2, Fillet1)
+  about the tyre's axis. The extrude itself builds (0.72.1): `from` a point of the cylinder of radius 50, by
+  -3.5 mm, on the file's body of the step before gives the file's step (85491.2176 mm³, 22960.9997 mm², the end
+  a cylinder of radius 50 moved along the extrude), and Fillet1 the next one. Its copies start level instead, at
+  the height of the face in the middle of the profile, with no warning: of 2 copies at 90° the second is a flat
+  box between the planes at 49.326 and 52.826 (86137.136 mm³ instead of 86159.433), a `mirror` the same. The 14
+  copies also climb on each other: 93616.269 mm³, 29870.359 mm², out to 56.44 mm; the file has 93926.983 mm³,
+  26847.434 mm², 53.48 mm. The same with the start face by its name (`face_names`). A pattern of the tooth's 13
+  faces is refused ("healing this selection requires planar neighbours to close the gap"). Trying the history
+  took the import from 2.7 s to 25.8 s, for nothing.
+- **An extrude that starts on a curved face**, alone: SolidCraft follows the face for one side by a distance. It
+  starts level where the profile is wider than the cylinder or taller than the face,
+  with a taper, two sides or symmetric. Not written, because no component of the corpus gains by it: `Tire.f3d`
+  has the pattern; seven of the eight of `WonderWomanTiara.f3d` run along the face at the point taken, and its sweep,
+  Split and Combines are refused too; `BiomechanicalLegProsthesisWithSocket.f3d` 20040 and
+  `Annelise.f3z` Extrude5 stand beside other refusals.
 - An extrude that ends at a body where the profile meets several of its faces (`Top_Assembly_112926.f3z`
   Extrude12, 74577; the ends of the 3D labels and of `Monitor_5-Zoll`): `to` takes one face.
 - `Tapered Impeller - Challenge.f3d`, Draft1: "the offset is refused at face 1: how far its neighbours
@@ -527,12 +560,6 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   after Fillet1 or after Extrude1. Repeating the extrude copies bodies (28). A cut of the gap's shape, added
   and patterned with Fillet1, gives 1510.431 mm³ and 975.705 mm² for `TimingPulleyMotor v9`, the
   file's step 4 1507.886 and 965.527: not the file's body either.
-
-- SnapFit of `Dial Caliper Case.f3d` and both `Device Stand` files (FORMAT.md "SnapFit"; refused as
-  `feature-kind: SnapFit`): `plastic.snap_fit` makes an arm with a catch whose back is square to the arm and whose
-  ramp ends in an edge. The file's hook slopes on both sides, with a flat tip and a sunk base, and no plastic command cuts
-  its groove. The stored solids would take a sketch and an extrude for the hooks and a cut for the
-  grooves, none of them the designer's.
 
 ## Looked at and ours
 
