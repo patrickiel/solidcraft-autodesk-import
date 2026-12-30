@@ -2682,6 +2682,14 @@ loop".
   rim builds with `g1` and `g2`). A stitch that does not close gives an
   open body without a word, with `allow_open` false too: look at the volume. The solid of a
   stitch does not tell the continuity: `g0` and `g1` gave the same volume to 10⁻⁶ mm³.
+- **`surface.trim` and `surface.extend`** (0.72.1). A trim along a body is the document feature
+  `surface_trim` with `body`, `tool_body`, `plane` (an origin plane, not used then) and `keep`,
+  one point; further points go into `keep_more`, a list in `keep` is refused ("invalid type:
+  sequence, expected f64"). Each point keeps the connected piece nearest it; the tool body
+  stays. `surface.extend` carries the neighbouring edge along its tangent where Fusion ends
+  square to the edge: a Fusion extension of several edges is refused or another body
+  (`docs/fusion/REFUSALS.md` "Surfaces extended"). A chamfer or fillet SolidCraft refuses for its size costs
+  the search for the largest that fits: 16 s for one of eight edges on the command line; an import whose history ends so took 42 s for 1.3 s.
 - **Where a part departs (2026-11-21).** `python3 tools/depart.py PART...` compares the
   rebuilt body after each feature with the body the file kept after that feature's step
   (MAPPING.md "Where a rebuild departs"). Traps met while building it:

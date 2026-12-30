@@ -248,6 +248,7 @@ the feature in the file.
 | `side_skirt_a_250_x2` Fillet1 | 51760.885 | 55219.376 |
 | `Handle` DeleteFace27 (a tangent chain of rounds beside a cylinder) | 46300.575 | 47434.441 |
 | `robotic arm shoulder_BASE v2` OffsetFaces5 (a cylinder of radius 67 moved by 8 mm onto one of 75) | 309301.705 | 334338.199 |
+| `M3 hex nut T-Nut 3030 v3` of `Prusawire.2026.R1_Modeled_Belts.f3z` Fase2 (0.4 mm, 8 edges, four of them beside the faces a Thicken of a trimmed surface made; those four are refused one by one too, 16 s for the eight) | 718.922 | 717.339 |
 | `Bottle Sample.f3d` and `Bottle Sample - Small.f3d` Shell1 (2 mm inside, 8 faces open) | 2814043.146 | 236579.520 |
 | the same files BoundaryFill1 (the cavity below a plane at z 70, a new body) | 236579.520 | 2384804.989 (the new body) |
 
@@ -421,6 +422,31 @@ sections by a plane. Measured on 0.72.1, headless, on the bodies of `Device Stan
   the loft of three sections ("Forms of a Loft" above), whose body it needs.
 - Behind it stands the Mirror of a SnapFit (8860), which the importer does not read; `Bottom` and `Top` have the
   loft itself and bodies of other components as well.
+
+## Surfaces extended
+
+The files with Fusion's surface features (FORMAT.md "SurfaceOffset, SurfaceExtend, SurfaceRuled and
+SurfaceDeleteFace"), measured on 0.72.1, headless, on the bodies the file keeps of the step before:
+
+- **`Linkage LH` of `Motorcycle Suspension Linkage.f3d`, SurfaceExtend1** (15 edges of a copy of five
+  faces by 8.89 mm; the file's step 4109.7216 mm² in 5 faces): `surface.extend` in the modes
+  `natural`, `tangent` and `curvature` says "the extended faces can't meet at their corner: a
+  neighbouring edge carried along its tangent never meets the moved edge (not supported yet)", with
+  the edges of the holes "not supported yet: extending an edge of a hole"; `law` builds
+  another body, 4110.289 mm² in 8 faces. Behind it stand eleven SurfaceDeleteFace, two
+  SurfaceRuled, two SurfaceTrim and the Stitch that stays open: none was tried, the chain ends
+  here. `Flip Chip` of the same file has a fillet of variable radius.
+- **`Base Plate` of `Powersports Water Pump.f3d`, SurfaceExtend1** (eight copies of the
+  component; the file's step 862.2256 mm² in 1 face): `natural` and `curvature` are refused,
+  `tangent` and `law` give 862.1130 mm² in 4 faces.
+- **The cause in both**: Fusion ends the extension of an edge square to that edge, SolidCraft
+  carries the neighbouring edge on along its tangent (`trim_extend.rs` of its `solidcore`).
+- **The T-Nut of `Prusawire.2026.R1_Modeled_Belts.f3z`** (design 9) is the one component whose
+  SurfaceTrim SolidCraft builds as the file has it, and the Thicken, the fillet and the two
+  extrudes behind it (each step within 1e-5 of the file's); its last feature is the chamfer
+  Fase2 of "Refused on the file's own body too".
+- Not tried: `Casing.f3z` (four SurfaceOffsets, and an extrude that is not read), `Monitor_5-Zoll.f3d`,
+  `vz200.f3d`, the butane torch, `SMBeeHive1.2.f3z`, the ESP32 enclosure.
 
 ## Looked at and not to be had from the history
 
