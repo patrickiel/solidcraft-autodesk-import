@@ -2690,7 +2690,9 @@ tried in SolidCraft.
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
    profile of one sketch whose bodies, the survivor and those of list 2, are all the bodies one
-   extrude, revolve, Box or Cylinder made, and no other: when a later Combine, Move, Mirror,
+   extrude, revolve, Box or Cylinder made, and no other. That join has its `participants` always
+   (without them it takes in every other body it touches: `hitbox box v18` of `hitbox_shell.f3z`,
+   Extrude2). When a later Combine, Move, Mirror,
    pattern, RemoveBody or Shell names the survivor, that body is no longer one of the feature's several, and
    what would be refused as naming one of several is written. Which record is which lump
    does not matter there: the joined body is the same whichever lump had

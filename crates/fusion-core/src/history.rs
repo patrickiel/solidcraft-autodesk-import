@@ -10857,10 +10857,10 @@ fn apart(made: &[u64], taken: &[Taken]) -> Vec<u64> {
 
 /// Whether a feature that names `record` among the records `held` names one of the several
 /// bodies its maker made (`made`) and not all of them: then it is not known which body
-/// that is. Not so for the one body a join made of them all.
+/// that is. Not so for the one body a join made of them all, nor in that join itself.
 fn one_of_several(made: &[u64], taken: &[Taken], record: u64, held: &[u64]) -> bool {
     let lumps = apart(made, taken);
-    made.len() > 1 && lumps[..] != [record] && !(lumps.len() > 1 && lumps.iter().all(|r| held.contains(r)))
+    made.len() > 1 && lumps[..] != [record] && !(lumps.len() > 1 && lumps.iter().all(|r| held.contains(r))) && !made.iter().all(|r| held.contains(r))
 }
 
 /// Gives the bodies the feature at `at` made (`made`: their records) their names, and the
@@ -24537,6 +24537,8 @@ mod tests {
         assert!(one_of_several(&made, &taken, 32, &[32, 34]));
         assert!(one_of_several(&made, &[], 34, &[34]));
         assert!(!one_of_several(&made, &[], 34, &[32, 33, 34]));
+        // the join that takes them all names them all
+        assert!(!one_of_several(&made, &taken, 32, &[34, 32, 33]));
         assert!(!one_of_several(&made[..1], &[], 32, &[]));
         let mut h = History { features: vec![extrude("Extrude1", "new_body"), extrude("Extrude2", "join"), extrude("Extrude3", "join"), extrude("Extrude4", "join")], ..History::default() };
         name_made(&mut h.features, 0, &made, &taken);
