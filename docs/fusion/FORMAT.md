@@ -3126,8 +3126,12 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
 - **A guide rail** (kind 3). The profile is carried so that it keeps its place to path and rail
   both. In `screw_handle.f3d` 504 and `Adjust_screw.f3d` 714 path and rail are edges of the thread
   the Coil before cut, each a chain of helix edges about one axis with one pitch: what keeps its
-  place to both is a rigid screw motion. The profile carried so gives the stored solid of
-  `screw_handle.f3d` within the 0.0054 mm its spline faces are kept to. All rail distances
+  place to both is a rigid screw motion. The stored flanks are cubic
+  splines laid near that screw: turned back by it, their points of `screw_handle.f3d` (step 6 of its
+  history) are the profile's to 0.0006 mm at z 0, 6.901 (where two splines meet) and 12, and up to 0.004 mm
+  off between, mostly to one side. So the file's cut is 3.7443 mm³ and the exact screw's 3.7115,
+  `Adjust_screw.f3d`'s 4.9474 and 4.8384: the file's approximation, not another motion. The whole solid of
+  `screw_handle.f3d` (1637.136 mm³, the rebuilt one 1638.291) is within the 0.0054 mm its faces are kept to. All rail distances
   (AgainstRailDistance, AlongRailDistance) are 1 there; AgainstDistance is 1 and AlongDistance 1
   where the profile stands inside its path, AgainstDistance 0 where it stands at the end. The rails of
   `prop_v1.f3d` 48963 and the six of `MGB_3.f3z` are sketch curves and are not screws: how the
