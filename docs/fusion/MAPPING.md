@@ -1282,7 +1282,7 @@ component stays its solids):
   alike and a distance from each, and one of the four places they give is nearest to the
   stored point (`distances from edges`).
 - Every thread (FORMAT.md "Thread") is of class version 2 to 5 with the layout read
-  (`thread-layout` with the class version). A modelled one stands on faces that are read, all
+  (`thread-layout` with the class version), of any profile angle. A modelled one stands on faces that are read, all
   copies of each with one axis and reference direction, on a body that has a name
   ("Bodies of a join or cut"), over the whole length or a length that is read from an offset
   of 0 (`thread-modelled` with what stands in the way).
@@ -2428,6 +2428,12 @@ component stays its solids):
   The face's ends are those of a stored copy of the thread's size, else those before the
   thread, each moved along a stored cone it borders on (a chamfer) to the new radius. A face kept from
   before a chamfer ends at that chamfer's cone (`ThreadTurn::end_at_chamfers`).
+  A tapped hole's thread that names the body and no face takes the walls its hole made
+  (`grooved_walls`): the cylinders of the minor diameter at each of the hole's points, from the first arc to the last.
+  When a later move took the one bore of a hole at one point elsewhere, it is put back with the
+  end it was drilled from at that point (`Objective Holder` of `Optical Path.f3z`). Refused
+  (`thread-modelled`): `no wall of the hole`, `no wall of the hole at its place`, `face stored in
+  several ways`, `face without ends`.
   The section reaches a twentieth of the pitch out of the material. Numbers, no designation
   (loss `thread-groove`). The screws of `Prusawire.2026.R1_Modeled_Belts.f3z` hold alone, but
   the file's design is over SolidCraft's 256 MB limit and stays its solids. Not SolidCraft's
