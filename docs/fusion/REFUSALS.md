@@ -440,6 +440,8 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   could be shown inside the body behind it" and "an edge of its offset closes to nothing" (status 203); on the
   rebuilt one "the face can't be moved by this amount" and "a blend on a moved face whose section is no circle".
   In the file they take 377.7 and 248.3 mm³.
+  SolidCraft 0.72.1 needs 404 s to refuse OffsetFaces1 (one `smlib_offset_faces` call, `--profile`); the
+  features before it take 49 s, so the file's import takes ten minutes and ends as the exact solids.
   Open whether the history would equal the stored solid with them: the rebuilt body is 0.109 mm³ over the
   file's after Sweep1, 3.350 after C-Pattern1 and 4.869 after Thread1 (7384.137 against 7379.268).
 - `body.f3z`: Chamfer4 (1.2 by 13.277 mm at the edge (-9.046, 24.855, -10.400)) "larger than the faces
