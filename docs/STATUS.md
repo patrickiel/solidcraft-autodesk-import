@@ -16,43 +16,23 @@ cut"); the import report names each one, and the check counts them apart.
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-- May one more SolidCraft limit be reported? It answers "unknown profile" for a region in the corner between two circles
-  and a conic; a small sketch of its own shows it, no third-party data. Example: Extrude11 of `Minolta 2006-3309-2 v9.f3d`.
-  Recommendation: yes, once it is seen on the newest SolidCraft. Until then the file opens as its exact solid.
-- May this be reported to SolidCraft too? A pattern or mirror of an extrude that starts on a cylinder starts each copy level
-  instead, without a warning, so the solid is wrong. Example: C-Pattern1 of `Tire.f3d`. Recommendation: yes, with a small
-  design of our own, once it is seen on the newest SolidCraft. Until then the file opens as its exact solid.
+Nothing is open.
 
-Answered (owner, 2026-12-29), in force:
+### Answered, in force
 
-- No features the designer never made (extra chamfers across a corner, a second pattern): the six
-  Alu C channels (VEX) stay exact solids; the three `Soft Jaw` files have SolidCraft's own flat corner now.
-- One Inventor feature may be written as the steps SolidCraft needs for it: "Cut Across Bend" as unfold, cut,
-  refold, with the loss item `cut-across-bends`. Built (`docs/inventor/MAPPING.md` "Cut across the bends").
-- The two stored solids SolidCraft no longer measures are reported, each as its one failing face: #43650
-  (`472-1111.ipt`, THOR) and #43651 (`2.75 Omni.ipt`, VEX). Until they are fixed five assemblies count as no longer exact.
-
-Taken, and can be undone:
-
-- The sketch of an Inventor emboss that stands off its cylinder is moved onto the wall, where SolidCraft needs it; the
-  report names it (`sketch-onto-wall`). 28 parts have their history by it (the Capacitor files, `472-7360.ipt`).
-- A Fusion fillet with a tangency weight or a chord length, which SolidCraft's fillet does not have, is not written as a
-  sketch and a cut along each edge: that would be features the designer never made. Such components stay exact solids. Tried on the
-  local branch `parked-fillet-conic`: one component more with its history (`gt2-test` of `the-circuit-graver-ii v42.f3z`), no file whole.
-- Fusion's full run gives each file 900 s instead of 300, so that the largest designs (the
-  `PrintNC V4` files) are measured and not kept as timeouts: the plugin sets a user no limit
-  either. It can make that run up to about four hours longer.
-- One Fusion fillet with hollow and outer edges may be written as two
-  fillets, its own edges at its own radius, the hollow ones first, for SolidCraft builds the stored solid only in
-  that order (`Arm Steering left v26`, `right v15`); the report names it (`hollow-edges-first`).
-- Where SolidCraft builds a Fusion step's stored solid only from a slightly other wording of it, the step is
-  written so and the report names it: a face taken away with a picked one is picked too
-  (`delete-face-more`), a pattern of faces takes the faces that close them (`pattern-faces-more`), an extrude
-  whose sketch has a curve twice takes its regions' outline as plain curves that no longer follow the sketch (`doubled-outlines`), an emboss round a cylinder has its profile in a
-  copy of the sketch that touches the wall (`emboss-wrapped`), a loft between a circle and an outline of
-  several pieces has connectors that pair the two as the file does (`loft-pairing`), a fillet or chamfer does not
-  name a picked edge that Fusion left sharp (`picked-edges-left-sharp`). A step that changed nothing is left
-  out (`cut-of-nothing`, `split-face-nothing`).
+- Two more reports to SolidCraft are allowed (owner, 2026-12-30), each only once the fault is seen on the newest SolidCraft,
+  with a small design of our own and no third-party data: "unknown profile" for a region in the corner between two circles
+  and a conic (Extrude11 of `Minolta 2006-3309-2 v9.f3d`), and a pattern or mirror of an extrude that starts on a cylinder
+  starting each copy level, without a warning (C-Pattern1 of `Tire.f3d`). Until SolidCraft builds them the two files open as their exact
+  solids. Any other report needs the owner's word.
+- No features the designer never made (owner, 2026-12-29): the six Alu C channels (VEX) and the Fusion fillets with a
+  tangency weight or a chord length stay exact solids (the attempt is the local branch `parked-fillet-conic`).
+- The choices of wording stay as they are (owner, 2026-12-30), each named in the import's report: `sketch-onto-wall`,
+  `cut-across-bends` (`docs/inventor/MAPPING.md`), `hollow-edges-first` and the other rewordings of a Fusion step
+  (`docs/fusion/MAPPING.md`).
+- Fusion's full run gives each file 900 s (owner, 2026-12-30).
+- #43650 (`472-1111.ipt`, THOR) and #43651 (`2.75 Omni.ipt`, VEX) are reported: until they are fixed five assemblies
+  count as no longer exact.
 
 ## Where it stands
 
@@ -149,20 +129,45 @@ What the check holds, by the first message of a file (counted on run 16: 224 fil
    would need a cut the design does not have (`docs/fusion/REFUSALS.md`).
 5. **Next**: the leads of item 1, and every refusal again on the next SolidCraft version.
 
-What reading alone holds is spread thin: no kind holds more than 3 files by itself (Loft 3). What is
+What reading alone holds is spread thin: no kind holds more than 3 files by itself (Loft 3). Asked on
+0.72.1 what SolidCraft makes of the unread features on the file's own stored bodies, and of what follows them
+(the evidence of each refusal: `docs/fusion/REFUSALS.md` "Behind a feature that is not read"):
+
+| File | Not read | SolidCraft with it and behind it | Verdict | Effort |
+|---|---|---|---|---|
+| `5906 Proto Doubler PiCowBell.f3d` | custom feature `827B3935`; R-Pattern3, a pattern of a mirrored and moved body; the first face of `Chamfer1 (3)` | the first changes no body; pattern and chamfer build the stored step 87 (41 bodies, 0.9 s) | **worth decoding**, whole file | small |
+| `3D Label_CAM.f3d`, `3D Label.f3d`, `3D Label _ Challenge Exercise_CAM.f3d` | Emboss1 and RemoveBody (which of an extrude's bodies), Extrude8 (to a body); the last two also Arrange | Emboss1, Web1, Extrude8 as a fixed length and both holes build each stored step (2.8 s) | **worth decoding**, the first two whole (Arrange changes no body); the third has another text and web, its steps not asked; six letters stay, bodies a join used up | medium |
+| `3-8 Sample File.f3d`, `Switch` | Fillet1 13185, whose selections keep no copy of the edge | r 5 on the top edge is the stored solid | worth decoding, one component | small |
+| `macro keyboard v2.f3z` `keycaps`, `mcu_base_einsy v2` (Prusawire) | Combine of the operation 2 | an intersect, proved (`docs/fusion/FORMAT.md` "Combine") | worth decoding, no whole file | one line |
+| `Extruder Swiveling Drag Chain v15.f3z` | Combine3 (operation 2) | refuses it and Fillet2 behind it | refused | |
+| `Raspberry Pi 5 Case.f3z` | header of Chamfer1, then only names | the chamfer builds and all up to Fillet4; refuses Fillet5 | refused | |
+| `SocketForLegProsthesis.f3d` | four ReplaceFace | refuses all four | refused | |
+| `BiomechanicalLegProsthesisWithSocket.f3d` | ReplaceFace1, Form1, Extrude10, Scale1 | its target must be a plane, the file's is a spline surface | refused | |
+| `Robotito v3.f3z`, `Body1` | ReplaceFace | refuses it | refused | |
+| `UAV_V1.f3d` | Loft1, Loft2 (to a point, two rails), Revolve2, PathPattern1 | another solid; refuses Fillet1 behind it | refused | |
+| `3-8 Sample File.f3d`, the main component | Drafts, OffsetFaces | two Drafts only about another plane; refuses the OffsetFaces | refused | |
+| `Direct Mount Mod v12.f3z` | header of Chamfer1, copies of Fillet13 | builds the chamfer and Fillet5, refuses Fillet13 | refused | |
+| `New assembly.f3z` | two sketches nothing uses, in `new toolhead` | refuses DeleteFace2 | refused | |
+| `PrintNC_Logo.f3d` | PasteBodies, MoveFace, Scale, Move | refuses DeleteFace1 | refused | |
+| `WonderWomanTiara.f3d`, `kbd67-case-minimalist-v7.f3d`, `FanBlades.f3d`, `wheel_mesh`, `Claw2D2 v41`, Powersports Water Pump | sweep, lofts, tangency weight, DeleteFace, SurfaceExtend | known refusals | refused | |
+| `DUAL Encoder.f3d`, `Arms_Body v1` | profiles; a Split by a curved face | the stored bodies hold the first, a mesh base body that is not closed the second | nothing to gain | |
+| `SMBeeHive1.2`, `Form Car Body Concept`, `prop_v1.f3d` (four lofts on rails), `ESP32 Time Server enclosure.f3z`, `Monitor_5-Zoll.f3d`, `Left Finger BioMech Prosthesis V2 beta.f3d`, `Annelise.f3z`, `vz200.f3d` | three to thirty features of many kinds each | not told: the unread features come before the ones to try | open | high |
+
+A file the check holds as well cannot be whole by reading and is not in the table. What is
 left of each step (upper bounds are in the tool's output):
 
 - Profiles of faces, the rest: face not read (3 / 2 / 2: `HapCompass`, `FlangeCutter`; two forms of the recipe are in `docs/fusion/FORMAT.md`, not decoded), several faces with one not read (2 / 1 / 1), several copies of a face (1 / 1 / 1: `PrintNC-V3.0`), a revolve's (2 / 2 / 0), face not stored (1 / 1 / 0), a face of a component that stood elsewhere whose outline is not read (4 / 3: a weighted spline of degree 5, which a sketch of SolidCraft does not take).
-- Fillets, the rest: nothing more to gain on SolidCraft 0.72.1. A tangency weight (14 / 9 / 10) and a chamfer corner that is a blend (header 3) SolidCraft does not have; a chamfer's first face not told (6 / 6 / 0) and a level edge between faces of equal height (2 / 1 / 0) free no component, a full round of other faces (1 / 1 / 1) cannot be asked for; the variable radius (4 / 4 / 3, one component in three copies) lacks its law between the middle points; the two chord lengths also have a tangency weight (`docs/fusion/FORMAT.md`; the other forms are read)
+- Fillets, the rest: nothing more to gain on SolidCraft 0.72.1. A tangency weight (14 / 9 / 10) and a chamfer corner that is a blend (header 3 where three picked edges meet; without one it is a plain chamfer and could be read) SolidCraft does not have; a chamfer's first face not told (6 / 6 / 0) and a level edge between faces of equal height (2 / 1 / 0) free no component, a full round of other faces (1 / 1 / 1) cannot be asked for; the variable radius (4 / 4 / 3, one component in three copies) lacks its law between the middle points; the two chord lengths also have a tangency weight (`docs/fusion/FORMAT.md`; the other forms are read)
 - Pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read, and one of a Thread with the size it sets: 5 components read)
 - Extents at an object, the rest: a start on a curved face, which SolidCraft builds but does not repeat in a pattern (`Tire.f3d`; no component gains by it alone), and an end at a body with several faces there, which SolidCraft does not have; a face not stored, an object not read (ends on curved and slanted faces, of a face's extrude, of either side and at a face that runs along the extrude are read)
 - DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain)
 - PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each
 - Profile regions, the rest (a sketch changed under an extrude has the regions the extrude's start faces show, where the file keeps them: about 34 components read): a loop not closed by whole curves, pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves, of regions, of two sides and of a sketch whose component stood elsewhere are read: 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build). 16 files are left with such a component, each held by something else too; the lead for start faces of which some are gone is in `docs/fusion/FORMAT.md`
 - Loft, the rest: the 4 files it alone holds cannot be had from SolidCraft's loft (rails, three sections, a direction at an end: measured, another surface; `Biomecanichal...` a section that is no plane); left are a point, mapped points, a Loft's body moved, combined or brought into another component. A region with a hole and a mirror or pattern of a Loft are read: no file gained, the two components stop at fillets SolidCraft refuses (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured; a planar face as a section too: 4 components read, all still exact solids, three because SolidCraft refuses a shell, fillets or chamfers, `z_chain_guide.f3d` 4 mm³ off)
-- Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides, a text round a cylinder (its outline is there only as splines in space; `LM8LUU v17` and `LM8UU v14` of `Prusawire.2026.R1_Modeled_Belts.f3z`) (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers) Text read, held by another step: `front_grill v2` (Prusawire; R-Pattern1 behind a second new body gives 21 bodies for 2), `mcu_base_einsy v2` (Prusawire) and `key caps` (`macro keyboard v2.f3z`): a Combine of the operation 2 (`combine-kind: intersect`), not proved
+- Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides, a text round a cylinder (its outline is there only as splines in space; `LM8LUU v17` and `LM8UU v14` of `Prusawire.2026.R1_Modeled_Belts.f3z`) (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers) Text read, held by another step: `front_grill v2` (Prusawire; R-Pattern1 behind a second new body gives 21 bodies for 2), `mcu_base_einsy v2` (Prusawire) and `key caps` (`macro keyboard v2.f3z`): a Combine of the operation 2 (`combine-kind: intersect`), proved an intersect and not written
 - Thicken (`BCE0AD0E`), the rest: one of a Form's surface body, and of a surface a Loft, an extrude or a revolve of sketch curves makes, is written (`7-5`, `7-6 Example File.f3d` and `Turbine.f3d` have their history; `Design 16 v1.f3d` is read whole, but SolidCraft does not build its fillets). Left: a SurfaceOffset 11, two extrudes held by other features too; and a ComponentFromBodies of a body a Thicken made (4 components of `Micro Class Drone.f3d`)
 - Patch and Stitch: a Patch of one run of edges and a Stitch that closes to a solid are written, a Patch nothing takes is left out by name (3 files have their history: `2-17`, `7-7 Example`, `7-7 End File.f3d`). Left: a patch of sketch regions (`Monitor_5-Zoll.f3d`), one through curves inside, a surface another feature takes, an open Stitch; each file is held by other features too (SurfaceDeleteFace `2C122D9F` 4 files, SurfaceExtend `D2BCAE08` 3) or by a Thicken SolidCraft refuses (`DecorativeVase.f3d`)
+- Surfaces offset, extended, trimmed, ruled, with faces deleted: the records are in `docs/fusion/FORMAT.md`; SolidCraft refuses each chain tried (Motorcycle Suspension Linkage in three copies, `Base Plate`, the T-Nut of Prusawire). The reading of SurfaceTrim is written and waits on the local branch `parked-surface-trim`: the T-Nut would import in 42 s for 1.3 and stay an exact solid. Try its chamfer Fase2 and SurfaceExtend1 again on the next SolidCraft
 - Bodies of another component, the rest: the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, those Fusion only kept a copy of, and a Combine whose result goes into a new component are read as their exact solids: 51 and 11 components read, 3 whole files measured)
 - OffsetFaces: faces on planes, cylinders, cones, tori, spheres and spline surfaces are read; left are a face not stored (8 components), no point inside, a face not read and another form (1 each), none held by it alone. The 21 components read by it stay exact solids: SolidCraft refuses the offset or stops at another feature (`docs/fusion/MAPPING.md` "OffsetFaces")
 - Other pattern forms: of faces that are no round hole's (a pattern or Mirror of an imported body's holes repeats a cut of the hole: 37 components read), symmetric with an extent and an even count (rectangular patterns on both sides of their start, with instances left out, and each copy by its body are read: 33 components read; a circular one of two instances over any angle too); the other Pipes (a Convert Mesh is read as the solid it made: 2 components read, no whole file; a round Pipe along a whole path of sketch curves is read: 7 components read, 1 whole file measured; an `Align` is read as the move it stores: 16 components read, 1 whole file measured; mesh features are passed over, the mesh bodies named as left out)
