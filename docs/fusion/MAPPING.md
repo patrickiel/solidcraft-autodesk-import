@@ -2683,7 +2683,8 @@ tried in SolidCraft.
    (FORMAT.md has the counts). Lists that are not read use nothing up.
 2. **A join or cut names its bodies**: `participants` the names of the bodies list 3 names,
    only where the component has other bodies at that step, a body of a base feature or of another
-   design among them (`history::finds_bodies`); their makers get `body_names` as for a Combine. A join of named bodies keeps the first one's name (a command's
+   design among them (`history::finds_bodies`); their makers get `body_names` as for a Combine,
+   also when an OffsetFaces is the one feature that names a body (`Button` of `Four Button Module.f3d`). A join of named bodies keeps the first one's name (a command's
    `targets` and a document's `participants`, docs/WORKING-NOTES.md "Bodies by name"), so
    the survivor, the one not in list 2, is written first.
    **In force** (`history::Known::acted`) for every joining, cutting or intersecting extrude, revolve,
