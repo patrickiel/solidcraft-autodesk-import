@@ -2402,8 +2402,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     angle item, and its end is the start's surface moved along the extrude, not one at a
     distance from it: `Tire.f3d` 486 from a cylinder of radius 50 by 3.5 mm ends at x =
     −14.036 in y = −51.489 (√(50² − x²) + 3.5). Others: `WonderWomanTiara.f3d` 711 to 3592
-    (8), `BiomechanicalLegProsthesisWithSocket.f3d` 20040. SolidCraft starts in the plane
-    through the point given instead, so they are not written.
+    (8), `BiomechanicalLegProsthesisWithSocket.f3d` 20040. A pattern of it moves the finished
+    tooth: every copy of `Tire.f3d` C-Pattern1 (602) ends on the cylinder turned with it, 53.48 mm
+    from the axis after Fillet1. Not written (`REFUSALS.md`).
   - **Offsets from a face count along its outward normal**, whichever way the extrude runs
     and the sketch faces: positive away from the material the face bounds. The outward
     normal is the kept face's ("Which copy is the picked face": the surface's normal, turned
