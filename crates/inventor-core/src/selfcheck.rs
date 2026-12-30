@@ -13,6 +13,7 @@
 use serde_json::{json, Value};
 
 use crate::document;
+use crate::drawn;
 use crate::model::{Fillet, FilletWay, Loss, Part, SketchPlane, Step};
 use crate::oracle::{self, Measure, Tolerance, Verdict};
 use crate::Reference;
@@ -30,6 +31,11 @@ pub trait Host {
     /// The same for a body given as STEP text, opened in place of the design before: the
     /// solid stored in the part (`stored`), or the body the file had after a feature.
     fn solid(&mut self, step: &str, stored: bool) -> Result<Value, String>;
+    /// The faces of each body with the timeline of the open design rolled to just after the
+    /// feature `after`, as `model.faces` gives them.
+    fn faces(&mut self, _after: u64) -> Result<Vec<(String, Vec<Value>)>, String> {
+        Err("the faces of the design cannot be asked for".into())
+    }
     /// Whether the user gave up; the check then ends with what it has.
     fn cancelled(&mut self) -> bool {
         false
@@ -428,6 +434,28 @@ impl Run<'_> {
         reply
     }
 
+    /// The first emboss whose wall has no name yet, asked for in the open design, which is
+    /// `written`: its place and the part with the name, or why there is none.
+    fn wall(&mut self, written: &Written) -> Option<(usize, Result<Part, String>)> {
+        let (at, wall) = written.part.steps.iter().enumerate().find_map(|(at, s)| match s {
+            Step::Emboss(e) if e.wall.named.is_none() => Some((at, &e.wall)),
+            _ => None,
+        })?;
+        self.spent.ms += self.history_ms;
+        let named = self.host.faces(at as u64).and_then(|faces| {
+            wall.find(&faces)
+                .ok_or_else(|| "the cylinder it is wrapped around is not one face".to_string())
+        });
+        let part = named.map(|named| {
+            let mut part = written.part.clone();
+            if let Step::Emboss(e) = &mut part.steps[at] {
+                e.wall.named = Some(named);
+            }
+            part
+        });
+        Some((at, part))
+    }
+
     /// The feature whose step leaves the first body SolidCraft cannot measure, among the
     /// features with a document id below `before` (`None`: all), found by rolling the open
     /// design to one feature and to another, halving the range each time: its id and the
@@ -681,6 +709,33 @@ fn off_faces(
     }
 }
 
+/// Such a history with the edges its sketches project drawn where the file has them: the edge
+/// SolidCraft finds can be another or a part of the file's, without a word on the sketch. Kept
+/// only when the bodies equal the stored solid.
+fn edges_drawn(
+    run: &mut Run<'_>,
+    written: Written,
+    reply: Value,
+    want: &Measure,
+    tolerance: &Tolerance,
+    checked: &Checked,
+) -> (Written, Value) {
+    if !whole_but_other(&written, &reply, want, tolerance, checked) {
+        return (written, reply);
+    }
+    let Some(part) = drawn::everywhere(&written.part) else {
+        return (written, reply);
+    };
+    if !run.goes_on("the projected edges of its sketches were not tried drawn") {
+        return (written, reply);
+    }
+    let other = Written::new(part, run.name);
+    match run.open(&other, None) {
+        Ok(end) if equal(want, &end, tolerance) => (other, end),
+        _ => (written, reply),
+    }
+}
+
 /// A history SolidCraft builds whole whose bodies are not the stored solid (`want`), although
 /// no lost feature counts: its fillets of several edges are asked edge by edge where the
 /// bodies depart from the file's, and that is kept only when the bodies at the end equal
@@ -742,6 +797,7 @@ fn without(part: &Part, out: &[(usize, Why)]) -> (Part, Vec<LeftOut>) {
     }
     let mut part = part.clone();
     part.steps = kept;
+    part.forget_walls();
     for l in left.iter().filter(|l| !l.sketch) {
         // the feature of that name is no longer carried over
         let note = part
@@ -779,6 +835,30 @@ fn helped(
     let mut asked: Vec<String> = Vec::new();
     let mut probed = false;
     loop {
+        // the name of a wall holds until a step before it is left out or divided
+        while let Some((at, found)) = run.wall(&written) {
+            let (part, left) = match found {
+                Ok(part) => (part, Vec::new()),
+                Err(why) => without(&written.part, &[(at, Why::Refused(why))]),
+            };
+            written = Written::new(part, run.name);
+            checked.left_out.extend(left);
+            let end = match run.goes_on("the design with a wrapped emboss was not opened again") {
+                true => run.open(&written, None),
+                false => Err("the import was cancelled".into()),
+            };
+            match end {
+                Ok(again) => reply = again,
+                Err(e) => {
+                    run.stopped.get_or_insert(format!(
+                        "the design with a wrapped emboss could not be measured ({})",
+                        short(&e)
+                    ));
+                    checked.looked_at = false;
+                    return (written, reply);
+                }
+            }
+        }
         // a sketch SolidCraft moved to another face goes back first: what follows it may
         // fail for that alone
         let moved = on_own_frames(&written.part, &moved_sketches(&reply));
@@ -842,6 +922,35 @@ fn helped(
                 continue;
             }
         }
+        // an extrude in whose sketch SolidCraft finds no profile: the edges the sketch projects
+        // are drawn as the file has them, kept when the extrude is built from them
+        let mut found = None;
+        for (at, why) in &out {
+            let name = written.part.steps[*at].name().to_string();
+            let Why::Refused(error) = why else { continue };
+            if !drawn::no_profile(error) || asked.contains(&name) {
+                continue;
+            }
+            asked.push(name.clone());
+            let Some((part, _)) = drawn::for_feature(&written.part, &name) else {
+                continue;
+            };
+            if !run.goes_on("the projected edges of its sketch were not tried drawn") {
+                break;
+            }
+            let other = Written::new(part, run.name);
+            if let Ok(end) = run.open(&other, None) {
+                if !failed_features(&end).iter().any(|(_, n, _)| *n == name) {
+                    found = Some((other, end));
+                    break;
+                }
+            }
+        }
+        if let Some((other, end)) = found {
+            written = other;
+            reply = end;
+            continue;
+        }
         // left out, with what is built from it
         let (part, left) = without(&written.part, &out);
         let other = Written::new(part, run.name);
@@ -904,6 +1013,8 @@ pub fn check(
         spent: Spent::default(),
     };
     let finish = |mut checked: Checked, written: Written, compared: Compared| {
+        let (written, left) = unnamed(written, name);
+        checked.left_out.extend(left);
         checked.losses = written.losses;
         checked
             .losses
@@ -977,6 +1088,8 @@ pub fn check(
                 by_edges(&mut run, written, reply, &want, &r.tolerance, &mut checked);
             (written, reply) =
                 off_faces(&mut run, written, reply, &want, &r.tolerance, &mut checked);
+            (written, reply) =
+                edges_drawn(&mut run, written, reply, &want, &r.tolerance, &checked);
         }
     }
     checked.spent = run.spent;
@@ -1024,29 +1137,47 @@ pub fn check(
     finish(checked, written, compared)
 }
 
+/// `written` without the embosses whose wall SolidCraft was not asked the name of: the
+/// document has them suppressed. For a history given without being opened, or not to its end.
+fn unnamed(written: Written, name: &str) -> (Written, Vec<LeftOut>) {
+    let why = "SolidCraft was not asked for its name of the face it is wrapped around";
+    let steps = written.part.steps.iter().enumerate();
+    let out: Vec<(usize, Why)> = steps
+        .filter(|(_, s)| matches!(s, Step::Emboss(e) if e.wall.named.is_none()))
+        .map(|(at, _)| (at, Why::Refused(why.to_string())))
+        .collect();
+    if out.is_empty() {
+        return (written, Vec::new());
+    }
+    let (part, left) = without(&written.part, &out);
+    (Written::new(part, name), left)
+}
+
 /// What [`check`] gives when nothing is opened or measured, because the user asked for the
 /// exact solid only (import option `content` = `exact`): the exact body when there is a
 /// reference, without one the history as it is written (there is nothing else to give).
 pub fn unchecked(
     part: Part,
     document: document::Document,
+    name: &str,
     reference: &Result<Reference, Vec<String>>,
 ) -> Checked {
+    let (written, left_out) = unnamed(Written::of(part, document), name);
     let compared = match reference {
         Err(reasons) if oracle::no_solid(reasons) => Compared::NoSolid(None),
         Err(reasons) => Compared::NoReference(reasons.clone()),
         Ok(_) => Compared::Skipped,
     };
     Checked {
-        part,
-        document: document.json,
-        losses: document.losses,
+        losses: written.losses.into_iter().chain(left_out.iter().map(LeftOut::loss)).collect(),
+        part: written.part,
+        document: written.document,
         compared,
         history: None,
         stored: None,
         tolerance_mm: reference.as_ref().map_or(0.0, |r| r.tolerance.mm),
         edge_gap_mm: 0.0,
-        left_out: Vec::new(),
+        left_out,
         ways: Vec::new(),
         freed: Vec::new(),
         failed: Vec::new(),
@@ -1126,6 +1257,7 @@ mod tests {
         says: F,
         open: Value,
         opened: usize,
+        faces: Vec<Value>,
     }
 
     impl<F: FnMut(&Value, Option<u64>) -> Result<Value, String>> Host for Stub<F> {
@@ -1137,6 +1269,9 @@ mod tests {
         }
         fn look(&mut self, after: Option<u64>) -> Result<Value, String> {
             (self.says)(&self.open, after)
+        }
+        fn faces(&mut self, _: u64) -> Result<Vec<(String, Vec<Value>)>, String> {
+            Ok(vec![("Body1".to_string(), self.faces.clone())])
         }
         fn solid(&mut self, step: &str, _: bool) -> Result<Value, String> {
             self.open = Value::Null;
@@ -1208,6 +1343,7 @@ mod tests {
             says,
             open: Value::Null,
             opened: 0,
+            faces: vec![round("F1:side:l1", 3.0), round("F2:side:l4", 5.0)],
         };
         let document = document::write(&part, "plate");
         let mut after = |_: u32| after.clone().map(stored);
@@ -1220,6 +1356,83 @@ mod tests {
             &mut after,
         );
         (checked, host.opened)
+    }
+
+    /// A face of `model.faces`: a cylinder about z.
+    fn round(name: &str, radius: f64) -> Value {
+        json!({ "name": name, "cylinder":
+            { "origin": [0.0, 0.0, 7.0], "axis": [0.0, 0.0, -1.0], "radius": radius } })
+    }
+
+    /// The sample with its fillet replaced by an emboss around a cylinder of `radius`.
+    fn wrapped(radius: f64) -> Part {
+        let mut part = sample(None, 1);
+        let sketch = part.steps.iter().find_map(|s| match s {
+            Step::Sketch(s) => Some(s.name.clone()),
+            _ => None,
+        });
+        for step in &mut part.steps {
+            if let Step::Fillet(f) = step {
+                *step = Step::Emboss(crate::model::Emboss {
+                    name: f.name.clone(),
+                    sketch: sketch.clone().unwrap(),
+                    profiles: vec![[1.0, 1.0]],
+                    depth: "1 mm".to_string(),
+                    sunk: true,
+                    wall: crate::model::Wall {
+                        at: [radius, 0.0, 2.0],
+                        centre: [0.0; 3],
+                        axis: [0.0, 0.0, 1.0],
+                        radius,
+                        named: None,
+                    },
+                });
+            }
+        }
+        part
+    }
+
+    fn embosses(document: &Value) -> Vec<Value> {
+        let features = document["features"].as_array().unwrap().iter();
+        features.filter(|f| f["type"] == "emboss").cloned().collect()
+    }
+
+    /// The document asks for the wall by SolidCraft's name: the check asks for it before it
+    /// measures the history.
+    #[test]
+    fn the_wall_of_an_emboss_is_named_by_solidcraft() {
+        let says = |d: &Value, after: Option<u64>| {
+            let sunk = embosses(d).iter().any(|f| f["suppressed"] != true);
+            let volume = if sunk { 100.0 } else { 104.0 };
+            Ok(json!({ "bodies": [body(volume)], "timeline": timeline(d, after, |_| None) }))
+        };
+        let (checked, opened) = run(wrapped(5.0), says, Ok(100));
+        assert_eq!(opened, 2);
+        assert!(checked.left_out.is_empty());
+        assert_eq!(checked.given(), oracle::Given::HistoryExact);
+        let emboss = &embosses(&checked.document)[0];
+        assert_eq!(emboss["face_names"], json!(["F2:side:l4"]));
+        assert_eq!(emboss["face"], json!({ "body": "Body1", "at": [5.0, 0.0, 2.0] }));
+        assert!(emboss.get("suppressed").is_none());
+    }
+
+    /// Without the name it is left out and named, never given flat or suppressed.
+    #[test]
+    fn an_emboss_whose_wall_is_not_found_is_left_out() {
+        let says = |d: &Value, after: Option<u64>| {
+            Ok(json!({ "bodies": [body(104.0)], "timeline": timeline(d, after, |_| None) }))
+        };
+        let (checked, _) = run(wrapped(4.0), says, Ok(100));
+        assert_eq!(checked.left_out.len(), 1);
+        assert!(embosses(&checked.document).is_empty());
+        assert!(checked.losses.iter().any(|l| l.code == "feature-refused"));
+
+        let part = wrapped(5.0);
+        let document = document::write(&part, "plate");
+        let checked = unchecked(part, document, "plate", &Ok(stored(100)));
+        assert_eq!(checked.left_out.len(), 1);
+        assert!(embosses(&checked.document).is_empty());
+        assert!(checked.losses.iter().any(|l| l.code == "feature-refused"));
     }
 
     /// The plate is 100 mm³ and the fillet takes 4 off; SolidCraft refuses the fillet.
@@ -1383,6 +1596,70 @@ mod tests {
         }
     }
 
+    /// A sketch that projects a round body edge: the plate, with such a circle in its sketch.
+    fn projects_an_edge() -> Part {
+        let mut part = sample(None, 1);
+        for step in &mut part.steps {
+            if let Step::Sketch(s) = step {
+                s.items.push(crate::model::Item::ProjectedCircle {
+                    id: "c1".into(),
+                    at: [11.0, 10.0, 0.0],
+                    center_at: [10.0, 10.0],
+                    radius: 1.0,
+                    construction: false,
+                    body: None,
+                });
+            }
+        }
+        part
+    }
+
+    fn drawn_in(d: &Value) -> bool {
+        // a projected curve is a link to its edge
+        let mut features = d["features"].as_array().unwrap().iter();
+        !features.any(|f| {
+            let links = f["sketch"]["links"].as_array();
+            links.is_some_and(|l| l.iter().any(|l| l["source"]["type"] == "edge"))
+        })
+    }
+
+    /// The extrude is refused while its sketch projects the edge; drawn, it is built. Where it
+    /// is refused all the same it is left out and the edge stays projected.
+    #[test]
+    fn an_edge_is_drawn_when_the_profile_is_not_found() {
+        for helps in [true, false] {
+            let says = |d: &Value, after: Option<u64>| {
+                let refused = !(helps && drawn_in(d));
+                let timeline = timeline(d, after, |f| {
+                    (refused && f["type"] == "extrude").then_some("unknown profile at [1, 2]")
+                });
+                Ok(json!({ "bodies": [body(100.0)], "timeline": timeline }))
+            };
+            let (checked, _) = run(projects_an_edge(), says, Ok(100));
+            assert_eq!(checked.given() == oracle::Given::HistoryExact, helps);
+            assert_eq!(checked.left_out.is_empty(), helps);
+            assert_eq!(drawn_in(&checked.document), helps);
+            let named = checked.all_losses().filter(|l| l.code == "projection");
+            assert_eq!(named.count(), usize::from(helps));
+        }
+    }
+
+    /// Nothing is refused and the history is another solid: the edges are drawn only when
+    /// that builds the file's.
+    #[test]
+    fn edges_are_drawn_only_for_the_files_solid() {
+        for (drawn, kept) in [(100.0, true), (95.0, false)] {
+            let says = |d: &Value, after: Option<u64>| {
+                let volume = if drawn_in(d) { drawn } else { 90.0 };
+                let timeline = timeline(d, after, |_| None);
+                Ok(json!({ "bodies": [body(volume)], "timeline": timeline }))
+            };
+            let (checked, _) = run(projects_an_edge(), says, Ok(100));
+            assert_eq!(checked.given() == oracle::Given::HistoryExact, kept);
+            assert_eq!(checked.all_losses().any(|l| l.code == "projection"), kept);
+        }
+    }
+
     #[test]
     fn what_is_built_from_a_refused_sketch_goes_with_it() {
         let says = |d: &Value, after: Option<u64>| {
@@ -1453,6 +1730,7 @@ mod tests {
             says: builds_the_picked(4.0),
             open: Value::Null,
             opened: 0,
+            faces: Vec::new(),
         };
         let document = document::write(&part, "plate");
         let mut asked = Vec::new();
@@ -1555,6 +1833,7 @@ mod tests {
             says: builds_two_ways(one),
             open: Value::Null,
             opened: 0,
+            faces: Vec::new(),
         };
         let document = document::write(&part, "plate");
         let mut asked = 0;
@@ -1651,6 +1930,7 @@ mod tests {
             says: builds_the_picked(4.0),
             open: Value::Null,
             opened: 0,
+            faces: Vec::new(),
         });
         let document = document::write(&part, "plate");
         let mut after = |_: u32| Ok(stored(96));
@@ -1711,6 +1991,7 @@ mod tests {
             says: |_: &Value, _| Err("no".to_string()),
             open: Value::Null,
             opened: 0,
+            faces: Vec::new(),
         };
         let mut after = |_: u32| Err(vec![]);
         let document = || document::write(&part, "plate");

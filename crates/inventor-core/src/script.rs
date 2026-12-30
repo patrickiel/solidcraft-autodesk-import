@@ -1,9 +1,19 @@
 //! Writer 1: the SolidCraft command script that rebuilds the part step by step.
 
+use std::collections::HashMap;
+
 use serde_json::{json, Map, Value};
 
 use crate::geom::{vec3, V3};
 use crate::model::*;
+
+/// Where an extrude ends or starts: at a point, or in the plane through it across `normal`.
+fn end_at(at: V3, normal: Option<V3>) -> Value {
+    match normal {
+        Some(n) => json!({ "plane": { "origin": at, "normal": n } }),
+        None => json!(at),
+    }
+}
 
 /// The fields that say what shape a hole has, as `solid.hole` and the design document's
 /// `hole` object name them alike.
@@ -37,6 +47,37 @@ pub(crate) fn hole_form(h: &Hole) -> Vec<(&'static str, &str)> {
 
 fn command(name: &str, params: Value) -> Value {
     json!({ "command": name, "params": params })
+}
+
+/// `solid.split_body` takes its sketch by number only: puts the number the sketch gets when the
+/// script runs in the place of its name. Every feature takes one number, in the order made; a
+/// component and its occurrence are two, a STEP file is three (WORKING-NOTES.md).
+pub fn number_sketches(commands: &mut [Value]) {
+    let mut last = 0;
+    let mut sketches: HashMap<String, u64> = HashMap::new();
+    for c in commands {
+        let called = c["command"].as_str().unwrap_or("").to_string();
+        last += match called.as_str() {
+            "component.create" => 2,
+            "file.insert_step" => 3,
+            "sheet.manage_rules" => 0,
+            "sketch.create" => 1,
+            _ => match called.split('.').next() {
+                Some("solid" | "construct" | "face" | "edge" | "sheet") => 1,
+                _ => 0,
+            },
+        };
+        if called == "sketch.create" {
+            if let Some(name) = c["params"]["name"].as_str() {
+                sketches.insert(name.to_string(), last);
+            }
+        } else if called == "solid.split_body" {
+            let number = c["params"]["sketch"].as_str().and_then(|s| sketches.get(s));
+            if let Some(number) = number {
+                c["params"]["sketch"] = json!(number);
+            }
+        }
+    }
 }
 
 fn place(p: &Place) -> Value {
@@ -185,6 +226,16 @@ fn merged_points(s: &Sketch) -> std::collections::HashMap<String, String> {
 
 fn every_body() -> Value {
     json!(["*"])
+}
+
+/// The command that makes a sheet metal rule and takes it.
+fn rule(r: &Rule) -> Value {
+    let mut params = json!({ "name": r.name, "thickness": r.thickness, "bend_radius": r.radius,
+        "corner_relief_shape": "tear", "active": true });
+    if let Some(k) = r.k_factor {
+        params["k_factor"] = json!(k);
+    }
+    command("sheet.manage_rules", params)
 }
 
 /// The bodies of a step in a part of several bodies (`Part::bodies`; docs/inventor/MAPPING.md
@@ -454,14 +505,17 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 match (&e.distance, &e.to) {
                     (Some(d), _) => params.insert("distance".into(), json!(d)),
-                    (None, Some(p)) => params.insert("to".into(), json!(p)),
+                    (None, Some(p)) => params.insert("to".into(), end_at(*p, e.tilted.to)),
                     (None, None) => params.insert("through_all".into(), json!(true)),
                 };
+                if e.extend {
+                    params.insert("extend_to_face".into(), json!(true));
+                }
                 if let Some(d) = &e.distance2 {
                     params.insert("distance2".into(), json!(d));
                 }
                 if let Some(p) = &e.from {
-                    params.insert("from".into(), json!(p));
+                    params.insert("from".into(), end_at(*p, e.tilted.from));
                 }
                 if let Some(t) = &e.taper {
                     params.insert("taper".into(), json!(t));
@@ -547,6 +601,15 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 out.push(command("solid.fillet", params));
             }
+            Step::Emboss(e) => {
+                let profiles: Vec<Value> =
+                    e.profiles.iter().map(|p| json!({ "point": p })).collect();
+                let mode = if e.sunk { "deboss" } else { "emboss" };
+                out.push(command(
+                    "solid.emboss",
+                    json!({ "sketch": e.sketch, "profiles": profiles, "depth": e.depth, "mode": mode, "face": vec3(e.wall.at), "name": e.name }),
+                ));
+            }
             Step::Coil(c) => {
                 let profiles: Vec<Value> =
                     c.profiles.iter().map(|p| json!({ "point": p })).collect();
@@ -629,10 +692,25 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 out.push(command("solid.loft", Value::Object(params)));
             }
             Step::Split(s) => {
-                out.push(command(
-                    "solid.split_body",
-                    json!({ "body": s.body, "plane": { "origin": s.origin, "normal": s.normal }, "body_name": s.piece, "name": s.name }),
-                ));
+                let mut params = json!({ "body": s.body, "body_name": s.piece, "name": s.name });
+                match &s.along {
+                    Some(Along::Curves {
+                        sketch,
+                        curves,
+                        keeps,
+                    }) => {
+                        params["sketch"] = json!(sketch);
+                        params["curves"] = json!(curves);
+                        params["keep_name_at"] = json!(keeps);
+                    }
+                    Some(Along::Surface { surface, keeps }) => {
+                        params["tool_body_features"] = json!([surface]);
+                        params["tool_sheet"] = json!("body");
+                        params["keep_name_at"] = json!(keeps);
+                    }
+                    None => params["plane"] = json!({ "origin": s.origin, "normal": s.normal }),
+                }
+                out.push(command("solid.split_body", params));
             }
             Step::Remove(r) => {
                 out.push(command(
@@ -668,6 +746,90 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         "neutral": { "origin": s.origin, "normal": s.normal },
                         "pull": s.pull, "name": s.name }),
             )),
+            Step::Sheet(s) => {
+                out.push(rule(&s.rule));
+                let mut params = object(json!({ "body": s.body, "rule": s.rule.name, "name": s.name }));
+                if let Some(face) = s.face {
+                    params.insert("face".into(), json!(vec3(face)));
+                }
+                out.push(command("sheet.recognize", Value::Object(params)));
+            }
+            Step::Flange(s) => {
+                let mut params = object(json!({ "type": "edge", "edges": s.edges.iter().map(|&p| json!({ "point": vec3(p) })).collect::<Vec<_>>(),
+                    "body": s.body, "height": s.height, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "height_from": s.height_from, "name": s.name }));
+                for (key, by) in ["start_setback", "end_setback"].iter().zip(s.setback) {
+                    if by > 0.0 {
+                        params.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
+                    }
+                }
+                out.push(command("sheet.flange", Value::Object(params)));
+            }
+            Step::Contour(s) => {
+                out.push(rule(&s.rule));
+                let mut params = object(json!({ "type": "contour", "sketch": s.sketch, "curves": s.curves,
+                    "distance": s.distance, "orientation": s.orientation, "name": s.name }));
+                for (key, on) in [("reverse", s.reverse), ("symmetric", s.symmetric)] {
+                    if on {
+                        params.insert(key.into(), json!(true));
+                    }
+                }
+                bodies(part, &s.name, &mut params);
+                out.push(command("sheet.flange", Value::Object(params)));
+            }
+            Step::Unfold(s) => {
+                let mut params = json!({ "body": s.body, "name": s.name });
+                let mut called = "sheet.refold";
+                if let Some(at) = s.fixed {
+                    params["fixed"] = json!(vec3(at));
+                    called = "sheet.unfold";
+                }
+                out.push(command(called, params));
+            }
+            Step::Fold(s) => {
+                let mut params = object(json!({ "body": s.body, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "stays": s.stays, "flip": s.flip, "name": s.name }));
+                match &s.line {
+                    Some((sketch, curve)) => {
+                        params.insert("sketch".into(), json!(sketch));
+                        params.insert("curve".into(), json!(curve));
+                    }
+                    None => {
+                        params.insert("points".into(), json!(s.ends.map(vec3)));
+                    }
+                }
+                out.push(command("sheet.fold", Value::Object(params)));
+            }
+            Step::CopyFaces(s) => out.push(command(
+                "surface.offset",
+                json!({ "faces": s.faces, "distance": "0", "body_name": s.name, "name": s.name }),
+            )),
+            Step::Rib(s) => {
+                let mut params = object(json!({ "sketch": s.sketch, "curves": s.curves,
+                                                "thickness": s.thickness, "name": s.name }));
+                if s.normal {
+                    params.insert("direction".into(), json!("normal"));
+                }
+                if s.extend {
+                    params.insert("extend".into(), json!(true));
+                }
+                if let Some(draft) = &s.draft {
+                    params.insert("draft".into(), json!(draft));
+                }
+                out.push(command("solid.rib", Value::Object(params)));
+            }
+            Step::Thicken(s) => {
+                let operation = match s.operation {
+                    Operation::New => "new",
+                    Operation::Cut => "cut",
+                    Operation::Join => "join",
+                    Operation::Intersect => "intersect",
+                };
+                let mut params = object(json!({ "bodies": [s.faces], "thickness": s.thickness,
+                                                "operation": operation, "name": s.name }));
+                bodies(part, &s.name, &mut params);
+                out.push(command("surface.thicken", Value::Object(params)));
+            }
             Step::OffsetFaces(s) => out.push(command(
                 "solid.offset_face",
                 json!({ "faces": s.faces, "body": s.body, "distance": s.distance, "name": s.name }),
@@ -724,10 +886,20 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         json!({ "origin": origin, "normal": normal })
                     }
                 };
-                out.push(command(
-                    "solid.mirror",
-                    json!({ "features": m.features, "plane": plane, "name": m.name }),
-                ));
+                let mut params = json!({ "plane": plane, "name": m.name });
+                match &m.solids {
+                    None => params["features"] = json!(m.features),
+                    Some(solids) => {
+                        params["bodies"] = json!(solids.bodies);
+                        if solids.join {
+                            params["combine"] = json!(true);
+                        }
+                    }
+                }
+                if let Some(body) = part.bodies.get(&m.name).and_then(|b| b.makes.as_ref()) {
+                    params["body_name"] = json!(body);
+                }
+                out.push(command("solid.mirror", params));
             }
             Step::Hole(h) => {
                 let mut params = Map::new();
@@ -881,6 +1053,7 @@ fn work_commands(part: &Part, name: &str) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+    use crate::model::{Part, Step};
     use serde_json::json;
 
     /// Copies on both sides of the original, and copies left out: in the command by their
@@ -944,6 +1117,38 @@ mod tests {
             assert!(text.contains(r#""bodies":["Solid1"]"#), "{text}");
             assert!(text.contains(r#""features":[]"#), "{text}");
             assert_eq!(text.contains(r#""join":true"#), join, "{text}");
+        }
+    }
+
+    /// A mirror of a whole solid names the body: its image joins it, or is a body of its own
+    /// with the name the part gives it.
+    #[test]
+    fn a_mirror_of_a_whole_solid_names_the_body() {
+        use crate::model::{Mirror, MirrorPlane, PatternSolids, Step};
+        for join in [true, false] {
+            let mut part = crate::document::tests::with_texts_and_3d_sketch();
+            part.steps.push(Step::Mirror(Mirror {
+                name: "Mirror1".into(),
+                features: vec![],
+                solids: Some(PatternSolids { bodies: vec!["Solid1".into()], join }),
+                plane: MirrorPlane::Origin("YZ"),
+            }));
+            if !join {
+                let image = part.bodies.entry("Mirror1".into()).or_default();
+                image.makes = Some("Solid1 (mirrored)".into());
+            }
+            let script = super::write(&part, "plate");
+            let made = script.iter().find(|c| c["command"] == "solid.mirror");
+            let params = &made.unwrap()["params"];
+            assert_eq!(params["bodies"], json!(["Solid1"]));
+            assert!(params.get("features").is_none());
+            assert_eq!(params.get("combine"), join.then_some(&json!(true)));
+            let name = json!("Solid1 (mirrored)");
+            assert_eq!(params.get("body_name"), (!join).then_some(&name));
+            let text = crate::document::write(&part, "plate").json.to_string();
+            assert!(text.contains(r#""bodies":["Solid1"]"#), "{text}");
+            assert_eq!(text.contains(r#""combine":true"#), join, "{text}");
+            assert_eq!(text.contains(r#""body_names":["Solid1 (mirrored)"]"#), !join, "{text}");
         }
     }
 
@@ -1318,6 +1523,95 @@ mod tests {
     }
 
     #[test]
+    fn writes_a_sheet_that_keeps_its_inner_length() {
+        let mut part = crate::model::tests::folded();
+        let rule = |part: &Part| {
+            let steps = super::write(part, "p");
+            steps.iter().find(|c| c["command"] == "sheet.manage_rules").unwrap()["params"].clone()
+        };
+        assert!(rule(&part).get("k_factor").is_none());
+        let sheet = part.steps.iter_mut().find_map(|s| match s {
+            Step::Sheet(sheet) => Some(sheet),
+            _ => None,
+        });
+        let sheet = sheet.unwrap();
+        assert_eq!(sheet.rule.written()["k_factor"], "0.44");
+        sheet.rule.k_factor = Some("0");
+        assert_eq!(sheet.rule.written()["k_factor"], "0");
+        assert_eq!(rule(&part)["k_factor"], "0");
+    }
+
+    #[test]
+    fn writes_a_contour_flange() {
+        let steps = super::write(&crate::model::tests::contoured(), "p");
+        let [.., rule, flange] = &steps[..] else { panic!() };
+        assert_eq!(rule["params"]["thickness"], "Thickness");
+        assert_eq!(
+            (&flange["command"], &flange["params"]),
+            (
+                &json!("sheet.flange"),
+                &json!({ "type": "contour", "sketch": "Sketch1", "curves": ["l1", "l2"],
+                         "distance": "d7", "orientation": "side2", "reverse": true, "name": "Plate1" })
+            )
+        );
+    }
+
+    #[test]
+    fn writes_a_fold() {
+        let mut part = crate::model::tests::folded();
+        let params = |part: &Part| super::write(part, "p").last().unwrap()["params"].clone();
+        let common = json!({ "body": "Solid1", "angle": "d8", "radius": "d9", "position": "centerline",
+                             "stays": "right", "flip": true, "name": "Fold1" });
+        let mut drawn = common.clone();
+        drawn["sketch"] = json!("Sketch1");
+        drawn["curve"] = json!("l1");
+        assert_eq!(params(&part), drawn);
+        let Some(Step::Fold(fold)) = part.steps.last_mut() else {
+            panic!("a fold")
+        };
+        fold.line = None;
+        let mut free = common;
+        free["points"] = json!([[1.0, 2.0, 3.0], [1.0, 9.0, 3.0]]);
+        assert_eq!(params(&part), free);
+    }
+
+    #[test]
+    fn writes_the_steps_of_a_cut_across_a_bend() {
+        let steps = super::write(&crate::model::tests::unfolded(), "p");
+        let [.., unfold, refold] = &steps[..] else {
+            panic!("two commands")
+        };
+        let flat = json!({ "body": "Solid1", "name": "Cut1_unfold", "fixed": [1.0, 2.0, 3.0] });
+        assert_eq!(unfold, &json!({ "command": "sheet.unfold", "params": flat }));
+        let back = json!({ "body": "Solid1", "name": "Cut1_refold" });
+        assert_eq!(refold, &json!({ "command": "sheet.refold", "params": back }));
+    }
+
+    #[test]
+    fn writes_a_flange() {
+        let part = crate::model::tests::flanged();
+        let steps = super::write(&part, "p");
+        let [.., rule, sheet, flange] = &steps[..] else {
+            panic!("three commands")
+        };
+        assert_eq!(rule["command"], "sheet.manage_rules");
+        assert_eq!(
+            rule["params"],
+            json!({ "name": "Solid1", "thickness": "Thickness", "bend_radius": "d9",
+                    "corner_relief_shape": "tear", "active": true })
+        );
+        assert_eq!(sheet["command"], "sheet.recognize");
+        assert_eq!(sheet["params"]["body"], "Solid1");
+        assert_eq!(flange["command"], "sheet.flange");
+        assert_eq!(
+            flange["params"],
+            json!({ "type": "edge", "edges": [{ "point": [1.0, 2.0, 3.0] }], "body": "Solid1",
+                    "height": "d7", "angle": "d8", "radius": "d9", "position": "inside",
+                    "height_from": "outer", "end_setback": "2.5 mm", "name": "Plate2" })
+        );
+    }
+
+    #[test]
     fn writes_a_coil() {
         let write = |size, reversed, left| {
             let part = crate::model::tests::coiled(size, reversed, left);
@@ -1390,6 +1684,8 @@ mod tests {
         use crate::model::{Direction, Extrude, Operation, Step};
         let mut part = crate::model::tests::sample();
         part.steps.push(Step::Extrude(Extrude {
+            extend: false,
+            tilted: Default::default(),
             name: "axle".into(),
             sketch: "Sketch1".into(),
             profiles: vec![[1.0, 2.0]],
@@ -1431,6 +1727,8 @@ mod tests {
         }));
         let extrude = |sketch: &str, operation| {
             Step::Extrude(Extrude {
+                extend: false,
+                tilted: Default::default(),
                 name: "boss".into(),
                 sketch: sketch.into(),
                 profiles: vec![[1.0, 2.0]],
@@ -1495,6 +1793,8 @@ mod tests {
         use crate::model::{Direction, Extrude, Operation, Step};
         let mut part = crate::model::tests::sample();
         part.steps.push(Step::Extrude(Extrude {
+            extend: false,
+            tilted: Default::default(),
             name: "rib".into(),
             sketch: "Sketch1".into(),
             profiles: vec![[1.0, 2.0]],
@@ -1552,6 +1852,69 @@ mod tests {
             Some(&json!({ "command": "solid.combine", "params": {
                 "target": "Solid1", "tools": ["Solid2", "Solid3"], "operation": "join",
                 "keep_tools": false, "name": "Combine1" } }))
+        );
+    }
+
+    /// The copy of the faces is the body the thicken names (MAPPING.md "Thicken").
+    #[test]
+    fn writes_a_rib() {
+        let mut part = crate::model::tests::sample();
+        part.steps.push(crate::model::Step::Rib(crate::model::Rib {
+            name: "Rib1".into(),
+            sketch: "Sketch1".into(),
+            curves: vec!["l1".into(), "a2".into()],
+            thickness: "d9".into(),
+            normal: true,
+            extend: true,
+            draft: Some("d10".into()),
+        }));
+        assert_eq!(part.steps.last().unwrap().needs(), ["Sketch1"]);
+        assert_eq!(
+            super::write(&part, "p").pop().unwrap(),
+            json!({ "command": "solid.rib", "params": { "sketch": "Sketch1", "curves": ["l1", "a2"],
+                    "thickness": "d9", "name": "Rib1", "direction": "normal", "extend": true,
+                    "draft": "d10" } })
+        );
+    }
+
+    #[test]
+    fn writes_a_thicken() {
+        use crate::model::{Operation, Step};
+        let mut part = crate::model::tests::sample();
+        for step in [
+            Step::CopyFaces(crate::model::CopyFaces {
+                name: "Thicken1_faces".into(),
+                faces: vec![[1.0, 2.0, 3.0]],
+            }),
+            Step::Thicken(crate::model::Thicken {
+                name: "Thicken1".into(),
+                faces: "Thicken1_faces".into(),
+                thickness: "-(d9)".into(),
+                operation: Operation::Cut,
+            }),
+        ] {
+            part.steps.push(step);
+        }
+        assert_eq!(part.steps.last().unwrap().needs(), ["Thicken1_faces"]);
+        part.bodies.insert(
+            "Thicken1".into(),
+            crate::model::StepBodies {
+                makes: None,
+                works_on: vec!["Solid1".into()],
+            },
+        );
+        let mut commands = super::write(&part, "p");
+        let (thicken, copy) = (commands.pop().unwrap(), commands.pop().unwrap());
+        assert_eq!(
+            copy,
+            json!({ "command": "surface.offset", "params": { "faces": [[1.0, 2.0, 3.0]],
+                    "distance": "0", "body_name": "Thicken1_faces", "name": "Thicken1_faces" } })
+        );
+        assert_eq!(
+            thicken,
+            json!({ "command": "surface.thicken", "params": { "bodies": ["Thicken1_faces"],
+                    "thickness": "-(d9)", "operation": "cut", "name": "Thicken1",
+                    "targets": ["Solid1"] } })
         );
     }
 
@@ -1675,6 +2038,7 @@ mod tests {
             origin: [0.0, 0.0, 5.0],
             normal: [0.0, 0.0, -1.0],
             piece: "Split1 (removed)".into(),
+            along: None,
         }));
         part.steps.push(Step::Remove(Remove {
             name: "Split1_2".into(),
@@ -1832,5 +2196,29 @@ mod tests {
         let mut inside = part.clone();
         inside.work = inside.work.counted();
         assert_eq!(super::write(&inside, "plate"), plain);
+    }
+
+    #[test]
+    fn numbers_the_sketch_of_a_split() {
+        let named = |command: &str, name: &str| json!({ "command": command, "params": { "name": name } });
+        let split = json!({ "command": "solid.split_body", "params": { "sketch": "Sketch2" } });
+        let mut commands = vec![
+            named("parameters.add", "d0"),
+            named("component.create", "p"),
+            named("file.insert_step", "Base"),
+            named("component.delete", "Base"),
+            named("sketch.create", "Sketch1"),
+            json!({ "command": "sketch.line", "params": {} }),
+            named("solid.extrude", "Extrusion1"),
+            named("sketch.create", "Sketch2"),
+            split,
+        ];
+        let mut fewer = commands.clone();
+        fewer.remove(6);
+        super::number_sketches(&mut commands);
+        assert_eq!(commands[8]["params"]["sketch"], 8);
+        // a script with a step left out is numbered anew
+        super::number_sketches(&mut fewer);
+        assert_eq!(fewer[7]["params"]["sketch"], 7);
     }
 }

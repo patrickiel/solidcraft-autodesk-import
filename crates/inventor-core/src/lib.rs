@@ -16,6 +16,7 @@ pub mod assembly_history;
 pub mod assembly_import;
 pub mod assembly_joints;
 pub mod blend;
+mod blocks;
 pub mod brep;
 pub mod budget;
 pub mod cfb;
@@ -23,11 +24,15 @@ pub mod constraints;
 pub mod container;
 mod convert;
 pub mod document;
+pub mod drawn;
 pub mod drill;
 pub mod finder;
 pub mod formula;
 pub mod gear;
 pub mod iprops;
+pub mod chained;
+pub mod closed;
+pub mod joining;
 pub mod keyway;
 pub mod kinds;
 pub mod layouts;
@@ -35,6 +40,7 @@ pub mod lean;
 pub mod model;
 pub mod nodes;
 pub mod occurrences;
+pub mod offset;
 pub mod oracle;
 pub mod part_work;
 pub mod pick;
@@ -44,6 +50,7 @@ pub mod sculpt;
 pub mod selfcheck;
 pub mod sketch3d;
 pub mod status_colors;
+pub mod unfold;
 mod step_planes;
 
 pub use autodesk_core::{curve, geom, helix, moved, regions, step, winding};
@@ -310,7 +317,7 @@ impl Source {
             Ok((&node.data, self.parsed(node)))
         };
         let reasons = |blocked: &brep::Blocked| blocked.reasons.join(", ");
-        let made = |index: u32| -> Result<brep::Solid, String> {
+        let made = |index: u32, before: Option<&[u32]>| -> Result<brep::Solid, String> {
             let descriptors = stored
                 .iter()
                 .filter(|n| n.type_id == brep::BODY_NODE)
@@ -320,7 +327,10 @@ impl Source {
             let (node, parsed) = history()?;
             parsed
                 .map_err(brep::Blocked::clone)
-                .and_then(|parsed| brep::read_as_made_in(parsed, node, id))
+                .and_then(|parsed| match before {
+                    Some(later) => brep::read_before_in(parsed, node, id, later),
+                    None => brep::read_as_made_in(parsed, node, id),
+                })
                 .map_err(|blocked| {
                     format!(
                         "its body as it came into the part cannot be carried over ({})",
@@ -328,6 +338,13 @@ impl Source {
                     )
                 })
         };
+        let surfaces: Vec<u32> = stored
+            .iter()
+            .filter(|n| n.type_id == brep::BODY_NODE)
+            .filter_map(|n| layouts::body_descriptor(&n.data))
+            .filter(|&(_, kind, id)| kind == layouts::BODY_KIND_SURFACE && id != -1)
+            .map(|(index, _, _)| index)
+            .collect();
         // a surface body, closed (as it came into the part) or open (as it is now)
         let surface_made = |index: u32| -> Result<(brep::Solid, bool), String> {
             let id = stored
@@ -357,6 +374,32 @@ impl Source {
                     reasons(&closed)
                 )
             })
+        };
+        // a surface body as it is now
+        let surface_now = |index: u32| -> Result<brep::Solid, String> {
+            let id = stored
+                .iter()
+                .filter(|n| n.type_id == brep::BODY_NODE)
+                .filter_map(|n| layouts::body_descriptor(&n.data))
+                .find(|&(i, _, id)| i == index && id != -1)
+                .map(|(_, _, id)| id)
+                .ok_or("the surface it uses is not stored in the file")?;
+            let (node, parsed) = history()?;
+            let parsed = parsed.map_err(reasons)?;
+            let (record, _) = brep::body_identifiers(parsed, node)
+                .into_iter()
+                .find(|&(_, own)| own == Some(id))
+                .ok_or("the surface it uses is not stored in the file")?;
+            brep::Parsed::of(node)
+                .map_err(|blocked| reasons(&blocked))?
+                .into_bodies()
+                .read_open(node, record)
+                .map_err(|blocked| {
+                    format!(
+                        "the surface it uses cannot be carried over ({})",
+                        reasons(&blocked)
+                    )
+                })
         };
         // the bodies as they were just before a shell feature hollowed one
         let before_shell = |index: u32| -> Result<Vec<brep::Solid>, String> {
@@ -389,7 +432,8 @@ impl Source {
             brep::read_around(parsed.map_err(reasons)?, node, index)
                 .map_err(|blocked| reasons(&blocked))
         };
-        let convert = |inert: &std::collections::HashSet<u32>| {
+        let convert = |inert: &std::collections::HashSet<u32>,
+                       idle: std::collections::HashMap<u32, String>| {
             convert::Converter::new(
                 &nodes,
                 solid,
@@ -405,16 +449,19 @@ impl Source {
                 inert,
             )
             .with_parameter_prefix(prefix)
+            .with_surfaces(&surfaces, &surface_now)
+            .with_idle(idle)
             .run()
         };
-        let mut out = convert(&Default::default());
+        let mut out = convert(&Default::default(), Default::default());
         // a split that is carried over although the history kept with the stored solid proves
         // that it left the solid as it was: SolidCraft would refuse it (its tool cuts nothing
         // off), so the part is converted again without it (MAPPING.md "Split"); so it is with
-        // a fillet or chamfer of a surface that is not carried over
-        let inert = self.solid_effects(&mut out);
-        if !inert.is_empty() {
-            out = convert(&inert);
+        // a fillet or chamfer of a surface that is not carried over; and what is lost with that
+        // proof stays lost and leaves the body known to the features after it
+        let (inert, idle) = self.solid_effects(&mut out);
+        if !inert.is_empty() || !idle.is_empty() {
+            out = convert(&inert, idle);
             self.solid_effects(&mut out);
         }
         let (features, mut losses) = (out.features, out.losses);
@@ -532,18 +579,26 @@ impl Source {
     /// (`FeatureNote::solid`), and says so in the feature's loss. The same is asked of
     /// every split that is carried over, and of every fillet and chamfer when a feature that
     /// makes a surface is lost; the result is the `index` of each of those that
-    /// the history proves to have left the solids as they were.
-    fn solid_effects(&self, out: &mut convert::Output) -> std::collections::HashSet<u32> {
+    /// the history proves to have left the solids as they were, and of each lost feature
+    /// with that proof, with the reason it is lost.
+    fn solid_effects(
+        &self,
+        out: &mut convert::Output,
+    ) -> (
+        std::collections::HashSet<u32>,
+        std::collections::HashMap<u32, String>,
+    ) {
         let (features, unlisted) = (&mut out.features, &out.unlisted);
         let (losses, surfaces) = (&mut out.losses, out.surface_lost);
         let mut inert = std::collections::HashSet::new();
+        let mut idle = std::collections::HashMap::new();
         let asked = |f: &model::FeatureNote| {
             f.lost.is_some()
                 || matches!(f.kind, "split" | "sculpt")
                 || surfaces && matches!(f.kind, "fillet" | "chamfer")
         };
         if !features.iter().any(asked) {
-            return inert;
+            return (inert, idle);
         }
         let placed: Vec<brep::Placed> = features
             .iter()
@@ -560,7 +615,10 @@ impl Source {
             .filter(|n| n.type_id == brep::BODY_NODE)
             .map(|n| n.data.as_slice());
         let node = self.solid_node();
-        let effects = match (node, brep::solid_ids(descriptors)) {
+        let ids = brep::solid_ids(descriptors);
+        // without a solid at the end nothing could be left as it was, nor would a check follow
+        let keeps_solids = ids.as_ref().is_ok_and(|ids| !ids.is_empty());
+        let effects = match (node, ids) {
             _ if !self.proofs => {
                 let answer = |f: &brep::Placed| {
                     f.wanted
@@ -595,6 +653,10 @@ impl Source {
             }
             f.solid = effect;
             let Some(effect) = &f.solid else { continue };
+            let kept = keeps_solids && effect.unchanged();
+            if let (true, Some(why), Some(index)) = (kept, &f.lost, f.index) {
+                idle.insert(index, why.clone());
+            }
             let own = losses.iter().enumerate().position(|(i, l)| {
                 !told[i]
                     && l.severity == "dropped"
@@ -606,7 +668,7 @@ impl Source {
                 losses[i].message.push_str(&format!("; {}", effect.words()));
             }
         }
-        inert
+        (inert, idle)
     }
 }
 
@@ -751,7 +813,7 @@ pub fn summary(part: &model::Part) -> Value {
         "release": { "major": r.major, "year": r.year, "schema": r.schema },
         "layout": part.layout,
         "health": { "nodes": h.nodes, "decoded": h.decoded, "failed": h.failed, "failed_types": h.failed_types, "unnamed_types": h.unnamed_types },
-        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "coil": c.coil, "loft": c.loft, "split": c.split, "move": c.moved, "scale": c.scaled, "delete face": c.deleted, "move face": c.moved_faces, "offset face": c.offset_faces, "combine": c.combine, "sculpt": c.sculpt, "draft": c.draft, "unsupported": c.unsupported },
+        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "coil": c.coil, "loft": c.loft, "split": c.split, "move": c.moved, "scale": c.scaled, "delete face": c.deleted, "move face": c.moved_faces, "offset face": c.offset_faces, "thicken": c.thicken, "rib": c.rib, "combine": c.combine, "sculpt": c.sculpt, "draft": c.draft, "unsupported": c.unsupported },
         "not_carried_over": not_carried_over(part),
         "bbox_only": part.file_bbox,
         // what the file gives; a design document holds it as its component's appearance

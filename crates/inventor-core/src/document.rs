@@ -134,6 +134,22 @@ impl Tables {
     }
 }
 
+/// The plane through `at` across `normal`, as the end or the start of an extrude.
+fn fixed_plane(at: V3, normal: V3) -> Value {
+    let n = crate::geom::unit(normal).unwrap_or([0.0, 0.0, 1.0]);
+    // the axis that is furthest from the normal
+    let mut axis = [0.0; 3];
+    axis[(0..3).min_by(|&a, &b| n[a].abs().total_cmp(&n[b].abs())).unwrap_or(0)] = 1.0;
+    let x = crate::geom::unit(crate::geom::cross(axis, n)).unwrap_or([1.0, 0.0, 0.0]);
+    json!({
+        "type": "plane",
+        "plane": {
+            "type": "custom",
+            "plane": { "origin": at, "x_dir": x, "y_dir": crate::geom::cross(n, x) },
+        },
+    })
+}
+
 /// The `body` of a projected edge's link: its name when it is known, else "" (SolidCraft
 /// then takes the body nearest the point).
 fn body_of(body: &Option<String>) -> &str {
@@ -640,7 +656,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
         params.push(json!({ "name": p.name, "expr": p.expression, "unit": unit }));
     }
 
-    let mut features = Vec::new();
+    let mut features: Vec<Value> = Vec::new();
+    // the sheet metal rules the flanges follow
+    let mut rules: Vec<Value> = Vec::new();
     let mut ids: HashMap<&str, u64> = HashMap::new();
     for (i, step) in part.steps.iter().enumerate() {
         let id = base + i as u64 + 1;
@@ -666,6 +684,12 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     (Some(_), _) => {}
                     (None, Some(p)) => {
                         extent.insert("to".into(), json!(p));
+                        if let Some(n) = e.tilted.to {
+                            extent.insert("to_ref".into(), fixed_plane(*p, n));
+                        }
+                        if e.extend {
+                            extent.insert("extend_to_face".into(), json!(true));
+                        }
                     }
                     (None, None) => {
                         extent.insert("through_all".into(), json!(true));
@@ -679,6 +703,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 }
                 if let Some(p) = &e.from {
                     extent.insert("from".into(), json!(p));
+                    if let Some(n) = e.tilted.from {
+                        extent.insert("from_ref".into(), fixed_plane(*p, n));
+                    }
                 }
                 if let Some(taper) = &e.taper {
                     extent.insert("taper".into(), json!(taper));
@@ -745,6 +772,28 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     feature.insert("tangent_chain".into(), json!(false));
                 }
                 (&f.name, feature)
+            }
+            Step::Emboss(e) => {
+                // without `face` it would be a flat emboss; a wall SolidCraft was not yet asked
+                // the name of has a stand-in, and the feature is suppressed (`selfcheck`)
+                let named = e.wall.named.clone();
+                let (body, face) =
+                    named.unwrap_or_else(|| ("Body1".to_string(), String::new()));
+                let mut feature = object(json!({
+                    "type": "emboss",
+                    "sketch": ids.get(e.sketch.as_str()).copied().unwrap_or(0),
+                    "profiles": { "type": "points", "points": e.profiles },
+                    "depth": e.depth,
+                    "face": { "body": body, "at": vec3(e.wall.at) },
+                    "face_names": [face],
+                }));
+                if e.sunk {
+                    feature.insert("deboss".into(), json!(true));
+                }
+                if e.wall.named.is_none() {
+                    feature.insert("suppressed".into(), json!(true));
+                }
+                (&e.name, feature)
             }
             Step::Coil(c) => {
                 let operation = match c.operation {
@@ -820,14 +869,36 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 )
             }
             Step::Split(s) => {
-                let plane = plane_from_normal(s.origin, s.normal)
-                    .map(|p| json!({ "type": "custom", "plane": p }));
-                (
-                    &s.name,
-                    object(
-                        json!({ "type": "split", "body": s.body, "body_names": [s.piece], "plane": plane }),
-                    ),
-                )
+                let mut feature =
+                    object(json!({ "type": "split", "body": s.body, "body_names": [s.piece] }));
+                let plane = match &s.along {
+                    Some(Along::Curves {
+                        sketch,
+                        curves,
+                        keeps,
+                    }) => {
+                        let id = ids.get(sketch.as_str()).copied().unwrap_or(0);
+                        feature.insert("sketch".into(), json!(id));
+                        feature.insert("line".into(), json!(curves.first()));
+                        feature.insert("curves".into(), json!(curves.get(1..)));
+                        feature.insert("whole_curves".into(), json!(true));
+                        feature.insert("keep_name_at".into(), json!(keeps));
+                        // the sketch's own plane
+                        let drawn = features.iter().find(|f| f["id"] == json!(id));
+                        json!(drawn.map(|f| &f["plane"]))
+                    }
+                    Some(Along::Surface { surface, keeps }) => {
+                        let id = ids.get(surface.as_str()).copied().unwrap_or(0);
+                        feature.insert("tool_body_features".into(), json!([id]));
+                        feature.insert("tool_sheet".into(), json!("body"));
+                        feature.insert("keep_name_at".into(), json!(keeps));
+                        json!({ "type": "origin", "name": "XY" })
+                    }
+                    None => json!(plane_from_normal(s.origin, s.normal)
+                        .map(|p| json!({ "type": "custom", "plane": p }))),
+                };
+                feature.insert("plane".into(), plane);
+                (&s.name, feature)
             }
             Step::Remove(r) => (
                 &r.name,
@@ -861,6 +932,55 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 ),
             ),
             // the pull is written: the plane's normal is not along a face that leans
+            Step::Sheet(s) => {
+                rules.push(s.rule.written());
+                let mut feature = object(json!({ "type": "sheet_recognize", "body": s.body, "rule": s.rule.name }));
+                if let Some(face) = s.face {
+                    feature.insert("face".into(), json!(vec3(face)));
+                }
+                (&s.name, feature)
+            }
+            Step::Flange(s) => {
+                let mut feature = object(json!({ "type": "sheet_flange", "body": s.body, "edges": s.edges.iter().map(|&p| vec3(p)).collect::<Vec<_>>(),
+                    "height": s.height, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "height_from": s.height_from }));
+                for (key, by) in ["start_setback", "end_setback"].iter().zip(s.setback) {
+                    if by > 0.0 {
+                        feature.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
+                    }
+                }
+                (&s.name, feature)
+            }
+            Step::Contour(s) => {
+                rules.push(s.rule.written());
+                let mut feature = object(json!({ "type": "sheet_contour",
+                    "sketch": ids.get(s.sketch.as_str()).copied().unwrap_or(0), "curves": s.curves,
+                    "distance": s.distance, "orientation": s.orientation, "rule": s.rule.name }));
+                for (key, on) in [("reverse", s.reverse), ("symmetric", s.symmetric)] {
+                    if on {
+                        feature.insert(key.into(), json!(true));
+                    }
+                }
+                (&s.name, feature)
+            }
+            Step::Unfold(s) => {
+                let mut feature = object(json!({ "type": "sheet_unfold", "body": s.body }));
+                match s.fixed {
+                    Some(at) => feature.insert("fixed".into(), json!(vec3(at))),
+                    None => feature.insert("refold".into(), json!(true)),
+                };
+                (&s.name, feature)
+            }
+            Step::Fold(s) => {
+                let mut feature = object(json!({ "type": "sheet_fold", "body": s.body,
+                    "a": vec3(s.ends[0]), "b": vec3(s.ends[1]), "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "stays": s.stays, "flip": s.flip }));
+                if let Some((sketch, curve)) = &s.line {
+                    feature.insert("sketch".into(), json!(ids.get(sketch.as_str()).copied().unwrap_or(0)));
+                    feature.insert("curve".into(), json!(curve));
+                }
+                (&s.name, feature)
+            }
             Step::Draft(s) => {
                 let neutral = plane_from_normal(s.origin, s.normal)
                     .map(|p| json!({ "type": "custom", "plane": p }));
@@ -868,6 +988,43 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     &s.name,
                     object(
                         json!({ "type": "draft", "body": s.body, "faces": s.faces, "angle": s.angle, "neutral": neutral, "pull": s.pull }),
+                    ),
+                )
+            }
+            Step::CopyFaces(s) => (
+                &s.name,
+                object(
+                    json!({ "type": "surface_offset", "faces": s.faces, "distance": "0",
+                            "corners": "extended", "stays_surface": true,
+                            "body_names": [s.name], "requested_body_names": [s.name] }),
+                ),
+            ),
+            Step::Rib(s) => {
+                let mut feature = object(json!({ "type": "rib",
+                    "sketch": ids.get(s.sketch.as_str()).copied().unwrap_or(0), "curves": s.curves,
+                    "thickness": s.thickness, "whole_curves": true }));
+                for (key, on) in [("normal", s.normal), ("extend", s.extend)] {
+                    if on {
+                        feature.insert(key.into(), json!(true));
+                    }
+                }
+                if let Some(draft) = &s.draft {
+                    feature.insert("draft".into(), json!(draft));
+                }
+                (&s.name, feature)
+            }
+            Step::Thicken(s) => {
+                let operation = match s.operation {
+                    Operation::New => "new_body",
+                    Operation::Cut => "cut",
+                    Operation::Join => "join",
+                    Operation::Intersect => "intersect",
+                };
+                (
+                    &s.name,
+                    object(
+                        json!({ "type": "thicken", "bodies": [s.faces], "thickness": s.thickness,
+                                "symmetric": false, "operation": operation }),
                     ),
                 )
             }
@@ -932,10 +1089,15 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     .iter()
                     .filter_map(|f| ids.get(f.as_str()).copied())
                     .collect();
-                (
-                    &m.name,
-                    object(json!({ "type": "mirror", "features": sources, "plane": plane })),
-                )
+                let mut feature =
+                    object(json!({ "type": "mirror", "features": sources, "plane": plane }));
+                if let Some(solids) = &m.solids {
+                    feature.insert("bodies".into(), json!(solids.bodies));
+                    if solids.join {
+                        feature.insert("combine".into(), json!(true));
+                    }
+                }
+                (&m.name, feature)
             }
             Step::Hole(h) => {
                 let form: Map<String, Value> = crate::script::hole_form(h)
@@ -1043,7 +1205,12 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 feature.insert("body_names".into(), json!([body]));
             }
             if !b.works_on.is_empty() {
-                feature.insert("participants".into(), json!(b.works_on));
+                // a thicken saves them under the command's own word
+                let key = match step {
+                    Step::Thicken(_) => "targets",
+                    _ => "participants",
+                };
+                feature.insert(key.into(), json!(b.works_on));
             }
         }
         ids.insert(name, id);
@@ -1069,6 +1236,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
     let hidden_work = work_features(part, name, base, &mut features, &mut losses);
     name_formulas(&mut params, &mut features);
     let mut json = json!({ "format": FORMAT, "name": name, "units": "mm", "params": params, "features": features });
+    set_sheet_rules(&mut json, rules);
     set_sketch_visibility(&mut json, &hidden, &shown);
     if !hidden_work.is_empty() {
         if !json["visibility"].is_object() {
@@ -1281,6 +1449,13 @@ pub fn visibility_item(hidden: usize, shown: usize) -> Option<Loss> {
         message,
         code: "sketches-hidden",
     })
+}
+
+/// Writes the design's table of sheet metal rules, when it has any.
+pub fn set_sheet_rules(json: &mut Value, rules: Vec<Value>) {
+    if let Some(first) = rules.first() {
+        json["sheet"] = json!({ "active": first["name"], "rules": rules });
+    }
 }
 
 /// Writes the sketches a design hides and shows against SolidCraft's default into its
@@ -2308,6 +2483,58 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn writes_a_fold() {
+        let d = write(&crate::model::tests::folded(), "plate").json;
+        let [.., sheet, fold] = &d["features"].as_array().unwrap()[..] else {
+            panic!("two features")
+        };
+        assert_eq!(sheet["face"], json!([4.0, 5.0, 3.0]));
+        assert_eq!((&fold["type"], &fold["curve"]), (&json!("sheet_fold"), &json!("l1")));
+        assert!(fold["sketch"].is_number());
+        assert_eq!((&fold["stays"], &fold["flip"]), (&json!("right"), &json!(true)));
+        assert_eq!(fold["b"], json!([1.0, 9.0, 3.0]));
+    }
+
+    #[test]
+    fn writes_a_contour_flange() {
+        let d = write(&crate::model::tests::contoured(), "bracket").json;
+        let flange = d["features"].as_array().unwrap().last().unwrap();
+        assert_eq!((&flange["type"], &flange["rule"]), (&json!("sheet_contour"), &json!("Solid1")));
+        assert_eq!((&flange["orientation"], &flange["reverse"]), (&json!("side2"), &json!(true)));
+        assert_eq!((&flange["curves"], &flange["symmetric"]), (&json!(["l1", "l2"]), &json!(null)));
+        assert!(flange["sketch"].is_number());
+        assert_eq!(d["sheet"]["rules"][0]["thickness"], "Thickness");
+    }
+
+    #[test]
+    fn writes_the_steps_of_a_cut_across_a_bend() {
+        let d = write(&crate::model::tests::unfolded(), "plate").json;
+        let [.., unfold, refold] = &d["features"].as_array().unwrap()[..] else {
+            panic!("two features")
+        };
+        assert_eq!((&unfold["type"], &refold["type"]), (&json!("sheet_unfold"), &json!("sheet_unfold")));
+        assert_eq!((&unfold["fixed"], &unfold["refold"]), (&json!([1.0, 2.0, 3.0]), &json!(null)));
+        assert_eq!((&refold["fixed"], &refold["refold"]), (&json!(null), &json!(true)));
+        assert_eq!(unfold["body"], refold["body"]);
+    }
+
+    #[test]
+    fn writes_a_flange() {
+        let part = crate::model::tests::flanged();
+        let d = write(&part, "plate").json;
+        let features = d["features"].as_array().unwrap();
+        let [.., sheet, flange] = &features[..] else {
+            panic!("two features")
+        };
+        assert_eq!((&sheet["type"], &sheet["rule"]), (&json!("sheet_recognize"), &json!("Solid1")));
+        assert_eq!((&flange["type"], &flange["height"]), (&json!("sheet_flange"), &json!("d7")));
+        assert_eq!(flange["end_setback"], "2.5 mm");
+        assert_eq!(flange["start_setback"], json!(null));
+        assert_eq!(d["sheet"]["active"], "Solid1");
+        assert_eq!(d["sheet"]["rules"][0]["bend_radius"], "d9");
+    }
+
+    #[test]
     fn writes_a_coil() {
         let coil = |size, reversed, left| {
             let part = crate::model::tests::coiled(size, reversed, left);
@@ -2386,6 +2613,8 @@ pub(crate) mod tests {
             _ => panic!("the sample starts with a sketch"),
         };
         part.steps.push(Step::Extrude(crate::model::Extrude {
+            extend: false,
+            tilted: Default::default(),
             name: "axle".into(),
             sketch,
             profiles: vec![[1.0, 2.0]],
@@ -2434,6 +2663,8 @@ pub(crate) mod tests {
             _ => unreachable!(),
         };
         part.steps.push(Step::Extrude(crate::model::Extrude {
+            extend: false,
+            tilted: Default::default(),
             name: "rib".into(),
             sketch,
             profiles: vec![[1.0, 2.0]],
@@ -2494,6 +2725,69 @@ pub(crate) mod tests {
     }
 
     /// As SolidCraft saves solid.offset_face.
+    /// As SolidCraft 0.72.1 saves the two commands of a thicken (MAPPING.md "Thicken").
+    #[test]
+    fn writes_a_rib() {
+        let mut part = crate::model::tests::sample();
+        part.steps.push(crate::model::Step::Rib(crate::model::Rib {
+            name: "Rib1".into(),
+            sketch: "Sketch1".into(),
+            curves: vec!["l1".into(), "a2".into()],
+            thickness: "d9".into(),
+            normal: true,
+            extend: true,
+            draft: Some("d10".into()),
+        }));
+        let d = write(&part, "plate").json;
+        let f = &d["features"][3];
+        assert_eq!((&f["type"], &f["name"]), (&json!("rib"), &json!("Rib1")));
+        assert_eq!(f["curves"], json!(["l1", "a2"]));
+        assert_eq!((&f["thickness"], &f["draft"]), (&json!("d9"), &json!("d10")));
+        for key in ["whole_curves", "normal", "extend"] {
+            assert_eq!(f[key], json!(true), "{key}");
+        }
+    }
+
+    #[test]
+    fn writes_a_thicken() {
+        let mut part = crate::model::tests::sample();
+        for step in [
+            Step::CopyFaces(crate::model::CopyFaces {
+                name: "Thicken1_faces".into(),
+                faces: vec![[1.0, 2.0, 3.0]],
+            }),
+            Step::Thicken(crate::model::Thicken {
+                name: "Thicken1".into(),
+                faces: "Thicken1_faces".into(),
+                thickness: "-(d9)".into(),
+                operation: Operation::Cut,
+            }),
+        ] {
+            part.steps.push(step);
+        }
+        assert_eq!(part.steps.last().unwrap().needs(), ["Thicken1_faces"]);
+        part.bodies.insert(
+            "Thicken1".into(),
+            crate::model::StepBodies {
+                makes: None,
+                works_on: vec!["Solid1".into()],
+            },
+        );
+        let d = write(&part, "plate").json;
+        assert_eq!(
+            d["features"][3],
+            json!({ "type": "surface_offset", "faces": [[1.0, 2.0, 3.0]], "distance": "0",
+                    "corners": "extended", "stays_surface": true, "id": 4, "name": "Thicken1_faces",
+                    "body_names": ["Thicken1_faces"], "requested_body_names": ["Thicken1_faces"] })
+        );
+        assert_eq!(
+            d["features"][4],
+            json!({ "type": "thicken", "bodies": ["Thicken1_faces"], "thickness": "-(d9)",
+                    "symmetric": false, "operation": "cut", "targets": ["Solid1"], "id": 5,
+                    "name": "Thicken1" })
+        );
+    }
+
     #[test]
     fn writes_offset_faces() {
         let mut part = crate::model::tests::sample();
@@ -2622,6 +2916,7 @@ pub(crate) mod tests {
             origin: [0.0, 0.0, 5.0],
             normal: [0.0, 0.0, -1.0],
             piece: "Split1 (removed)".into(),
+            along: None,
         }));
         part.steps.push(Step::Remove(Remove {
             name: "Split1_2".into(),
@@ -2640,6 +2935,69 @@ pub(crate) mod tests {
         assert_eq!(
             d["features"][4],
             json!({ "type": "remove", "bodies": ["Split1 (removed)"], "id": 5, "name": "Split1_2" })
+        );
+    }
+
+    #[test]
+    fn writes_a_split_along_curves() {
+        use crate::model::{Along, Split};
+        let mut part = crate::model::tests::sample();
+        let Some(Step::Sketch(sketch)) = part.steps.first() else {
+            panic!("the sample begins with its sketch")
+        };
+        let sketch = sketch.name.clone();
+        part.steps.push(Step::Split(Split {
+            name: "Split1".into(),
+            body: "Solid1".into(),
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            piece: "Solid2".into(),
+            along: Some(Along::Curves {
+                sketch,
+                curves: vec!["l1".into(), "l2".into()],
+                keeps: [2.0, 8.0, 3.0],
+            }),
+        }));
+        let d = write(&part, "plate").json;
+        // as SolidCraft 0.72.1 saves solid.split_body with a sketch
+        assert_eq!(
+            d["features"][3],
+            json!({ "type": "split", "body": "Solid1", "body_names": ["Solid2"], "sketch": 1,
+                    "line": "l1", "curves": ["l2"], "whole_curves": true,
+                    "keep_name_at": [2.0, 8.0, 3.0], "plane": d["features"][0]["plane"],
+                    "id": 4, "name": "Split1" })
+        );
+    }
+
+    #[test]
+    fn writes_a_split_with_a_surface() {
+        use crate::model::{Along, Import, Split};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Import(Import {
+            name: "Sculpt1 (tool)".into(),
+            file: "imported/1.step".into(),
+            step: String::new(),
+        }));
+        part.steps.push(Step::Split(Split {
+            name: "Sculpt1".into(),
+            body: "Solid1".into(),
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            piece: "Sculpt1 (removed)".into(),
+            along: Some(Along::Surface {
+                surface: "Sculpt1 (tool)".into(),
+                keeps: [2.0, 8.0, 3.0],
+            }),
+        }));
+        assert_eq!(part.steps.last().unwrap().needs(), ["Sculpt1 (tool)"]);
+        let d = write(&part, "plate").json;
+        // as SolidCraft 0.72.1 saves solid.split_body with a surface body
+        assert_eq!(
+            d["features"][4],
+            json!({ "type": "split", "body": "Solid1", "body_names": ["Sculpt1 (removed)"],
+                    "tool_body_features": [4], "tool_sheet": "body",
+                    "keep_name_at": [2.0, 8.0, 3.0], "plane": { "type": "origin", "name": "XY" },
+                    "id": 5, "name": "Sculpt1" })
         );
     }
 

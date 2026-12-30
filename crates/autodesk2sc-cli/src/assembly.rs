@@ -567,6 +567,9 @@ impl inventor_core::selfcheck::Host for WithSolid<'_> {
         }
         self.host.solid(step, stored)
     }
+    fn faces(&mut self, after: u64) -> Result<Vec<(String, Vec<Value>)>, String> {
+        self.host.faces(after)
+    }
 }
 
 impl assembly_history::Hosts for PartHosts<'_> {

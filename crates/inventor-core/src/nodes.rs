@@ -17,6 +17,7 @@ pub const CIRCLE: &str = "ce52df3b";
 pub const ELLIPSE: &str = "4507d460";
 pub const FIT_SPLINE: &str = "f9372fd4";
 pub const CURVE: &str = "317b7346";
+pub const OFFSET_CURVE: &str = "3e55d947";
 pub const SKETCH: &str = "90874d11";
 pub const TRANSFORM: &str = "90874d18";
 pub const FACE_PLACEMENT: &str = "90874d23";
@@ -38,6 +39,16 @@ pub const ARC_3D: &str = "9e43716a";
 /// A line of a 3D sketch that names the point at its middle too (the segments of a route).
 pub const LINE_3D_MIDDLE: &str = "c1a45d98";
 pub const ENTITY_ATTRIBUTE: &str = "90874d15";
+/// A sketch block, one placed in a sketch or a block, and the numbers a sketch gives the
+/// entities of its placed blocks.
+pub const BLOCK: &str = "86a4aac4";
+pub const PLACED_BLOCK: &str = "4cf1124c";
+pub const BLOCK_NUMBERS: &str = "dbdd00e3";
+pub const BLOCK_NUMBER: &str = "aca8c0a4";
+/// An entity of a placed block, as the constraints of the sketch name it, and what holds the
+/// entities of a placed block together.
+pub const BLOCK_ENTITY: &str = "18a9717e";
+pub const BLOCK_HOLD: &str = "f2568dcf";
 pub const PROJECTION_LINK: &str = "64de16f3";
 pub const LABEL: &str = "2b48a42b";
 pub const FEATURE: &str = "90874d91";
@@ -45,6 +56,16 @@ pub const MIRROR: &str = "fad9a9b5";
 /// Pattern features (FORMAT.md "Patterns").
 pub const RECTANGULAR_PATTERN: &str = "20673244";
 pub const CIRCULAR_PATTERN: &str = "06977131";
+/// A copy at each point of a sketch, and the list of those points.
+pub const SKETCH_PATTERN: &str = "a37b053c";
+pub const PATTERN_POINTS: &str = "cc90bcda";
+/// Entries that only hold features and do nothing beside them (FORMAT.md "History"): a derived
+/// part, a client feature, Face, Flange, Contour Flange, Unfold, Refold, Direct Edit, an
+/// imported file (two kinds) and the holder of its base feature.
+pub const HOLDERS: [&str; 11] = [
+    "255d7ed7", CLIENT_FEATURE, "c4c14b90", "c3dddc08", "a03874b0", "f3dba9d8", "3902e4d1",
+    "1f6d59f6", IMPORTED_FILE, "9c9e3cb3", BASE_HOLDER,
+];
 /// The part itself; its label lists the history (FORMAT.md "History").
 pub const ROOT: &str = "90874d16";
 /// The end-of-part marker in the history.
@@ -57,6 +78,9 @@ pub const UCS: &str = "4aca204d";
 pub const ANNOTATIONS: &str = "b8cb3560";
 pub const SKETCH_3D: &str = "3ae9d8da";
 pub const DECAL: &str = "7f936baa";
+/// The entry of an assembly the part is derived from, and one solid it brought in.
+pub const DERIVED_ASSEMBLY: &str = "27ecb60f";
+pub const DERIVED_SOLID: &str = "bfb5eb93";
 pub const UNNAMED_FOLDER: &str = "26287e96";
 /// An entry made by an add-in (FORMAT.md "Client features").
 pub const CLIENT_FEATURE: &str = "4ef32ef0";
@@ -69,7 +93,15 @@ pub const CLASS_BASE: &str = "2d11a90c";
 pub const CLASS_COMBINE: &str = "336723c0";
 /// The direct edit `Size`.
 pub const CLASS_SIZE: &str = "99316e46";
+/// `Face Fillet`.
+pub const CLASS_FACE_FILLET: &str = "07939640";
+/// `Rib`.
+pub const CLASS_RIB: &str = "e0d168d9";
+/// `Thicken`.
+pub const CLASS_THICKEN: &str = "ecf48172";
 pub const CLASS_DERIVED_BODY: &str = "eecb298e";
+/// The class of a stitch, in the feature tree.
+pub const CLASS_STITCH: &str = "608ba39e";
 /// The history entry of an imported file and the holder of its base feature below it.
 pub const IMPORTED_FILE: &str = "fbc6c635";
 pub const BASE_HOLDER: &str = "c2ef1cc7";
@@ -106,6 +138,8 @@ const OUTLINE_SPLINE: u32 = 0x2a;
 /// Sweep features (FORMAT.md "Sweep"): the path, the node that ties its loop and sketch to
 /// it (laid out as a profile's bound), and three settings.
 pub const PATH: &str = "a477243b";
+/// The bound of a profile whose curves are open: Inventor closed it at the faces of the solid.
+pub const OPEN_BOUND: &str = "d61732c1";
 pub const PATH_BOUND: &str = "424eb7d7";
 pub const SWEEP_KIND: &str = "a29c84b7";
 pub const SWEEP_ORIENTATION: &str = "31f02eed";
@@ -125,6 +159,10 @@ pub const LOOP: &str = "a3277869";
 pub const ENTITY_REFERENCE: &str = "90874d13";
 pub const FILLET_SETS: &str = "1b48e9da";
 pub const FILLET_SET: &str = "aad64116";
+/// The two sides of a face fillet, one side, and a face of a side.
+pub const FACE_FILLET_SIDES: &str = "d524c30a";
+pub const FACE_FILLET_SIDE: &str = "04d026d2";
+pub const FACE_FILLET_FACE: &str = "2801d6c6";
 pub const CHAMFER_KIND: &str = "7daa0032";
 /// Hole features (FORMAT.md "Hole"): the kind, the list of centre points, the placement of a
 /// hole without centre points, the note of a tapped hole, and that of a tapered pipe thread.
@@ -166,6 +204,30 @@ const DIRECT_MOVE: &str = "7da7f733";
 pub const SPLIT_KIND: &str = "b8e19019";
 pub const SPLIT_TOOL: &str = "b8e19017";
 pub const SPLIT_SIDE: &str = "402a8f9f";
+/// The side of its sketch a sheet metal plate lies on.
+/// A sheet metal flange (FORMAT.md "Sheet metal flange"): what it is made from, and the nodes
+/// that tie a flange to its plate, its bend and its corner.
+pub const FLANGE: &str = "6bf0a0aa";
+pub const PLATE_SECTION: &str = "fc203f47";
+/// The chain of lines and arcs a contour flange follows, among the plate's nodes.
+pub const CONTOUR: &str = "0455b440";
+/// The chain itself with its section, and how far the first plate of a body is pulled from it.
+pub const CONTOUR_CHAIN: &str = "eaa82e7b";
+pub const CONTOUR_REACH: &str = "716090b3";
+pub const BEND_TIE: &str = "265034e9";
+/// The bend of a flange, named by the flange and by the bend feature made with it.
+pub const BEND_SHAPE: &str = "a96b5992";
+pub const CORNER_TIE: &str = "299b2dce";
+/// One set of edges a flange stands on; the node at `CORNER_TIE` lists them.
+pub const FLANGE_EDGES: &str = "fa7c9c79";
+/// The stretches of its edges a flange with a width of its own runs along, and one of them.
+pub const FLANGE_STRETCHES: &str = "53dcdf19";
+pub const FLANGE_STRETCH: &str = "8f2822f9";
+/// The line a sheet metal fold bends at.
+pub const FOLD_LINES: &str = "833d1b91";
+/// Where the bend of a fold lies about its line.
+pub const FOLD_POSITION: &str = "06262cc1";
+pub const PLATE_SIDE: &str = "5e50b969";
 pub const SPLIT_BODY: &str = "d5daaa83";
 /// A Sculpt (FORMAT.md "Sculpt"): the list of its surfaces, one of them with its side, and
 /// the side.
@@ -321,9 +383,43 @@ pub enum Body {
         construction: bool,
         reference: bool,
     },
+    /// The curve at the signed `distance` (cm) from the ellipse or spline `source`, or the
+    /// piece of it between the first two of `points`.
+    Offset {
+        sketch: u32,
+        points: Vec<u32>,
+        source: u32,
+        distance: f64,
+        construction: bool,
+        reference: bool,
+    },
     EntityAttribute {
         owner: u32,
         entity_number: u32,
+    },
+    /// A sketch block: what is drawn in it.
+    Block {
+        entities: Vec<u32>,
+    },
+    /// The sketch block `block`, placed: `matrix` takes its points (cm) to where they are.
+    PlacedBlock {
+        block: u32,
+        matrix: [[f64; 3]; 3],
+    },
+    /// `entries`: a `BLOCK_NUMBER` and the number the sketch gives that entity.
+    BlockNumbers {
+        sketch: u32,
+        entries: Vec<(u32, u32)>,
+    },
+    /// The numbers of the placed blocks an entity is in, the outermost first, then its own
+    /// number in the innermost.
+    BlockNumber {
+        path: Vec<u32>,
+    },
+    /// The entity `entity` of a block, in the placed blocks `placed`, the outermost first.
+    BlockEntity {
+        placed: Vec<u32>,
+        entity: u32,
     },
     ProjectionLink {
         curve: u32,
@@ -342,9 +438,16 @@ pub enum Body {
     Feature {
         properties: Vec<u32>,
     },
+    /// A solid of an assembly the part is derived from: the body of the part it went into.
+    DerivedSolid {
+        body: u32,
+    },
+    /// A mirror: the features it copies and its plane. `tail`: the references after the byte
+    /// that follows the six after the features, as in a pattern (read when it lists no feature).
     Mirror {
         features: Vec<u32>,
         plane: u32,
+        tail: Vec<u32>,
     },
     /// A rectangular or circular pattern: the features it repeats, the six references after
     /// them and the references after the byte that follows those.
@@ -385,7 +488,10 @@ pub enum Body {
         origin: [f64; 3],
         direction: [f64; 3],
     },
-    Patch,
+    /// `paths`: what it lists, the path of a Bend Part.
+    Patch {
+        paths: Vec<u32>,
+    },
     /// `loops`: the loops of a profile (`LOOP`), and the outlines of texts in it
     /// (`TEXT_OUTLINE`); `texts`: those texts.
     Bound {
@@ -423,8 +529,24 @@ pub enum Body {
         edges: u32,
         radius: u32,
     },
+    /// The two sides of a face fillet: [`Body::FaceFilletSide`]s.
+    FaceFilletSides {
+        sides: [u32; 2],
+    },
+    /// The faces of one side of a face fillet: [`Body::FaceFilletFace`]s.
+    FaceFilletSide {
+        faces: Vec<u32>,
+    },
+    /// A face of a side: its face item.
+    FaceFilletFace {
+        item: u32,
+    },
     EdgeCollection {
         items: Vec<u32>,
+    },
+    /// The points of a sketch at which a pattern puts its copies.
+    PatternPoints {
+        points: Vec<u32>,
     },
     /// The faces a shell removes: face items.
     FaceCollection {
@@ -448,6 +570,9 @@ pub enum Body {
         /// 0 a distance outward, 3 the new diameter; no other seen.
         measure: u8,
         parameter: u32,
+        /// The first two points of the drawing, cm: those of a radius are the centre and the
+        /// middle of the arc.
+        points: Option<[[f64; 3]; 2]>,
     },
     /// The bodies a feature works on: body nodes.
     Bodies {
@@ -477,6 +602,66 @@ pub enum Body {
     LoftSectionPatch {
         section: u32,
         patch: u32,
+    },
+    /// The sets of edges of a sheet metal flange.
+    FlangeSets {
+        sets: Vec<u32>,
+    },
+    /// A contour flange: its inner bend radius.
+    Contour {
+        radius: u32,
+    },
+    /// The chain of a contour flange: its bound, the section the plate starts with and the side
+    /// of the chain its thickness lies on.
+    ContourChain {
+        thickness: u32,
+        bound: u32,
+        section: u32,
+        side: u32,
+    },
+    /// How far a contour flange goes from its sketch, whether against the sketch's normal, and
+    /// whether half of it each way.
+    ContourReach {
+        bound: u32,
+        distance: u32,
+        turned: u32,
+        symmetric: u32,
+    },
+    /// The lines `8ef06c89` a sheet metal fold bends at.
+    FoldLines {
+        lines: Vec<u32>,
+    },
+    /// The stretches a flange runs along.
+    FlangeStretches {
+        stretches: Vec<u32>,
+    },
+    /// One stretch: the item of its edge and its two ends (cm).
+    FlangeStretch {
+        edge: u32,
+        ends: [[f64; 3]; 2],
+    },
+    /// One set: its edges are the items of `edges`.
+    FlangeSet {
+        edges: u32,
+    },
+    /// What a sheet metal flange is made from (FORMAT.md "Sheet metal flange").
+    Flange {
+        height: u32,
+        angle: u32,
+        thickness: u32,
+        edge: u32,
+        /// The nodes between the edge and the corners: the plane is the last that is one.
+        planes: Vec<u32>,
+        /// The corners of the flat part's outline, sketch points on the plane.
+        corners: Vec<u32>,
+        radius: u32,
+        /// Where the bend starts: 1 the inner corner on the edge, 2 the outer one, 3 the bend
+        /// itself, 4 the bend's outside touching it.
+        position: u32,
+        /// Where the height is measured from: 1 the inner corner, 2 the outer one.
+        datum: u32,
+        /// The node the plate of the flange starts with.
+        section: u32,
     },
     /// The copies a pattern does not make: (place along direction 2, place along direction
     /// 1), from 1; a circular pattern has (place, 1).
@@ -572,6 +757,7 @@ impl Record {
             | Body::Circle { sketch, .. }
             | Body::Ellipse { sketch, .. }
             | Body::Spline { sketch, .. }
+            | Body::Offset { sketch, .. }
             | Body::Bound { sketch, .. }
             | Body::TextOutline { sketch, .. }
             | Body::EntityReference { sketch, .. } => Some(sketch),
@@ -999,6 +1185,23 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 reference,
             }
         }
+        OFFSET_CURVE => {
+            let (construction, reference) = r.head_bf()?;
+            let sketch = r.reference()?;
+            let points = r.refs(2)?;
+            r.after_curve_points()?;
+            let source = r.reference()?;
+            let distance = r.f64()?;
+            r.done()?;
+            Body::Offset {
+                sketch,
+                points,
+                source,
+                distance,
+                construction,
+                reference,
+            }
+        }
         ENTITY_ATTRIBUTE => {
             r.skip(14 + lp)?;
             let owner = r.reference()?;
@@ -1006,6 +1209,61 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 owner,
                 entity_number: r.at_end(8)?.u32()?,
             }
+        }
+        BLOCK => {
+            r.head_as()?;
+            r.u32()?;
+            Body::Block { entities: r.refs(8)? }
+        }
+        PLACED_BLOCK => {
+            r.head_bf()?;
+            r.reference()?;
+            let block = r.reference()?;
+            r.reference()?;
+            let (m1, m2) = (r.c.u16()?, r.c.u16()?);
+            let mut matrix = [[0.0; 3]; 3];
+            for j in 0..9 {
+                matrix[j / 3][j % 3] = match (m1 >> j & 1, m2 >> j & 1) {
+                    (1, 0) => 1.0,
+                    (0, 0) => r.f64()?,
+                    (1, _) => -1.0,
+                    _ => 0.0,
+                };
+            }
+            Body::PlacedBlock { block, matrix }
+        }
+        BLOCK_ENTITY => {
+            r.head_bf()?;
+            r.reference()?;
+            Body::BlockEntity {
+                placed: r.refs(2)?,
+                entity: r.reference()?,
+            }
+        }
+        BLOCK_NUMBERS => {
+            r.skip(14)?;
+            let sketch = r.reference()?;
+            let count = r.u32()?;
+            let mut entries = Vec::new();
+            for _ in 0..count {
+                let entry = r.reference()?;
+                r.skip(4)?;
+                entries.push((entry, r.u32()?));
+                r.skip(4)?;
+            }
+            Body::BlockNumbers { sketch, entries }
+        }
+        BLOCK_NUMBER => {
+            r.skip(14)?;
+            let number = r.u32()?;
+            r.skip(4)?;
+            let count = r.u32()?;
+            let mut path = Vec::new();
+            for _ in 0..count {
+                path.push(r.u32()?);
+            }
+            path.push(number);
+            Body::BlockNumber { path }
         }
         PROJECTION_LINK => {
             r.head_a()?;
@@ -1043,18 +1301,36 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 properties: r.refs(2)?,
             }
         }
+        DERIVED_SOLID => {
+            r.head_as()?;
+            r.u32()?;
+            Body::DerivedSolid {
+                body: r.refs(2)?.last().copied().unwrap_or(0),
+            }
+        }
         MIRROR => {
             r.head_as()?;
             r.u32()?;
             r.refs(2)?;
             r.u32()?;
             let features = r.refs(2)?;
+            let plane = r.at_end(4)?.reference()?;
+            let mut tail = Vec::new();
+            if features.is_empty() {
+                let head = 6 + usize::from(r.layout.pattern_body);
+                if (0..head).all(|_| r.reference().is_ok()) && r.skip(1).is_ok() {
+                    while let Ok(x) = r.reference() {
+                        tail.push(x);
+                    }
+                }
+            }
             Body::Mirror {
                 features,
-                plane: r.at_end(4)?.reference()?,
+                plane,
+                tail,
             }
         }
-        RECTANGULAR_PATTERN | CIRCULAR_PATTERN => {
+        RECTANGULAR_PATTERN | CIRCULAR_PATTERN | SKETCH_PATTERN => {
             r.head_as()?;
             r.u32()?;
             r.refs(2)?;
@@ -1130,7 +1406,8 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         }
         OPERATION | EXTENT | REVOLVE_SIDE | REVOLVE_SETTING | CHAMFER_KIND | HOLE_KIND
         | SHELL_SIDE | SWEEP_KIND | SWEEP_ORIENTATION | SWEEP_SETTING | SPLIT_KIND | SPLIT_TOOL
-        | LOFT_CONDITION | LOFT_KIND | COIL_KIND | SCULPT_SIDE => {
+        | LOFT_CONDITION | LOFT_KIND | COIL_KIND | SCULPT_SIDE | PLATE_SIDE
+        | FOLD_POSITION => {
             r.head_b()?;
             r.c.u16()?;
             Body::Enum {
@@ -1153,7 +1430,9 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 direction: three(&v[3..6]),
             }
         }
-        PATCH => Body::Patch,
+        PATCH => Body::Patch {
+            paths: r.head_b().and_then(|_| r.refs(2)).unwrap_or_default(),
+        },
         BOUND | PATH_BOUND => {
             r.head_as()?;
             let mut loops = r.refs(2)?;
@@ -1230,6 +1509,31 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 radius: r.reference()?,
             }
         }
+        FACE_FILLET_SIDES => {
+            r.head_b()?;
+            let first = r.reference()?;
+            let between = r.reference()?;
+            let second = r.reference()?;
+            match (between, r.done()) {
+                (0, Ok(())) => Body::FaceFilletSides {
+                    sides: [first, second],
+                },
+                _ => Body::Undecoded,
+            }
+        }
+        FACE_FILLET_SIDE => {
+            r.head_b()?;
+            match r.refs(2) {
+                Ok(faces) => Body::FaceFilletSide { faces },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        FACE_FILLET_FACE => {
+            r.head_b()?;
+            Body::FaceFilletFace {
+                item: r.reference()?,
+            }
+        }
         EDGE_COLLECTION => {
             r.head_b()?;
             Body::EdgeCollection { items: r.refs(2)? }
@@ -1259,6 +1563,13 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 Err(_) => Body::Undecoded,
             }
         }
+        PATTERN_POINTS => {
+            r.head_b()?;
+            match r.refs(2) {
+                Ok(points) => Body::PatternPoints { points },
+                Err(_) => Body::Undecoded,
+            }
+        }
         NOTES => {
             r.head_b()?;
             match r.refs(2) {
@@ -1269,9 +1580,17 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         // points of the drawn dimension, and at the end what it measures
         SIZE_NOTE => {
             let mut e = r.at_end(5)?;
+            let at = |i: usize| -> Option<f64> {
+                let from = 22 + 8 * i;
+                let bytes = r.c.data.get(from..from + 8)?;
+                let v = f64::from_le_bytes(bytes.try_into().ok()?);
+                (v.abs() < 1e6).then_some(v)
+            };
+            let point = |i: usize| Some([at(i)?, at(i + 1)?, at(i + 2)?]);
             Body::SizeNote {
                 measure: e.c.u8()?,
                 parameter: e.reference()?,
+                points: point(0).zip(point(3)).map(|(a, b)| [a, b]),
             }
         }
         LEFT_OUT_COPIES => {
@@ -1317,6 +1636,92 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 condition,
                 weight,
                 angle,
+            }
+        }
+        CORNER_TIE => {
+            r.head_b()?;
+            Body::FlangeSets { sets: r.refs(2)? }
+        }
+        CONTOUR => Body::Contour { radius: r.at_end(28)?.reference()? },
+        CONTOUR_CHAIN => {
+            r.head_as()?;
+            let [thickness, bound, section] = [r.reference()?, r.reference()?, r.reference()?];
+            // a boolean, the direction, the sheet it is joined to, the bend radius
+            r.skip(16)?;
+            Body::ContourChain { thickness, bound, section, side: r.reference()? }
+        }
+        CONTOUR_REACH => {
+            let mut e = r.at_end(16)?;
+            Body::ContourReach {
+                bound: e.reference()?,
+                distance: e.reference()?,
+                turned: e.reference()?,
+                symmetric: e.reference()?,
+            }
+        }
+        FOLD_LINES => {
+            r.head_b()?;
+            Body::FoldLines { lines: r.refs(2)? }
+        }
+        FLANGE_STRETCHES => {
+            r.head_b()?;
+            Body::FlangeStretches { stretches: r.refs(2)? }
+        }
+        FLANGE_STRETCH => {
+            r.head_b()?;
+            let edge = r.reference()?;
+            let mut point = || Ok::<_, Error>([r.f64()?, r.f64()?, r.f64()?]);
+            Body::FlangeStretch { edge, ends: [point()?, point()?] }
+        }
+        FLANGE_EDGES => {
+            r.head_b()?;
+            Body::FlangeSet {
+                edges: r.reference()?,
+            }
+        }
+        FLANGE => {
+            r.head_as()?;
+            let [height, angle, thickness] = [r.reference()?, r.reference()?, r.reference()?];
+            r.reference()?;
+            // the width of a bend relief
+            r.reference()?;
+            let edge = r.reference()?;
+            // the body stands here in older files; the list of the corners ends the nodes
+            let mut planes = Vec::new();
+            let corners = loop {
+                let word = r.u32()?;
+                if word == 0x3000_0002 {
+                    let n = r.u32()? as usize;
+                    r.skip(8)?;
+                    if n > 64 {
+                        return err(format!("{n} corners"));
+                    }
+                    break (0..n).map(|_| r.reference()).collect::<Result<_, _>>()?;
+                }
+                if planes.len() == 8 {
+                    return err("the corners of the flange were not found".to_string());
+                }
+                planes.push(word & 0x7FFF_FFFF);
+            };
+            r.reference()?;
+            let radius = r.reference()?;
+            r.reference()?;
+            let (position, datum) = (r.u32()?, r.u32()?);
+            r.skip(1)?;
+            r.reference()?;
+            r.reference()?;
+            let section = r.reference()?;
+            Body::Flange {
+                height,
+                angle,
+                thickness,
+                edge,
+                planes,
+                corners,
+                radius,
+                position,
+                datum,
+                section,
             }
         }
         LOFT_SECTION_PATCH => {
@@ -1618,6 +2023,8 @@ pub struct Model<'a> {
     /// node number -> message
     pub failed: BTreeMap<u32, String>,
     unnamed: BTreeSet<String>,
+    /// Placed block of a sketch -> its curves, as curves of that sketch.
+    block_curves: BTreeMap<u32, Vec<u32>>,
 }
 
 impl<'a> Model<'a> {
@@ -1627,6 +2034,76 @@ impl<'a> Model<'a> {
             .iter()
             .find(|n| n.type_id == type_id)
             .map(|n| n.data.as_slice())
+    }
+
+    /// The sketch of the open curves that the profile `patch` was closed from, and the
+    /// identifier of the body in the store of sketch curves that is the closed outline
+    /// (FORMAT.md "Profiles closed at the solid").
+    pub fn closed_from_open(&self, patch: u32) -> Option<(u32, i32)> {
+        let reader = |number: u32, type_id: &str| {
+            let node = self.raw.get((number as usize).checked_sub(1)?)?;
+            (node.type_id == type_id).then(|| Reader::new(&node.data, self.layout))
+        };
+        let bound = |r: &mut Reader| -> Result<(u32, [u32; 2]), Error> {
+            r.head_as()?;
+            for _ in 0..3 {
+                r.refs(2)?;
+            }
+            r.skip(8)?;
+            Ok((r.reference()?, [r.reference()?, r.reference()?]))
+        };
+        let (sketch, _) = self
+            .raw
+            .iter()
+            .filter(|n| n.type_id == OPEN_BOUND)
+            .filter_map(|n| bound(&mut Reader::new(&n.data, self.layout)).ok())
+            .find(|(_, patches)| patch != 0 && patches[1] == patch)?;
+        let Body::Patch { paths } = &self.get_as(patch, PATCH)?.body else {
+            return None;
+        };
+        let &[path] = paths.as_slice() else {
+            return None;
+        };
+        let mut r = reader(path, PATH)?;
+        r.head_b().ok()?;
+        let body = r.reference().ok()?;
+        let node = reader(body, crate::brep::BODY_NODE)?;
+        let (_, _, id) = crate::layouts::body_descriptor(node.c.data)?;
+        (self.type_of(sketch) == Some(SKETCH)).then_some((sketch, id))
+    }
+
+    /// The body of curves that is the outline of a loft's section (FORMAT.md "Loft").
+    pub fn section_outline(&self, section: u32) -> Option<i32> {
+        let reader = |number: u32, type_id: &str| {
+            let node = self.raw.get((number as usize).checked_sub(1)?)?;
+            (node.type_id == type_id).then(|| Reader::new(&node.data, self.layout))
+        };
+        let mut r = reader(section, LOFT_SECTION)?;
+        r.head_b().ok()?;
+        let node = reader(r.reference().ok()?, crate::brep::BODY_NODE)?;
+        Some(crate::layouts::body_descriptor(node.c.data)?.2)
+    }
+
+    /// The sketch and the loops of the open curves a rib is drawn with; `patch`: its profile of
+    /// the curves as drawn (FORMAT.md "Rib").
+    pub fn open_curves(&self, patch: u32) -> Option<(u32, Vec<u32>)> {
+        let bound = |r: &mut Reader| -> Result<(u32, u32, Vec<u32>), Error> {
+            r.head_as()?;
+            let mut loops = Vec::new();
+            for _ in 0..3 {
+                loops.extend(r.refs(2)?);
+            }
+            r.skip(8)?;
+            Ok((r.reference()?, r.reference()?, loops))
+        };
+        let (sketch, _, mut loops) = self
+            .raw
+            .iter()
+            .filter(|n| n.type_id == OPEN_BOUND)
+            .filter_map(|n| bound(&mut Reader::new(&n.data, self.layout)).ok())
+            .find(|(_, drawn, _)| patch != 0 && *drawn == patch)?;
+        loops.retain(|&l| self.type_of(l) == Some(LOOP));
+        (self.type_of(sketch) == Some(SKETCH)).then_some((sketch, loops))
     }
 
     pub fn new(raw: &'a [RawNode], layout: &'a Layout) -> Self {
@@ -1663,11 +2140,41 @@ impl<'a> Model<'a> {
             records,
             failed,
             unnamed,
+            block_curves: BTreeMap::new(),
         };
         if !layout.bound_sketch {
             model.sketches_of_bounds();
         }
+        model.draw_blocks();
         model
+    }
+
+    /// Adds the entities of the placed sketch blocks to the sketches they are placed in, under
+    /// node numbers after the file's own.
+    fn draw_blocks(&mut self) {
+        let added = crate::blocks::added(self, self.raw.len() as u32 + 1);
+        for (sketch, new) in added.entities {
+            if let Some(Some(Record { body: Body::Sketch { entities, .. }, .. })) =
+                self.records.get_mut(sketch as usize - 1)
+            {
+                entities.extend(new);
+            }
+        }
+        for r in self.records.iter_mut().flatten() {
+            if let Body::Constraint { items, .. } = &mut r.body {
+                for item in items {
+                    *item = *added.named.get(item).unwrap_or(item);
+                }
+            }
+        }
+        self.block_curves = added.curves;
+        self.records.extend(added.records.into_iter().map(Some));
+    }
+
+    /// The curves of the sketch that a sketch block placed in it stands for; none when they are
+    /// not carried over.
+    pub fn block_curves(&self, placed: u32) -> Option<&[u32]> {
+        self.block_curves.get(&placed).map(Vec::as_slice)
     }
 
     /// The sketch of each bound that does not name it: the one its loops' pieces are in, when
@@ -1710,12 +2217,17 @@ impl<'a> Model<'a> {
     }
 
     pub fn type_of(&self, number: u32) -> Option<&'a str> {
-        Some(
-            self.raw
-                .get((number as usize).checked_sub(1)?)?
-                .type_id
-                .as_str(),
-        )
+        let i = (number as usize).checked_sub(1)?;
+        match self.raw.get(i) {
+            Some(n) => Some(n.type_id.as_str()),
+            // an entity of a placed sketch block
+            None => {
+                let id = self.records.get(i)?.as_ref()?.type_id.as_str();
+                [POINT, LINE, CIRCLE, ELLIPSE, FIT_SPLINE, CURVE, ENTITY_ATTRIBUTE]
+                    .into_iter()
+                    .find(|&t| t == id)
+            }
+        }
     }
 
     /// Whether a feature node is switched off: bit 0x4 of the flags of its header A
@@ -1880,10 +2392,26 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 79] = [
+        const KNOWN: [&str; 101] = [
+            BLOCK_ENTITY,
+            BLOCK,
+            PLACED_BLOCK,
+            BLOCK_NUMBERS,
+            BLOCK_NUMBER,
+            FLANGE_STRETCHES,
+            FLANGE_STRETCH,
+            CONTOUR,
+            CONTOUR_CHAIN,
+            CONTOUR_REACH,
+            FOLD_LINES,
+            FOLD_POSITION,
+            CORNER_TIE,
+            FLANGE_EDGES,
+            FLANGE,
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
+            OFFSET_CURVE,
             LOFT_SECTIONS,
             LOFT_SECTION,
             LOFT_SECTION_PATCH,
@@ -1892,6 +2420,7 @@ impl<'a> Model<'a> {
             SPLIT_KIND,
             SPLIT_TOOL,
             SPLIT_SIDE,
+            PLATE_SIDE,
             SPLIT_BODY,
             SCULPT_TOOLS,
             SCULPT_TOOL,
@@ -1910,6 +2439,8 @@ impl<'a> Model<'a> {
             NOTES,
             RECTANGULAR_PATTERN,
             CIRCULAR_PATTERN,
+            SKETCH_PATTERN,
+            PATTERN_POINTS,
             INT_PARAMETER,
             INT_LINK,
             EDGE_DIRECTION,
@@ -1949,6 +2480,9 @@ impl<'a> Model<'a> {
             ENTITY_REFERENCE,
             FILLET_SETS,
             FILLET_SET,
+            FACE_FILLET_SIDES,
+            FACE_FILLET_SIDE,
+            FACE_FILLET_FACE,
             EDGE_COLLECTION,
             EDGE_ITEM,
             EDGE_ID,
@@ -2088,6 +2622,34 @@ mod tests {
             if features[..] == [12]
                 && head[..] == [233, 260, 258, 246, 234, 247]
                 && tail[..] == [0, 0, 0, 242, 244, 237, 236, 245, 0]));
+    }
+
+    /// Solids of a derived assembly, of `AV6_M.ipt` and `X95_corner_cube.ipt`: the body is the
+    /// last reference, alone or after two others.
+    #[test]
+    fn reads_the_body_of_a_derived_solid() {
+        let read = |year, hex: &str| {
+            let n = node(DERIVED_SOLID, &hex.replace(' ', ""));
+            let layout = Layout::for_year(year);
+            let mut r = Reader::new(&n.data, &layout);
+            decode(DERIVED_SOLID, &mut r).unwrap()
+        };
+        assert!(matches!(
+            read(
+                2019,
+                "00000000490035000080006200000300008015000000fd0800000000000002000030010000000100\
+                 00000000000009000080000000000500000031003100360037003000"
+            ),
+            Some(Body::DerivedSolid { body: 9 })
+        ));
+        assert!(matches!(
+            read(
+                2012,
+                "000000005f005d00008000620000030000801f0000004200000000000000020000300300000003000000\
+                 000000001c0000802300008009000080000000000e000000300030003000310031003400"
+            ),
+            Some(Body::DerivedSolid { body: 9 })
+        ));
     }
 
     /// A number that is its own offset by chance stays: the 50 before the entities of the
@@ -2327,9 +2889,22 @@ mod tests {
         ] {
             assert_eq!(
                 body(SIZE_NOTE, hex),
-                Some(Body::SizeNote { measure, parameter })
+                Some(Body::SizeNote { measure, parameter, points: None })
             );
         }
+        // the radius of the bend that joins two plates, `Swing Arm - Right.ipt`
+        let bend = "00000000dcd702000030020000000200000000000010c4f5285c8fc2e53f989999999999c93f\
+                    9a9999999999c93fc4f5285c8fc2e53f8ea54ce15253d13f15e899708d8cc03f14826375c4f5\
+                    285c8fc2e53f989999999999c93f9a9999999999c93f0275010080";
+        let Some(Body::SizeNote { measure: 2, parameter: 373, points: Some([centre, middle]) }) =
+            body(SIZE_NOTE, bend)
+        else {
+            panic!("not read");
+        };
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
+        let half = 0.1 * std::f64::consts::FRAC_1_SQRT_2;
+        assert!(near(centre, [0.68, 0.2, 0.2]));
+        assert!(near(middle, [0.68, 0.2 + half, 0.2 - half]));
     }
 
     /// The list of sections, one section and the node that ties it to its patch, from
@@ -2503,6 +3078,126 @@ mod tests {
                 Body::SculptTool { surface: 0x10e, side: first }
             );
         }
+    }
+
+    /// `ClaseZzzzzipt.ipt`: a plate half on each side of its sketch.
+    #[test]
+    fn the_side_of_a_sheet_metal_plate() {
+        let data = "00000000d50300000000000202000000000003000080a5000000ffffffffbd0b000002000200";
+        let raw = [node(PLATE_SIDE, data)];
+        let layout = Layout::for_year(2026);
+        let m = Model::new(&raw, &layout);
+        assert!(m.failed.is_empty(), "{:?}", m.failed);
+        assert_eq!(m.get(1).map(|r| &r.body), Some(&Body::Enum { value: 2 }));
+        assert!(crate::kinds::is_plate("c65f5855"));
+        assert!(!crate::kinds::is_plate("f258f74c"));
+    }
+
+    /// `CE-8.2.2-01-001.ipt`: a flange on three edges, 90 degrees, bent inside the edges.
+    #[test]
+    fn a_sheet_metal_flange() {
+        let read = |kind: &str, data: &str| {
+            let raw = [node(kind, data)];
+            let layout = Layout::for_year(2026);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{:?}", m.failed);
+            m.get(1).map(|r| r.body.clone()).unwrap()
+        };
+        let flange = "00000000a50c00000000000200000000000003000080d0000000bd0b00009a0000809b0000805e000080\
+                      990000807a00008092000080a40000800000000002000030040000000400000010000000a9000080\
+                      aa000080ab000080ac000080940000809c0000809f000080020000000200000001bf000080bb0000\
+                      80ba000080000000000000000098000080a200008000000000";
+        assert_eq!(
+            read(FLANGE, flange),
+            Body::Flange {
+                height: 154,
+                angle: 155,
+                thickness: 94,
+                edge: 146,
+                planes: vec![164, 0],
+                corners: vec![169, 170, 171, 172],
+                radius: 156,
+                position: 2,
+                datum: 2,
+                section: 186,
+            }
+        );
+        let sets = "00000000cf0c00000000000000000000000003000080ef000000ffffffffbd0b0000020000300100\
+                    00000100000010000000c7000080";
+        assert_eq!(read(CORNER_TIE, sets), Body::FlangeSets { sets: vec![199] });
+        let set = "00000000e30c00000000000000000000000003000080f7000000ffffffffbd0b0000c1000080";
+        assert_eq!(read(FLANGE_EDGES, set), Body::FlangeSet { edges: 193 });
+        // `CE-3.1.2.ipt`, Plate4: 30 mm short of each end of an edge of 299 mm
+        let list = "00000000391900000000000000000000000003000080fd010000ffffffffbd0b0000020000300100\
+                    00000100000010000000bb010080";
+        assert_eq!(read(FLANGE_STRETCHES, list), Body::FlangeStretches { stretches: vec![443] });
+        let one = "00000000311900000000000200000000000003000080fa010000ffffffffbd0b0000810100800000\
+                   0000000000009a9999999999a93f6666666666e63a4000000000000000009a9999999999a93fffff\
+                   ffffffff0740";
+        let Body::FlangeStretch { edge: 385, ends } = read(FLANGE_STRETCH, one) else {
+            panic!("no stretch");
+        };
+        assert!((ends[0][2] - 26.9).abs() < 1e-9 && (ends[1][2] - 3.0).abs() < 1e-9, "{ends:?}");
+        assert!(crate::kinds::is_bend_or_corner("f258f74c"));
+        assert!(!crate::kinds::is_bend_or_corner("c65f5855"));
+    }
+
+    /// `CDROM Bracket 02.ipt` and `XY Motor Holder.ipt`: the chain of a contour flange, its
+    /// bend radius, how far it goes.
+    #[test]
+    fn a_sheet_metal_contour_flange() {
+        let read = |kind: &str, data: &str| {
+            let raw = [node(kind, data)];
+            let layout = Layout::for_year(2020);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{:?}", m.failed);
+            m.get(1).map(|r| r.body.clone()).unwrap()
+        };
+        let chain = "00000000060d000000000002000003000080f6010000ffffffff1d0000804a0000806200008064000080\
+                     3400008000000000000000009001008091010080ac010080";
+        assert_eq!(
+            read(CONTOUR_CHAIN, chain),
+            Body::ContourChain { thickness: 29, bound: 74, section: 98, side: 400 }
+        );
+        let older = "00000000190d000000000002000003000080fe0100006b0000801d000080680000804f0000806e000080\
+                     650000806900008027000080560000806c0000800101016f00008000";
+        assert_eq!(read(CONTOUR, older), Body::Contour { radius: 101 });
+        let newer = "000000008504000000000002000003000080d2000000ffffffff930000805f0000808e00008085000080\
+                     f9010080880000808f000080680000806e000080900000800101019100008000";
+        assert_eq!(read(CONTOUR, newer), Body::Contour { radius: 136 });
+        let reach = "000000006204000000000002000003000080be000000040000000300000000000000000000008600008085\
+                     0000805f000080000000008400008000000000000000005b000080800000808100008082000080";
+        assert_eq!(
+            read(CONTOUR_REACH, reach),
+            Body::ContourReach { bound: 91, distance: 128, turned: 129, symmetric: 130 }
+        );
+    }
+
+    /// `New frame.ipt` (2020) and `V5 Shooter Frame Side Connector P1.ipt` (2014): the line a
+    /// fold bends at, and that it is the middle of the bend; `RT 01.01.02.ipt`: its start.
+    #[test]
+    fn a_sheet_metal_fold() {
+        let read = |year: u32, kind: &str, data: &str| {
+            let raw = [node(kind, data)];
+            let layout = Layout::for_year(year);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{:?}", m.failed);
+            m.get(1).map(|r| r.body.clone()).unwrap()
+        };
+        let lines = "000000001c2900000000000000000300008088020000ffffffff02000030010000000100000000000000\
+                     69010080";
+        assert_eq!(read(2020, FOLD_LINES, lines), Body::FoldLines { lines: vec![361] });
+        let lines = "00000000df1d000000000000000003000080b501000002000030010000000100000000000000c5000080";
+        assert_eq!(read(2014, FOLD_LINES, lines), Body::FoldLines { lines: vec![197] });
+        let middle = "000000006229000000000002020003000080a6020000ffffffff05000000";
+        assert_eq!(read(2020, FOLD_POSITION, middle), Body::Enum { value: 0 });
+        let start = "00000000095b000000000002020003000080ce010000ffffffff05000100";
+        assert_eq!(read(2020, FOLD_POSITION, start), Body::Enum { value: 1 });
+        assert!(crate::kinds::is_fold("e8ff374c"));
+        // `back.ipt` (2015): the path a Bend Part bends at
+        let lines = "00000000c602000000000000000003000080b00000000200003001000000010000000000000086000080";
+        assert_eq!(read(2015, PATCH, lines), Body::Patch { paths: vec![134] });
+        assert!(crate::kinds::is_bend_part("07bf96d3"));
     }
 
     #[test]

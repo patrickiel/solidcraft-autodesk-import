@@ -7,16 +7,24 @@ pub fn is_surface(class: &str) -> bool {
     class == "798f4de3"
 }
 
+const PLATE: &str = "sheet metal plate";
+const FOLD: &str = "fold";
+const BEND_PART: &str = "bend part";
+const UNFOLD: &str = "unfold";
+const REFOLD: &str = "refold";
+const BEND: &str = "sheet metal bend";
+const CORNER: &str = "sheet metal corner";
+
 /// By the class of the entry's label (its first four bytes). A kind may have several.
 const CLASSES: &[(&str, &str)] = &[
-    ("c65f5855", "sheet metal plate"),
-    ("f258f74c", "sheet metal bend"),
-    ("7f588068", "sheet metal corner"),
-    ("82df989f", "sheet metal corner"),
+    ("c65f5855", PLATE),
+    ("f258f74c", BEND),
+    ("7f588068", CORNER),
+    ("82df989f", CORNER),
     ("aaf21093", "flat pattern"),
-    ("1a406611", "unfold"),
-    ("e9a3cc35", "refold"),
-    ("e8ff374c", "fold"),
+    ("1a406611", UNFOLD),
+    ("e9a3cc35", REFOLD),
+    ("e8ff374c", FOLD),
     ("852f6bb0", "hem"),
     ("9fc54604", "rip"),
     ("63ce09fa", "contour roll"),
@@ -29,8 +37,8 @@ const CLASSES: &[(&str, &str)] = &[
     ("af008b80", "lofted surface"),
     ("9ef02ca8", "offset surface"),
     ("0b0f6588", "ruled surface"),
-    ("cd6c55f1", "derived surface"),
-    ("790289ff", "derived surface"),
+    ("cd6c55f1", DERIVED_SURFACE),
+    ("790289ff", DERIVED_SURFACE),
     ("8fbf948a", "boundary patch"),
     ("9f738eba", "boundary patch"),
     ("608ba39e", "stitch"),
@@ -61,7 +69,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("3f7100f9", "chamfer"),
     ("1a7d751f", "hole"),
     ("12963cb8", "shell"),
-    ("07bf96d3", "bend part"),
+    ("07bf96d3", BEND_PART),
     ("e99f832b", "move body"),
     ("336723c0", "combine"),
     ("5bb87e87", "pattern of a solid"),
@@ -87,6 +95,8 @@ const HUB_KEYWAY: &str = "hub keyway";
 const COIL: &str = "da1419b4";
 const FACE_DRAFT: &str = "0009faf4";
 const SPLIT: &str = "baa87183";
+/// Its steps in the history go with what it was derived from.
+pub const DERIVED_SURFACE: &str = "derived surface";
 /// The class of a label that holds none (older and converted files).
 const NONE: &str = "00000000";
 
@@ -96,7 +106,7 @@ const ENTRIES: &[(&str, &str)] = &[
     ("27ecb60f", "derived assembly"),
     ("ec2d4c66", "imported mesh"),
     ("c098d3cf", "iFeature"),
-    ("a37b053c", "sketch driven pattern"),
+    (crate::nodes::SKETCH_PATTERN, "sketch driven pattern"),
     ("39ddc933", "finishes"),
     ("cadc79f0", "A-side definition"),
     ("220226d5", "sketch blocks"),
@@ -137,6 +147,35 @@ pub fn is_spur_gear(class: &str) -> bool {
 /// Whether the class is that of the generator of keyways in shafts.
 pub fn is_shaft_keyway(class: &str) -> bool {
     look(CLASSES, class) == Some(SHAFT_KEYWAY)
+}
+
+/// Whether the class is that of a sheet metal fold.
+pub fn is_fold(class: &str) -> bool {
+    look(CLASSES, class) == Some(FOLD)
+}
+
+/// Is the class of a feature that of a Bend Part, a body bent at a line of a sketch?
+pub fn is_bend_part(class: &str) -> bool {
+    look(CLASSES, class) == Some(BEND_PART)
+}
+
+/// Whether the class is that of a sheet unfolded (true) or folded back (false).
+pub fn unfolds(class: &str) -> Option<bool> {
+    match look(CLASSES, class) {
+        Some(UNFOLD) => Some(true),
+        Some(REFOLD) => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether the class is that of a sheet metal plate.
+pub fn is_plate(class: &str) -> bool {
+    look(CLASSES, class) == Some(PLATE)
+}
+
+/// Whether the class is that of the bend or the corner that Inventor lists beside a flange.
+pub fn is_bend_or_corner(class: &str) -> bool {
+    matches!(look(CLASSES, class), Some(BEND | CORNER))
 }
 
 /// Whether the class is that of the direct edit that scales bodies.
@@ -187,6 +226,13 @@ mod tests {
         assert_eq!(name(NONE, feature, &coil), "coil");
         assert_eq!(name(NONE, feature, &coil[..3]), "node type 90874d91");
         assert_eq!(name("0d87bd7b", feature, &coil), "class 0d87bd7b");
+    }
+
+    #[test]
+    fn a_sheet_is_unfolded_or_folded_back() {
+        assert_eq!(unfolds("1a406611"), Some(true));
+        assert_eq!(unfolds("e9a3cc35"), Some(false));
+        assert_eq!(unfolds("e8ff374c"), None);
     }
 
     #[test]

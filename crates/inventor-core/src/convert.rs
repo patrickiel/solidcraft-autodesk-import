@@ -6,13 +6,15 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::brep::{Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
+use crate::brep::{self, Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
 use crate::drill::{self, Bodies, Start};
 use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
 use crate::gear::Teeth;
+use crate::chained;
+use crate::joining;
 use crate::keyway;
 use crate::kinds;
 use crate::lean;
@@ -22,7 +24,7 @@ use crate::nodes::{self as n, Body, Model, Placed, Record};
 use crate::placing::{self, Amount};
 use crate::regions::{self, Piece};
 use crate::sculpt::{self, Tool};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 /// Why a feature or sketch cannot be converted, in words fit for the loss report.
 type Reason = String;
@@ -48,8 +50,217 @@ fn face_axes(normal: [i64; 3]) -> Option<(V3, V3)> {
     })
 }
 
+/// The one row or grid that the places `steps` make together with the original at (0, 0), which
+/// is its first corner: the step along each direction and how many stand along it, the original
+/// included. None when they are no such grid, or there is no copy.
+fn grid_of(steps: &[V2]) -> Option<Vec<(V2, u32)>> {
+    const NEAR: f64 = 1e-4;
+    let close = |a: V2, b: V2| hypot(a[0] - b[0], a[1] - b[1]) < NEAR;
+    let mut places: Vec<V2> = vec![[0.0, 0.0]];
+    for &s in steps {
+        if !places.iter().any(|&p| close(p, s)) {
+            places.push(s);
+        }
+    }
+    let mut by_length = places[1..].to_vec();
+    by_length.sort_by(|a, b| hypot(a[0], a[1]).total_cmp(&hypot(b[0], b[1])));
+    let first = *by_length.first()?;
+    let long = hypot(first[0], first[1]);
+    let off = |p: V2| (first[0] * p[1] - first[1] * p[0]).abs() / long;
+    let second = by_length.iter().copied().find(|&p| off(p) > NEAR);
+    let mut rows = Vec::new();
+    for step in [Some(first), second].into_iter().flatten() {
+        // the last place on the line of this step says how many stand along it
+        // (each is sought from the one before it, so that rounding does not add up)
+        let mut count = 2u32;
+        let mut last = step;
+        while let Some(&at) = places
+            .iter()
+            .find(|&&p| close(p, mul2(last, f64::from(count) / f64::from(count - 1))))
+        {
+            last = at;
+            count += 1;
+        }
+        // the farthest place gives the step with the least rounding
+        rows.push((mul2(last, 1.0 / f64::from(count - 1)), count));
+    }
+    let along = |i: usize| rows.get(i).copied().unwrap_or(([0.0, 0.0], 1));
+    let ((a, m), (b, n)) = (along(0), along(1));
+    let whole = places.len() == (m as usize).checked_mul(n as usize)?
+        && (0..m).all(|i| {
+            (0..n).all(|j| {
+                let (i, j) = (f64::from(i), f64::from(j));
+                let at = [i * a[0] + j * b[0], i * a[1] + j * b[1]];
+                places.iter().any(|&p| close(p, at))
+            })
+        });
+    whole.then_some(rows)
+}
+
+fn mul2(v: V2, by: f64) -> V2 {
+    [v[0] * by, v[1] * by]
+}
+
+/// The length of a vector.
+fn long(a: V3) -> f64 {
+    dot(a, a).sqrt()
+}
+
 fn unit(a: V3) -> R<V3> {
     geom::unit(a).ok_or_else(|| "a direction of length zero".to_string())
+}
+
+/// Where a line lies on a sheet.
+struct SheetSide {
+    /// The way out of the face it lies on.
+    out: V3,
+    /// Whether that face is on the sheet's front.
+    front: bool,
+    /// mm
+    thick: f64,
+    /// A corner of the front that stays where it is, and the way out of it there.
+    known: Option<(V3, V3)>,
+    /// A point inside the face.
+    point: Option<V3>,
+    /// The corners of the bodies after the feature.
+    after: Vec<V3>,
+}
+
+/// The way out of the solid at a flat face.
+fn flat_side(s: &Solid, f: &brep::Face) -> Option<V3> {
+    match s.surfaces[f.surface] {
+        Surface::Plane { normal, .. } => Some(if f.forward { normal } else { mul(normal, -1.0) }),
+        _ => None,
+    }
+}
+
+/// The way out of the solid at the point `at` of a flat or round face.
+fn way_out(s: &Solid, f: &brep::Face, at: V3) -> Option<V3> {
+    match s.surfaces[f.surface] {
+        Surface::Cone { centre, axis, sine, cosine, .. } if sine.abs() < 1e-9 => {
+            let d = sub(at, centre);
+            let d = unit(sub(d, mul(axis, dot(d, axis)))).ok()?;
+            Some(if f.forward == (cosine > 0.0) { d } else { mul(d, -1.0) })
+        }
+        _ => flat_side(s, f),
+    }
+}
+
+/// The edges of a face.
+fn edges_of(f: &brep::Face) -> impl Iterator<Item = usize> + '_ {
+    f.loops.iter().flat_map(|l| match l {
+        brep::Loop::Edges(edges) => edges.as_slice(),
+        _ => &[],
+    }).map(|e| e.0)
+}
+
+/// The corners of a face.
+fn corners_of(s: &Solid, f: &brep::Face) -> Vec<V3> {
+    edges_of(f).flat_map(|e| [s.points[s.edges[e].start], s.points[s.edges[e].end]]).collect()
+}
+
+/// Whether the line parts the flat face: corners of it lie on both sides.
+fn crosses(s: &Solid, f: &brep::Face, start: V3, along: V3) -> bool {
+    let Some(out) = flat_side(s, f) else {
+        return false;
+    };
+    let aside = cross(out, along);
+    let off = |p: &V3| dot(sub(*p, start), aside);
+    let points = corners_of(s, f);
+    points.iter().any(|p| off(p) > 1e-4) && points.iter().any(|p| off(p) < -1e-4)
+}
+
+/// The faces that go on smoothly from the face `from`: that side of a sheet.
+fn smoothly_joined(s: &Solid, from: usize) -> HashSet<usize> {
+    let mut seen = HashSet::from([from]);
+    let mut next = vec![from];
+    while let Some(i) = next.pop() {
+        for e in edges_of(&s.faces[i]) {
+            let at = s.inner[e][1];
+            let Some(out) = way_out(s, &s.faces[i], at) else {
+                continue;
+            };
+            for (j, f) in s.faces.iter().enumerate() {
+                if !seen.contains(&j)
+                    && edges_of(f).any(|x| x == e)
+                    && way_out(s, f, at).is_some_and(|o| dot(o, out) > 1.0 - 1e-6)
+                {
+                    seen.insert(j);
+                    next.push(j);
+                }
+            }
+        }
+    }
+    seen
+}
+
+/// Whether the edge through `at` runs along `along` when the sheet's face on the side `out`
+/// is walked round with the face on the left.
+fn along_the_sheet(solids: &[Solid], at: V3, along: V3, out: V3) -> Option<bool> {
+    solids.iter().find_map(|s| {
+        s.faces.iter().find_map(|f| {
+            let Surface::Plane { normal, .. } = s.surfaces[f.surface] else {
+                return None;
+            };
+            let normal = if f.forward { normal } else { mul(normal, -1.0) };
+            if dot(normal, out) < 1.0 - 1e-6 {
+                return None;
+            }
+            f.loops.iter().find_map(|l| {
+                let brep::Loop::Edges(edges) = l else {
+                    return None;
+                };
+                edges.iter().find_map(|&(e, forward)| {
+                    let (a, b) = (s.points[s.edges[e].start], s.points[s.edges[e].end]);
+                    let runs = unit(sub(b, a)).ok()?;
+                    let off = sub(at, mul(add(a, b), 0.5));
+                    (long(off) < 1e-4 && dot(runs, along).abs() > 1.0 - 1e-6)
+                        .then(|| (dot(runs, along) > 0.0) == forward)
+                })
+            })
+        })
+    })
+}
+
+/// How much longer the edge of the sheet that ends in `end`, going on towards `onwards`, was
+/// before a bend took its end: up to where the sheet's outer sides on both sides of the bend
+/// meet. 0 when no bend starts there.
+fn taken_by_a_bend(solids: &[Solid], end: V3, onwards: V3, thick: f64) -> f64 {
+    let arc = |s: &Solid, e: &brep::Edge| match s.curves[e.curve] {
+        Curve::Ellipse { centre, normal, radius, ratio, .. } if (ratio - 1.0).abs() < 1e-9 => {
+            Some((centre, normal, radius))
+        }
+        _ => None,
+    };
+    let near = |a: V3, b: V3| long(sub(a, b)) < 1e-4;
+    let taken = solids.iter().find_map(|s| {
+        s.edges.iter().find_map(|e| {
+            let (centre, normal, radius) = arc(s, e)?;
+            let (a, b) = (s.points[e.start], s.points[e.end]);
+            let far = if near(a, end) {
+                b
+            } else if near(b, end) {
+                a
+            } else {
+                return None;
+            };
+            let smooth = dot(sub(end, centre), onwards).abs() < 1e-4 && dot(normal, onwards).abs() < 1e-6;
+            let chord = sub(far, end);
+            if !smooth || dot(chord, onwards) < 1e-6 || long(chord) >= 2.0 * radius {
+                return None;
+            }
+            // the bend's outer side: this one, or the one the sheet's thickness outside it
+            let outside = s.edges.iter().filter_map(|o| arc(s, o)).any(|(c, n, r)| {
+                let off = sub(c, centre);
+                (r - radius - thick).abs() < 1e-4
+                    && dot(n, normal).abs() > 1.0 - 1e-6
+                    && long(sub(off, mul(normal, dot(off, normal)))) < 1e-4
+            });
+            let outer = if outside { radius + thick } else { radius };
+            Some(outer * (long(chord) / (2.0 * radius)).asin().tan())
+        })
+    });
+    taken.unwrap_or(0.0)
 }
 
 /// The angle (radians) at which a whole circle is picked: away from angle 0, where SolidCraft
@@ -143,8 +354,12 @@ struct SketchState {
     free: HashMap<u32, Rc<Flat>>,
     /// ids of the origin axes projected into the sketch
     axis_ids: HashSet<String>,
+    /// Projected lines drawn further than their own two points (`reach`).
+    reached: HashSet<String>,
     /// outline of a text (its node number) -> its curves end to end, in stored mm
     outlines: HashMap<u32, Vec<Piece>>,
+    /// The loops of the profile, in stored mm, where the sketch was made of them alone.
+    given: Vec<regions::Loop>,
 }
 
 impl SketchState {
@@ -178,6 +393,15 @@ enum Kind {
     Coil,
     /// a profile sunk into a face or raised from it
     Emboss,
+    /// a profile of sheet metal, as thick as the sheet
+    Plate,
+    /// a sheet bent at a line drawn on it
+    Fold,
+    BendPart,
+    /// The bend that joins two plates drawn apart.
+    JoiningBend,
+    Unfold,
+    Refold,
     Fillet,
     Chamfer,
     Mirror,
@@ -203,6 +427,8 @@ enum Kind {
     DeleteFaces,
     MoveFaces,
     OffsetFaces,
+    Thicken,
+    Rib,
     /// bodies joined, cut or intersected
     Combine,
     /// what lies on one side of a surface taken off a body
@@ -292,6 +518,10 @@ struct Point {
     reference: bool,
 }
 
+/// How far (mm) a spline the file keeps in place of a sketch curve may lie from that curve and
+/// still be drawn: the tolerance of an approximated face of the stored solid.
+const NEAR_SPLINE: f64 = 0.01;
+
 /// An ellipse or spline of a sketch as it is drawn: in stored cm.
 struct FreeCurve<'a> {
     /// its sketch points: the ends first, then points on it
@@ -302,7 +532,9 @@ struct FreeCurve<'a> {
     /// what it is called in a loss item
     what: &'static str,
     /// what is not kept of it although it is drawn exactly
-    note: Option<&'static str>,
+    note: Option<String>,
+    /// The mm it can be off the true curve: the file keeps only a spline near that one.
+    near: f64,
     construction: bool,
     projected: bool,
 }
@@ -345,6 +577,9 @@ pub(crate) struct Converter<'a> {
     /// Body node -> the name of the body in the output, for the bodies a step that is
     /// carried over has made and no later step has joined to another.
     body_names: HashMap<u32, String>,
+    /// Edges of the file's bodies that the ones built here do not have, because the faces on
+    /// their two sides are one there: where a contour flange starts at the sheet.
+    seams: Vec<[V3; 2]>,
     /// Every name given to a body so far.
     body_names_used: HashSet<String>,
     /// The body nodes that the features so far (carried over or not) name or bring in.
@@ -361,6 +596,9 @@ pub(crate) struct Converter<'a> {
     /// The `index` of each split that left the solid as it was in the file (the history
     /// kept with the stored solid proves it): it is not carried over.
     inert: &'a HashSet<u32>,
+    /// The features lost in a conversion before this one that left every solid as it was
+    /// (their `index`), and why they were lost: they stay out.
+    idle: HashMap<u32, String>,
     labels: HashMap<u32, String>,
     /// owner -> (class of its label, the entries below it in the browser)
     tree: HashMap<u32, (String, Vec<u32>)>,
@@ -385,10 +623,17 @@ pub(crate) struct Converter<'a> {
     built: Vec<(u32, Built)>,
     /// feature node number -> the names of the features it became
     made: HashMap<u32, Vec<String>>,
+    /// The face ids (their `index`) of pieces of a body that a feature took away whole.
+    faces_gone: HashSet<u32>,
+    /// The names of the faces that were left of such a piece as an open surface, where no face
+    /// of the piece that stays has them.
+    faces_left: Vec<FaceName>,
     /// running bounding box of the body
     body: Option<[V3; 2]>,
     /// a feature that shapes the body was lost
     unfaithful: bool,
+    /// The body counts as the one the file had only by the proof that a lost feature left it so.
+    on_proof: bool,
     angle_params: HashSet<u32>,
     /// parameter node number -> emitted name
     param_names: HashMap<u32, String>,
@@ -397,6 +642,8 @@ pub(crate) struct Converter<'a> {
     param_prefix: &'a str,
     /// curve nodes that some profile loop uses
     profile_curves: HashSet<u32>,
+    /// The points between which the loops run along a curve, by the curve's node.
+    profile_ends: HashMap<u32, Vec<u32>>,
     /// sketch -> the outlines of its texts that a profile names
     outlines: HashMap<u32, Vec<u32>>,
     /// the texts those outlines belong to
@@ -409,12 +656,17 @@ pub(crate) struct Converter<'a> {
     solid: Option<&'a Solid>,
     /// the surface bodies a Sculpt works with, each with the Sculpt's name
     sculpt_tools: HashMap<u32, String>,
-    /// the solid body the design knows by this `index`, as it was when it came into the part
-    as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
+    /// the solid body the design knows by this `index`, as it was when it came into the part,
+    /// or just before the first of the features with these `index`es changed the model
+    as_made: &'a dyn Fn(u32, Option<&[u32]>) -> Result<Solid, String>,
     /// the bodies as they were just before the shell feature with this `index`
     before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
     /// the surface body the design knows by this `index`, and whether it is closed
     surface_made: &'a dyn Fn(u32) -> Result<(Solid, bool), String>,
+    /// the `index` of every surface body stored in the file
+    surfaces: &'a [u32],
+    /// a surface body as it is now
+    surface_now: &'a dyn Fn(u32) -> Result<Solid, String>,
     before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
     /// the edges that carried an edge id just before the fillet or chamfer with this `index`
     given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
@@ -441,6 +693,24 @@ pub(crate) struct Converter<'a> {
     /// entry node number → why it was set aside as leaving the body as it is ([`Self::aside`],
     /// [`Self::group`]): a mirror or pattern of it has nothing of it to repeat
     set_aside: HashMap<u32, String>,
+    /// The nodes that tie the flanges carried over so far to their bends and corners, each
+    /// with the flange's name.
+    flange_ties: HashMap<u32, String>,
+    /// The bodies that are sheet metal already.
+    /// The bodies that are sheets, each with a corner of its front and the way out of it
+    /// there, when they are known.
+    sheets: HashMap<u32, Option<(V3, V3)>>,
+    /// Those of them whose inner face keeps its length in a bend (Bend Part).
+    inner_length: HashSet<u32>,
+    /// The feature each sheet was made with, and whether that is the solid after it (or before).
+    sheet_from: HashMap<u32, (u32, bool)>,
+    /// A point on the front of each sheet whose front had to be told, and the way out there.
+    fronts: HashMap<u32, (V3, V3)>,
+    /// The sheets that lie unfolded by a feature of their own.
+    flat: HashSet<u32>,
+    /// The cuts made across the bends and what repeats them: the cut, its sheet and the plane
+    /// it is drawn in.
+    across: HashMap<String, (u32, u32, Frame)>,
     /// The 3D sketches that are carried over, in the order of the history: they go after
     /// every other step (MAPPING.md "3D sketches").
     sketches_3d: Vec<Sketch>,
@@ -517,14 +787,34 @@ fn plain_words(words: &str) -> String {
     out
 }
 
+/// The plane an extrude starts or ends in, at a slant to its sketch.
+struct Slant {
+    /// Where the line through the first point of the profile meets it (part mm).
+    at: V3,
+    normal: V3,
+    /// Its height above the sketch plane at each point of the profile's outline.
+    heights: Vec<f64>,
+    what: String,
+    /// What the extrude no longer follows.
+    kind: &'static str,
+}
+
+impl Slant {
+    fn reach(&self) -> (f64, f64) {
+        (self.heights.iter()).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, z), &h| {
+            (a.min(h), z.max(h))
+        })
+    }
+}
+
 /// Where the walls an extrude made in its own step of the stored solid's history end.
 enum StepEnd {
     /// In one plane parallel to the sketch, this far along its normal (mm).
     Flat(f64),
     /// On one face of the body as it was before the step that is no such plane: a point of
     /// that face under the profile, the range of the walls along the sketch normal, and
-    /// whether they run along the normal.
-    Face(V3, (f64, f64), bool),
+    /// whether they run along the normal and whether the face was taken past its edges.
+    Face(V3, (f64, f64), bool, bool),
 }
 
 /// An edge found by its name: a point on it and, when a sketch circle or arc made it, that
@@ -631,6 +921,18 @@ enum Entry {
     Unknown(u32),
 }
 
+impl Entry {
+    fn number(&self) -> u32 {
+        match *self {
+            Entry::Feature(n)
+            | Entry::Aside(n, _)
+            | Entry::Group(n)
+            | Entry::Sketch3d(n)
+            | Entry::Unknown(n) => n,
+        }
+    }
+}
+
 /// Why a suppressed feature is set aside (its loss has the code `suppressed`).
 /// The loss for a source `other` of the mirror or pattern `name` (`code` `mirror-source` or
 /// `pattern-source`) that is not carried over. `no_geometry`: why it leaves the body as it is
@@ -707,19 +1009,41 @@ fn pair(a: u32, b: u32) -> (u32, u32) {
     (a.min(b), a.max(b))
 }
 
+/// The place in an extrude's list of properties of the setting "Cut Across Bend" (a boolean; only
+/// the longer list of a sheet metal cut reaches this far).
+const CUT_ACROSS_BENDS: usize = 31;
+
 impl<'a> Converter<'a> {
     /// From now on every parameter is named with `prefix` in front (letters, digits and `_`,
     /// starting with a letter: `document::parameter_prefix`), in its own place and wherever
     /// it is used.
+    /// These features (their `index`) stay lost, for the reason given: SolidCraft may refuse to
+    /// build what changed nothing in the file.
+    pub(crate) fn with_idle(mut self, idle: HashMap<u32, String>) -> Self {
+        self.idle = idle;
+        self
+    }
+
     pub(crate) fn with_parameter_prefix(mut self, prefix: &'a str) -> Self {
         self.param_prefix = prefix;
+        self
+    }
+
+    /// The `index` of every surface body stored in the file, and what reads one as it is now.
+    pub(crate) fn with_surfaces(
+        mut self,
+        surfaces: &'a [u32],
+        now: &'a dyn Fn(u32) -> Result<Solid, String>,
+    ) -> Self {
+        self.surfaces = surfaces;
+        self.surface_now = now;
         self
     }
 
     pub(crate) fn new(
         m: &'a Model<'a>,
         solid: Option<&'a Solid>,
-        as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
+        as_made: &'a dyn Fn(u32, Option<&[u32]>) -> Result<Solid, String>,
         before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
         surface_made: &'a dyn Fn(u32) -> Result<(Solid, bool), String>,
         before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
@@ -746,13 +1070,22 @@ impl<'a> Converter<'a> {
             sketches_3d: Vec::new(),
             several_bodies: false,
             body_names: HashMap::new(),
+            seams: Vec::new(),
             body_names_used: HashSet::new(),
+            flange_ties: HashMap::new(),
+            sheets: HashMap::new(),
+            inner_length: HashSet::new(),
+            sheet_from: HashMap::new(),
+            fronts: HashMap::new(),
+            flat: HashSet::new(),
+            across: HashMap::new(),
             bodies_seen: HashSet::new(),
             bodies_made: HashSet::new(),
             worked_on: HashMap::new(),
             split_bodies: HashSet::new(),
             sculpt_tools: HashMap::new(),
             inert,
+            idle: HashMap::new(),
             labels: HashMap::new(),
             tree: HashMap::new(),
             by_index: HashMap::new(),
@@ -767,12 +1100,16 @@ impl<'a> Converter<'a> {
             sketch_slot: HashMap::new(),
             built: Vec::new(),
             made: HashMap::new(),
+            faces_gone: HashSet::new(),
+            faces_left: Vec::new(),
             body: None,
             unfaithful: false,
+            on_proof: false,
             angle_params: HashSet::new(),
             param_names: HashMap::new(),
             param_prefix: "",
             profile_curves: HashSet::new(),
+            profile_ends: HashMap::new(),
             outlines: HashMap::new(),
             outlined: HashSet::new(),
             curve_store: std::cell::OnceCell::new(),
@@ -781,6 +1118,8 @@ impl<'a> Converter<'a> {
             as_made,
             before_shell,
             surface_made,
+            surfaces: &[],
+            surface_now: &|_| Err("the surface it uses is not stored in the file".into()),
             before_deleted,
             given_edges,
             edges_then,
@@ -801,9 +1140,19 @@ impl<'a> Converter<'a> {
         };
         c.index();
         for r in m.of_type(&[n::ENTITY_REFERENCE]) {
-            if let Body::EntityReference { entity, sketch, .. } = r.body {
+            if let Body::EntityReference {
+                entity,
+                sketch,
+                start,
+                end,
+                ..
+            } = r.body
+            {
                 if let Some(&node) = c.attributes.get(&(sketch, entity)) {
                     c.profile_curves.insert(node);
+                    let ends = [start, end].map(|e| c.attributes.get(&(sketch, e)).copied());
+                    let ends = ends.into_iter().flatten().filter(|&p| p != 0);
+                    c.profile_ends.entry(node).or_default().extend(ends);
                 }
             }
         }
@@ -987,18 +1336,9 @@ impl<'a> Converter<'a> {
     /// The curve `id` of the store of sketch curves as it lies in the sketch with `frame`
     /// (cm): the store keeps it in the part's space, a spline, and what the sketch shows is
     /// that curve seen along the sketch's normal.
-    fn curve_of_store(&self, id: u32, frame: Option<Frame>, drawn: bool) -> R<Nurbs> {
+    fn curve_of_store(&self, id: u32, frame: Option<Frame>, drawn: bool) -> R<(Nurbs, f64)> {
         let unread = "its shape is not in the sketch but in the part's store of curves";
-        let Some(node) = self.m.bytes_of(crate::brep::SOLID_NODE) else {
-            return Err(format!("{unread}, which the file does not have"));
-        };
-        let parsed = self
-            .curve_store
-            .get_or_init(|| crate::brep::Parsed::of(node).map_err(|b| b.reasons.join("; ")));
-        let parsed = match parsed {
-            Ok(parsed) => parsed,
-            Err(why) => return Err(format!("{unread}, which could not be read ({why})")),
-        };
+        let (parsed, node) = self.store_of_curves().map_err(|why| format!("{unread}, {why}"))?;
         let Some(frame) = frame else {
             return Err(format!(
                 "{unread}, and where the sketch lies in the part is not known"
@@ -1010,6 +1350,26 @@ impl<'a> Converter<'a> {
                 b.reasons.join("; ")
             )
         })?;
+        Self::flat_spline(curve, frame, drawn).map_err(|why| format!("{unread}, {why}"))
+    }
+
+    /// The store of sketch curves, split into its records, and its bytes.
+    fn store_of_curves(&self) -> R<(&crate::brep::Parsed, &'a [u8])> {
+        let Some(node) = self.m.bytes_of(crate::brep::SOLID_NODE) else {
+            return Err("which the file does not have".into());
+        };
+        let parsed = self
+            .curve_store
+            .get_or_init(|| crate::brep::Parsed::of(node).map_err(|b| b.reasons.join("; ")));
+        match parsed {
+            Ok(parsed) => Ok((parsed, node)),
+            Err(why) => Err(format!("which could not be read ({why})")),
+        }
+    }
+
+    /// The spline `curve` of the part (mm) in the sketch with `frame` (cm), and how far (mm) it
+    /// may be from the true one; `drawn`: it must lie in the sketch's plane.
+    fn flat_spline(curve: Curve, frame: Frame, drawn: bool) -> R<(Nurbs, f64)> {
         let Curve::Spline {
             degree,
             knots,
@@ -1020,22 +1380,21 @@ impl<'a> Converter<'a> {
             ..
         } = curve
         else {
-            return Err(format!("{unread}, and is not a spline there"));
+            return Err("and is not a spline there".into());
         };
-        if tolerance > 0.0 {
+        if tolerance > NEAR_SPLINE {
             return Err(format!(
-                "{unread}, where only a spline near the true curve is kept (within {} mm), not the curve itself",
+                "where only a spline near the true curve is kept (within {} mm), not the curve itself",
                 num(tolerance)
             ));
         }
         let local: Vec<V3> = points.iter().map(|p| frame.local(*p)).collect();
         let size = local.iter().flatten().fold(1e-3f64, |s, v| s.max(v.abs()));
-        if drawn && local.iter().any(|p| p[2].abs() > 1e-7 * size) {
-            return Err(format!(
-                "{unread}, and does not lie in the sketch's plane there"
-            ));
+        let level = (1e-7 * size).max(tolerance);
+        if drawn && local.iter().any(|p| p[2].abs() > level) {
+            return Err("and does not lie in the sketch's plane there".into());
         }
-        Ok(Nurbs {
+        let curve = Nurbs {
             degree,
             knots: knots
                 .iter()
@@ -1044,7 +1403,62 @@ impl<'a> Converter<'a> {
                 .collect(),
             weights: weights.unwrap_or_default(),
             points: local.iter().map(|p| [p[0] / 10.0, p[1] / 10.0]).collect(),
-        })
+        };
+        Ok((curve, tolerance))
+    }
+
+    /// The piece of a spline between the two `ends` of its node, which lie on it within `off`
+    /// (cm); none when they do not. Of a closed spline it is the piece that runs from the first
+    /// end to the second the way its parameter rises, all of it when the two are one point, and
+    /// none when that piece runs across the place where the spline starts.
+    fn piece_between(curve: &Nurbs, ends: [V2; 2], off: f64) -> Option<Nurbs> {
+        let flat = Flat::new(curve.clone());
+        let (lo, hi) = flat.range();
+        let place = |p: V2| {
+            let (t, d) = flat.nearest(p, lo, hi);
+            (d <= off).then_some(t)
+        };
+        let (a, b) = (place(ends[0])?, place(ends[1])?);
+        if curve.refused().is_some() {
+            return None;
+        }
+        if flat.closed() && ends[0] == ends[1] {
+            return Some(curve.clone());
+        }
+        let (from, to) = match flat.closed() {
+            true => (a, b),
+            false => (a.min(b), a.max(b)),
+        };
+        if to - from <= 1e-9 * (hi - lo) {
+            return None;
+        }
+        Some(curve.part(from, to))
+    }
+
+    /// The piece of an ellipse of the node `number`, longer at both ends: by a quarter turn, or
+    /// by half of what is missing to the whole.
+    fn longer_ellipse(&self, number: u32) -> Option<Nurbs> {
+        let Body::Ellipse {
+            points,
+            center,
+            direction: d,
+            radii: [a, b],
+            closed: false,
+            ..
+        } = &self.m.get(number)?.body
+        else {
+            return None;
+        };
+        let c = self.point(*center)?;
+        let angle = |k: usize| {
+            let p = self.point(*points.get(k)?)?;
+            let (x, y) = (p.x - c.x, p.y - c.y);
+            Some(((y * d[0] - x * d[1]) / b).atan2((x * d[0] + y * d[1]) / a))
+        };
+        let (from, to) = (angle(0)?, angle(1)?);
+        let sweep = (to - from).rem_euclid(TAU);
+        let more = (0.5 * (TAU - sweep)).min(0.25 * TAU);
+        Some(Nurbs::ellipse([c.x, c.y], *d, *a, *b, from - more, sweep + 2.0 * more))
     }
 
     fn free_curve(&self, number: u32, frame: Option<Frame>) -> Option<R<FreeCurve<'a>>> {
@@ -1069,12 +1483,13 @@ impl<'a> Converter<'a> {
                         return Err("its axes could not be read".into());
                     }
                     let centre = [c.x, c.y];
-                    let common = |curve: Nurbs, ellipse, what, note| FreeCurve {
+                    let common = |curve: Nurbs, ellipse, what, note: Option<&str>| FreeCurve {
                         points,
                         ellipse,
                         curve,
                         what,
-                        note,
+                        note: note.map(str::to_string),
+                        near: 0.0,
                         construction: *construction,
                         projected: projected || *reference,
                     };
@@ -1136,9 +1551,17 @@ impl<'a> Converter<'a> {
             } => {
                 let fit = self.m.type_of(number) == Some(n::FIT_SPLINE);
                 let read = || -> R<FreeCurve<'a>> {
-                    let piece = "only a piece of the stored spline is the curve, and the piece is not worked out";
-                    let from_store;
-                    let curve = match curve {
+                    let piece = "only a piece of the stored spline is the curve, and its ends do not say which";
+                    let end = |k: usize| {
+                        let p = self.point(*points.get(k)?)?;
+                        Some([p.x, p.y])
+                    };
+                    let ends = end(0).zip(end(1));
+                    let far = |a: V2, b: V2| hypot(a[0] - b[0], a[1] - b[1]);
+                    let size_of = |c: &Nurbs| {
+                        c.points.iter().flatten().fold(1e-3f64, |s, v| s.max(v.abs()))
+                    };
+                    let (curve, near) = match curve {
                         Some(curve) => {
                             let (lo, hi) = curve.range();
                             if (range[0] - lo).abs() > 1e-12 * (hi - lo)
@@ -1146,30 +1569,28 @@ impl<'a> Converter<'a> {
                             {
                                 return Err(piece.into());
                             }
-                            curve
+                            (curve.clone(), 0.0)
                         }
                         None => {
-                            from_store =
+                            let (mut c, near) =
                                 self.curve_of_store(*stored, frame, !(projected || *reference))?;
+                            let (a, b) = ends.ok_or(piece)?;
                             // it is the whole spline when the spline ends where the node's ends are
-                            let c = &from_store.points;
-                            let size = c.iter().flatten().fold(1e-3f64, |s, v| s.max(v.abs()));
-                            let (first, last) = (c[0], c[c.len() - 1]);
-                            let at = |k: usize| {
-                                points
-                                    .get(k)
-                                    .and_then(|&p| self.point(p))
-                                    .map(|p| [p.x, p.y])
+                            let off = (1e-6 * size_of(&c)).max(near / 10.0).max(1e-6);
+                            let whole = |c: &Nurbs, a, b| {
+                                far(c.points[0], a) <= off && far(c.points[c.points.len() - 1], b) <= off
                             };
-                            let near = |a: Option<V2>, b: V2| {
-                                a.is_some_and(|a| hypot(a[0] - b[0], a[1] - b[1]) <= 1e-6 * size)
-                            };
-                            let whole = (near(at(0), first) && near(at(1), last))
-                                || (near(at(0), last) && near(at(1), first));
-                            if !whole {
-                                return Err(piece.into());
+                            if !whole(&c, a, b) && !whole(&c, b, a) {
+                                c = Self::piece_between(&c, [a, b], off).ok_or(piece)?;
                             }
-                            &from_store
+                            let last = c.points.len() - 1;
+                            if whole(&c, a, b) || whole(&c, b, a) {
+                                // the curves that go on from it do so at the node's own ends
+                                let (first, end) = if whole(&c, a, b) { (a, b) } else { (b, a) };
+                                c.points[0] = first;
+                                c.points[last] = end;
+                            }
+                            (c, near)
                         }
                     };
                     if let Some(why) = curve.refused() {
@@ -1178,9 +1599,14 @@ impl<'a> Converter<'a> {
                     Ok(FreeCurve {
                         points,
                         ellipse: None,
-                        curve: curve.clone(),
+                        curve,
                         what: "a spline",
-                        note: fit.then_some("it is drawn as the same curve by its control points; its fit points and their handles are not kept"),
+                        note: if near > 0.0 {
+                            Some(format!("the file keeps only a spline near the true curve, within {} mm, and that one is drawn", num(near)))
+                        } else {
+                            fit.then(|| "it is drawn as the same curve by its control points; its fit points and their handles are not kept".to_string())
+                        },
+                        near,
                         construction: *construction,
                         projected: projected || *reference,
                     })
@@ -1191,6 +1617,69 @@ impl<'a> Converter<'a> {
                     }),
                 )
             }
+            Body::Offset {
+                points,
+                source,
+                distance,
+                construction,
+                reference,
+                ..
+            } => {
+                let read = || -> R<FreeCurve<'a>> {
+                    let known = matches!(
+                        self.m.type_of(*source),
+                        Some(n::ELLIPSE | n::FIT_SPLINE | n::CURVE)
+                    );
+                    let from = known
+                        .then(|| self.free_curve(*source, frame))
+                        .flatten()
+                        .ok_or("the curve it is offset from could not be read")??;
+                    let (mut curve, mut off) = crate::offset::beside(&from.curve, *distance)
+                        .ok_or("it turns back on itself or has a corner")?;
+                    let end = |k: usize| {
+                        let p = self.point(*points.get(k)?)?;
+                        Some([p.x, p.y])
+                    };
+                    if let Some((a, b)) = end(0).zip(end(1)) {
+                        let ends = [a, b];
+                        // a trimmed offset can go on past the ends of a piece of an ellipse
+                        let longer = || {
+                            let whole = self.longer_ellipse(*source)?;
+                            let (curve, off) = crate::offset::beside(&whole, *distance)?;
+                            Some((Self::piece_between(&curve, ends, off.max(1e-6))?, off))
+                        };
+                        (curve, off) = Self::piece_between(&curve, ends, off.max(1e-6))
+                            .map(|c| (c, off))
+                            .or_else(longer)
+                            .ok_or("its end points do not say which piece of it is meant")?;
+                        let last = curve.points.len() - 1;
+                        let far = |a: V2, b: V2| hypot(a[0] - b[0], a[1] - b[1]);
+                        let turned = far(curve.points[0], ends[0]) > far(curve.points[0], ends[1]);
+                        curve.points[0] = ends[turned as usize];
+                        curve.points[last] = ends[1 - turned as usize];
+                    }
+                    if let Some(why) = curve.refused() {
+                        return Err(format!("it is {why}"));
+                    }
+                    Ok(FreeCurve {
+                        points,
+                        ellipse: None,
+                        curve,
+                        what: "an offset curve",
+                        note: Some(format!(
+                            "it is drawn as a spline that keeps the distance within {} mm; the \
+                             distance and the curve it was offset from are not kept",
+                            num(10.0 * off)
+                        )),
+                        near: 0.0,
+                        construction: *construction,
+                        projected: projected || *reference,
+                    })
+                };
+                Some(read().map_err(|why| {
+                    format!("an offset curve in sketch {{}} is not carried over: {why}")
+                }))
+            }
             _ => None,
         }
     }
@@ -1200,6 +1689,41 @@ impl<'a> Converter<'a> {
             self.point(*ln.points.first()?)?,
             self.point(*ln.points.get(1)?)?,
         ))
+    }
+
+    /// The points a projected line without a source edge is drawn between: its own ends, or
+    /// further out where a profile runs along it. The projection of an axis has no end in
+    /// Inventor; the two points the file stores for it can lie anywhere on it (FORMAT.md, *The projection of an axis has no ends*).
+    fn reach(&self, ln: &Line) -> (u32, u32) {
+        let own = (ln.points[0], ln.points[1]);
+        let (Some((p, q)), Some(used)) = (self.ends_of(ln), self.profile_ends.get(&ln.number))
+        else {
+            return own;
+        };
+        let d = [q.x - p.x, q.y - p.y];
+        let length = hypot(d[0], d[1]);
+        if length < 1e-9 {
+            return own;
+        }
+        let (mut low, mut high) = ((0.0, own.0), (length, own.1));
+        for &number in used {
+            let Some(at) = self.point(number) else {
+                continue;
+            };
+            let v = [at.x - p.x, at.y - p.y];
+            let along = (v[0] * d[0] + v[1] * d[1]) / length;
+            let off = (v[0] * d[1] - v[1] * d[0]) / length;
+            if off.abs() > 1e-6 {
+                continue;
+            }
+            if along < low.0 - 1e-6 {
+                low = (along, number);
+            }
+            if along > high.0 + 1e-6 {
+                high = (along, number);
+            }
+        }
+        (low.1, high.1)
     }
 
     // parameters --------------------------------------------------------------------------------
@@ -1284,6 +1808,35 @@ impl<'a> Converter<'a> {
                 first.entry(p.name).or_insert(i);
                 self.param_names.insert(p.number, safe[p.name].clone());
             }
+        }
+        // a name held twice with two values: the later one counts when what refers to the first
+        // has the value of the later (FORMAT.md "Parameters held twice")
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(1.0);
+        let later: HashMap<&str, usize> = params
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| first.get(p.name).is_some_and(|f| f != i))
+            .map(|(i, p)| (p.name, i))
+            .collect();
+        let mut of_later = 0;
+        let mut of_first = 0;
+        for p in params.iter().filter(|p| !later.contains_key(p.name)) {
+            let Some(Body::FormulaParameter { operand }) = m.get(p.formula).map(|f| &f.body) else {
+                continue;
+            };
+            let Some(old) = params.iter().find(|q| q.number == *operand) else {
+                continue;
+            };
+            let Some(new) = later.get(old.name).map(|&i| &params[i]) else {
+                continue;
+            };
+            if !near(old.value, new.value) {
+                of_later += usize::from(near(p.value, new.value));
+                of_first += usize::from(!near(p.value, new.value));
+            }
+        }
+        if of_later > 0 && of_first == 0 {
+            first.extend(later);
         }
         let angle_names: HashSet<&str> = params
             .iter()
@@ -1962,7 +2515,7 @@ impl<'a> Converter<'a> {
             let t = m.type_of(e).unwrap_or("");
             if matches!(
                 t,
-                n::POINT | n::LINE | n::CIRCLE | n::ELLIPSE | n::FIT_SPLINE | n::CURVE
+                n::POINT | n::LINE | n::CIRCLE | n::ELLIPSE | n::FIT_SPLINE | n::CURVE | n::OFFSET_CURVE
             ) {
                 if m.get(e).is_none() {
                     others.push(e);
@@ -2074,7 +2627,10 @@ impl<'a> Converter<'a> {
             if ln.points.len() < 2 {
                 return Err("a line without end points".into());
             }
-            let (a, b) = (ln.points[0], ln.points[1]);
+            let (a, b) = match stand_in {
+                Some(_) if !self.links.contains_key(&ln.number) => self.reach(ln),
+                _ => (ln.points[0], ln.points[1]),
+            };
             let (pa, pb) = (point(self, a)?, point(self, b)?);
             if a == b || hypot(pa.x - pb.x, pa.y - pb.y) < 1e-9 {
                 self.lose(
@@ -2102,6 +2658,9 @@ impl<'a> Converter<'a> {
                 self.stands_in(st, "edge", &id, why);
             }
             st.ids.insert(ln.number, id.clone());
+            if (a, b) != (ln.points[0], ln.points[1]) {
+                st.reached.insert(id.clone());
+            }
             if !as_construction {
                 st.set_shape(&id, self.segment(pa, pb));
             }
@@ -2412,8 +2971,16 @@ impl<'a> Converter<'a> {
                     st,
                     what,
                     &id,
-                    "SolidCraft is not asked to project an edge that gives an ellipse or a spline"
-                        .into(),
+                    match free.near > 0.0 {
+                        true => format!(
+                            "the file keeps only a spline near the true curve, within {} mm, and \
+                             SolidCraft is not asked to project an edge that gives a spline",
+                            num(free.near)
+                        ),
+                        false => "SolidCraft is not asked to project an edge that gives an ellipse \
+                                  or a spline"
+                            .into(),
+                    },
                 );
             } else if let Some(note) = free.note {
                 self.lose(
@@ -2453,6 +3020,24 @@ impl<'a> Converter<'a> {
         // 5. anything else that is geometry
         for e in others {
             let t = m.type_of(e).unwrap_or("?");
+            if let Some(curves) = m.block_curves(e) {
+                for id in curves.iter().filter_map(|c| st.ids.get(c)) {
+                    let curve = id.clone();
+                    self.items().push(Item::Fix { curve });
+                }
+                let block = self.labels.get(&e).cloned().unwrap_or_default();
+                self.lose(
+                    "degraded",
+                    &st.name,
+                    format!(
+                        "the sketch block {block} in sketch {} is drawn as single curves, held \
+                         where the file places them: they do not follow the block",
+                        st.name
+                    ),
+                    "sketch-block",
+                );
+                continue;
+            }
             self.lose(
                 "dropped",
                 &st.name,
@@ -2467,11 +3052,18 @@ impl<'a> Converter<'a> {
         // 6. constraints and dimensions
         let mut offsets = Vec::new();
         let mut distances: HashMap<(u32, u32), (String, f64)> = HashMap::new();
+        let blocks_drawn = entities
+            .iter()
+            .all(|&e| m.type_of(e) != Some(n::PLACED_BLOCK) || m.block_curves(e).is_some());
         let texts = constraints.iter().any(|&e| m.type_of(e) == Some(n::TEXT));
         for e in constraints {
             let t = m.type_of(e).unwrap_or("?");
             if let Some(Body::Text { words }) = m.get(e).map(|r| &r.body) {
                 self.text_said(st, e, words);
+                continue;
+            }
+            // a block that is drawn is held where it is
+            if [n::BLOCK_ENTITY, n::BLOCK_HOLD].contains(&t) && blocks_drawn {
                 continue;
             }
             // what places a text goes with its words, which are named above
@@ -2687,6 +3279,25 @@ impl<'a> Converter<'a> {
     /// sketch stores it, else an edge of the stored solid that does (MAPPING.md "Projected
     /// curves").
     fn source(&self, st: &SketchState, number: u32, stored: &Stored) -> Result<V3, String> {
+        let at = self.source_in_file(st, number, stored)?;
+        let on = |[a, b]: &[V3; 2]| {
+            let (all, v) = (sub(*b, *a), sub(at, *a));
+            let t = dot(v, all) / dot(all, all).max(f64::MIN_POSITIVE);
+            (-1e-6..=1.0 + 1e-6).contains(&t) && long(sub(v, mul(all, t))) < 1e-4
+        };
+        if self.seams.iter().any(on) {
+            return Err("its edge parts two faces of the file's sheet that SolidCraft makes one".into());
+        }
+        Ok(at)
+    }
+
+    /// [`Self::source`], for the body as the file has it.
+    fn source_in_file(
+        &self,
+        st: &SketchState,
+        number: u32,
+        stored: &Stored,
+    ) -> Result<V3, String> {
         let Some(item) = self.links.get(&number).copied().filter(|&i| i != 0) else {
             return Err("it has no link to an edge of the model".into());
         };
@@ -2739,6 +3350,10 @@ impl<'a> Converter<'a> {
         match then {
             Then::At(at, _) => Ok(at),
             Then::Differs(then) => Err(format!("{name}; {then}")),
+            // the last look, at the final body, is a guess: not after a loss
+            Then::Unknown(then) if self.on_proof => {
+                Err(format!("{name}; {then}; and an earlier feature was lost"))
+            }
             Then::Unknown(then) => self
                 .source_edge(st, stored)
                 .map_err(|shape| format!("{name}; {then}; {shape}")),
@@ -3560,6 +4175,10 @@ impl<'a> Converter<'a> {
         match t {
             n::COINCIDENT => {
                 let (a, b) = two(&ids);
+                // a line drawn up to that very point has it as its end
+                if b.strip_prefix(&a).is_some_and(|end| end.starts_with('.')) {
+                    return;
+                }
                 self.push_constraint(Constraint::Coincident { a, b });
             }
             n::HORIZONTAL | n::VERTICAL => {
@@ -3593,20 +4212,19 @@ impl<'a> Converter<'a> {
                 // SolidCraft's projected origin axis is one line of fixed length about the
                 // origin's foot, not the file's piece of the axis: a point anywhere else is
                 // only on the line
-                if st.axis_ids.contains(&ids[0]) {
+                if st.axis_ids.contains(&ids[0]) || st.reached.contains(&ids[0]) {
                     let foot = st.frame().local([0.0; 3]);
                     let away = self
                         .point(items[1])
                         .is_some_and(|p| hypot(p.x * 10.0 - foot[0], p.y * 10.0 - foot[1]) > 1e-6);
-                    if away {
+                    if away || st.reached.contains(&ids[0]) {
                         self.lose(
                             "degraded",
                             name,
                             format!(
                                 "a midpoint constraint in sketch {name} on a piece of the projected \
-                                 origin axis {} becomes a point on that axis: SolidCraft projects \
-                                 the axis as one line about the origin, and the piece's middle is \
-                                 elsewhere",
+                                 axis {} becomes a point on that axis: the axis is drawn as one \
+                                 line of another length, and the piece's middle is elsewhere",
                                 ids[0]
                             ),
                             "constraint-kind",
@@ -4083,6 +4701,26 @@ impl<'a> Converter<'a> {
         frame: &Frame,
         verb: &str,
     ) -> R<(f64, String, &'static str)> {
+        let (point, across, what, kind) =
+            self.named_plane(properties, plane, surface, face, verb)?;
+        if dot(across, frame.normal).abs() < 1.0 - 1e-9 {
+            return Err(format!(
+                "it {verb} at {what}, which is not parallel to its sketch; that is not carried over yet"
+            ));
+        }
+        Ok((dot(sub(point, frame.origin), frame.normal), what, kind))
+    }
+
+    /// The plane of `extent_plane`, whichever way it lies: a point (part mm), its normal, what
+    /// it is and what an extrude no longer follows.
+    fn named_plane(
+        &self,
+        properties: &[u32],
+        plane: usize,
+        surface: usize,
+        face: Option<usize>,
+        verb: &str,
+    ) -> R<(V3, V3, String, &'static str)> {
         let (point, across, what, kind) = if let Some(r) = self.prop(properties, plane, n::PLANE) {
             let Body::Plane {
                 origin,
@@ -4126,12 +4764,36 @@ impl<'a> Converter<'a> {
         } else {
             return Err(format!("the plane or face it {verb} at could not be read"));
         };
-        if across.is_none_or(|a| dot(a, frame.normal).abs() < 1.0 - 1e-9) {
+        let across = across.ok_or_else(|| format!("the plane it {verb} at could not be read"))?;
+        Ok((point, across, what, kind))
+    }
+
+    /// The end or the start of an extrude in a plane at a slant to its sketch, seen from the
+    /// profile `b`. Docs: MAPPING.md "Extrude" (extents 6, 7 and 12).
+    fn slant(
+        &self,
+        named: (V3, V3, String, &'static str),
+        frame: &Frame,
+        b: &Built,
+        verb: &str,
+    ) -> R<Slant> {
+        let (point, normal, what, kind) = named;
+        let along = dot(normal, frame.normal);
+        if along.abs() < 1e-6 {
             return Err(format!(
-                "it {verb} at {what}, which is not parallel to its sketch; that is not carried over yet"
+                "it {verb} at {what}, which lies along the way it goes"
             ));
         }
-        Ok((dot(sub(point, frame.origin), frame.normal), what, kind))
+        let height =
+            |p: V2| dot(sub(point, frame.world(p[0], p[1], 0.0)), normal) / along;
+        let pick = b.picks.first().ok_or("its profile has no region")?;
+        Ok(Slant {
+            at: frame.world(pick[0], pick[1], height(*pick)),
+            normal,
+            heights: b.outer.iter().flatten().map(|&p| height(p)).collect(),
+            what,
+            kind,
+        })
     }
 
     /// Where the walls that the extrude `number` made in its own step of the stored solid's
@@ -4217,6 +4879,34 @@ impl<'a> Converter<'a> {
         if (far - start).abs() < NEAR {
             return Err("its step in the file made no wall".into());
         }
+        // the edges a wall begins at: it runs on from there towards its far end
+        let mut begins: Vec<HashSet<usize>> = Vec::new();
+        for s in &around.after {
+            let mut edges = HashSet::new();
+            for f in s.faces.iter().filter(|f| wall(f)) {
+                for l in &f.loops {
+                    let Loop::Edges(es) = l else { continue };
+                    for &(e, forward) in es {
+                        // the face lies on the left of its edge seen against its outward normal
+                        let on = on_edge(s, e);
+                        let away = (1..4).all(|i| {
+                            let t = geom::unit(sub(on[i + 1], on[i - 1]));
+                            let n = crate::blend::nearest(&s.surfaces[f.surface], on[i]);
+                            t.zip(n).is_some_and(|(t, (_, n))| {
+                                let side = dot(geom::cross(n, t), frame.normal);
+                                (if f.forward == forward { side } else { -side })
+                                    * (far - start).signum()
+                                    > 1e-6
+                            })
+                        });
+                        if away {
+                            edges.insert(e);
+                        }
+                    }
+                }
+            }
+            begins.push(edges);
+        }
         // the faces beside the walls at their far ends
         let along = |s: &Surface| match s {
             Surface::Plane { normal, .. } => {
@@ -4230,7 +4920,7 @@ impl<'a> Converter<'a> {
         };
         // (surface, points of the edges shared with walls)
         let mut ends: Vec<(&Surface, Vec<V3>)> = Vec::new();
-        for (s, edges) in around.after.iter().zip(&wall_edges) {
+        for ((s, edges), begins) in around.after.iter().zip(&wall_edges).zip(&begins) {
             for f in s.faces.iter().filter(|f| !wall(f)) {
                 let surface = &s.surfaces[f.surface];
                 let mut points = Vec::new();
@@ -4238,7 +4928,10 @@ impl<'a> Converter<'a> {
                     let Loop::Edges(es) = l else { continue };
                     for &(e, _) in es {
                         let on = on_edge(s, e);
-                        if !edges.contains(&e) || on.iter().all(|&p| (h(p) - start).abs() < NEAR) {
+                        if !edges.contains(&e)
+                            || begins.contains(&e)
+                            || on.iter().all(|&p| (h(p) - start).abs() < NEAR)
+                        {
                             continue;
                         }
                         points.extend(on);
@@ -4307,7 +5000,6 @@ impl<'a> Converter<'a> {
         let Some(pick) = picks.first() else {
             return Err("its profile has no region".into());
         };
-        let line = |t: f64| frame.world(pick[0], pick[1], t);
         // a surface whose nearest point is worked out: it is for the points on it
         if !ends[0].1.iter().any(|&p| off(surface, p).is_some()) {
             return Err(
@@ -4323,37 +5015,52 @@ impl<'a> Converter<'a> {
         }
         let margin = 1.0 + 0.01 * (to - from);
         const STEPS: usize = 1024;
-        let t_of = |i: usize| from - margin + (to - from + 2.0 * margin) * i as f64 / STEPS as f64;
-        let mut roots: Vec<f64> = Vec::new();
-        for i in 0..STEPS {
-            let (mut t0, mut t1) = (t_of(i), t_of(i + 1));
-            // no nearest point: beyond the tip of a cone, on an axis; the line does not
-            // meet the surface there
-            let (Some(d0), Some(d1)) = (off(surface, line(t0)), off(surface, line(t1))) else {
-                continue;
-            };
-            if d0 == 0.0 {
-                roots.push(t0);
-            } else if d1 != 0.0 && (d0 < 0.0) != (d1 < 0.0) {
-                let rising = d0 < 0.0;
-                for _ in 0..80 {
+        // through the region's own point; that can be the axis of the face, where no point of
+        // it is the nearest: then halfway to where the walls end
+        let mut at = vec![*pick];
+        at.extend(ends[0].1.iter().map(|&p| {
+            let q = frame.local(p);
+            [(pick[0] + q[0]) / 2.0, (pick[1] + q[1]) / 2.0]
+        }));
+        let mut met = None;
+        for pick in at {
+            let line = |t: f64| frame.world(pick[0], pick[1], t);
+            let t_of = |i: usize| from - margin + (to - from + 2.0 * margin) * i as f64 / STEPS as f64;
+            let mut roots: Vec<f64> = Vec::new();
+            for i in 0..STEPS {
+                let (mut t0, mut t1) = (t_of(i), t_of(i + 1));
+                // no nearest point: beyond the tip of a cone, on an axis; the line does not
+                // meet the surface there
+                let (Some(d0), Some(d1)) = (off(surface, line(t0)), off(surface, line(t1))) else {
+                    continue;
+                };
+                if d0 == 0.0 {
+                    roots.push(t0);
+                } else if d1 != 0.0 && (d0 < 0.0) != (d1 < 0.0) {
+                    let rising = d0 < 0.0;
+                    for _ in 0..80 {
+                        let t = (t0 + t1) / 2.0;
+                        match off(surface, line(t)) {
+                            Some(d) if (d < 0.0) == rising => t0 = t,
+                            Some(_) => t1 = t,
+                            None => break,
+                        }
+                    }
                     let t = (t0 + t1) / 2.0;
-                    match off(surface, line(t)) {
-                        Some(d) if (d < 0.0) == rising => t0 = t,
-                        Some(_) => t1 = t,
-                        None => break,
+                    if off(surface, line(t)).is_some_and(|d| d.abs() < 1e-7) {
+                        roots.push(t);
                     }
                 }
-                let t = (t0 + t1) / 2.0;
-                if off(surface, line(t)).is_some_and(|d| d.abs() < 1e-7) {
-                    roots.push(t);
-                }
+            }
+            if let Some(&best) = roots
+                .iter()
+                .min_by(|x, y| (*x - middle).abs().total_cmp(&(*y - middle).abs()))
+            {
+                met = Some((line(best), best, roots));
+                break;
             }
         }
-        let Some(&best) = roots
-            .iter()
-            .min_by(|x, y| (*x - middle).abs().total_cmp(&(*y - middle).abs()))
-        else {
+        let Some((at, best, roots)) = met else {
             return Err(
                 "the face its walls end on does not lie under the first region of its profile"
                     .into(),
@@ -4376,10 +5083,12 @@ impl<'a> Converter<'a> {
                     .into(),
             );
         }
-        let at = line(best);
         // the face was there before the step: only then can it be picked
         let same = |other: &Surface| {
-            std::mem::discriminant(other) == std::mem::discriminant(surface)
+            // an edge between two curved faces is stored near them only: the same surface is
+            // the same whatever its points say
+            other == surface
+                || std::mem::discriminant(other) == std::mem::discriminant(surface)
                 && match (other, surface) {
                     (Surface::Plane { normal: m, .. }, Surface::Plane { normal: n, .. }) => {
                         matches!((geom::unit(*m), geom::unit(*n)), (Some(m), Some(n)) if dot(m, n).abs() > 1.0 - 1e-9)
@@ -4399,7 +5108,64 @@ impl<'a> Converter<'a> {
         if !before {
             return Err("the face its walls end on is not a face of the body before it".into());
         }
-        Ok(StepEnd::Face(at, (lo, hi), up))
+        // a region that lies over a cone and reaches past its rim: the cone is wider after
+        // the step than before it. SolidCraft takes the face on for a region wholly
+        // beside it without being asked
+        let over = around.before.iter().any(|s| {
+            s.faces
+                .iter()
+                .filter(|f| same(&s.surfaces[f.surface]))
+                .any(|f| {
+                    // its outline in the sketch
+                    let sides: Vec<(V2, V2)> = f
+                        .loops
+                        .iter()
+                        .filter_map(|l| match l {
+                            Loop::Edges(es) => Some(es),
+                            _ => None,
+                        })
+                        .flatten()
+                        .flat_map(|&(e, _)| {
+                            let on = on_edge(s, e).map(|p| {
+                                let q = frame.local(p);
+                                [q[0], q[1]]
+                            });
+                            (0..4).map(move |i| (on[i], on[i + 1]))
+                        })
+                        .collect();
+                    picks.iter().any(|p| {
+                        let crossed = sides.iter().filter(|(a, b)| {
+                            (a[1] > p[1]) != (b[1] > p[1])
+                                && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+                        });
+                        crossed.count() % 2 == 1
+                    })
+                })
+        });
+        let past = match surface {
+            Surface::Cone {
+                centre, axis, sine, ..
+            } if *sine != 0.0 && over => {
+                let rim = |solids: &[Solid]| {
+                    let mut out = 0.0f64;
+                    for s in solids {
+                        for f in s.faces.iter().filter(|f| same(&s.surfaces[f.surface])) {
+                            for l in &f.loops {
+                                let Loop::Edges(es) = l else { continue };
+                                for p in es.iter().flat_map(|&(e, _)| on_edge(s, e)) {
+                                    let c = geom::cross(sub(p, *centre), *axis);
+                                    out = out.max(dot(c, c).sqrt());
+                                }
+                            }
+                        }
+                    }
+                    out
+                };
+                rim(&around.after) > rim(&around.before) + 1e-3
+            }
+            _ => false,
+        };
+        Ok(StepEnd::Face(at, (lo, hi), up, past))
     }
 
     /// A sketch x (frame mm) beside everything the body can reach: a point there in a plane
@@ -4438,6 +5204,9 @@ impl<'a> Converter<'a> {
     fn no_geometry(&self, source: u32) -> Option<String> {
         if let Some(why) = self.set_aside.get(&source) {
             return Some(why.clone());
+        }
+        if self.m.get(source).is_some_and(|r| self.makes_a_surface(r)) {
+            return Some("it makes a surface and no solid".into());
         }
         matches!(
             self.m.type_of(source),
@@ -4619,11 +5388,12 @@ impl<'a> Converter<'a> {
     /// The entries, and how many of them the browser lists: those after them are features
     /// the history does not list, in node order.
     fn history(&self) -> (Vec<Entry>, usize) {
-        const FEATURES: [&str; 4] = [
+        const FEATURES: [&str; 5] = [
             n::FEATURE,
             n::MIRROR,
             n::RECTANGULAR_PATTERN,
             n::CIRCULAR_PATTERN,
+            n::SKETCH_PATTERN,
         ];
         let m = self.m;
         let is_feature = |k: u32| m.type_of(k).is_some_and(|t| FEATURES.contains(&t));
@@ -4663,6 +5433,7 @@ impl<'a> Converter<'a> {
                     }
                     let kind = m.type_of(e).unwrap_or("");
                     let class = self.tree.get(&e).map(|(c, _)| c.as_str()).unwrap_or("");
+                    let holds = held.iter().any(|&h| is_feature(h));
                     out.push(if is_feature(e) {
                         if ended {
                             Entry::Aside(e, "it stands below the end-of-part marker")
@@ -4711,7 +5482,17 @@ impl<'a> Converter<'a> {
                                 Entry::Group(e)
                             }
                             // its features are entries themselves
-                            _ if held.iter().any(|&h| is_feature(h)) => continue,
+                            _ if holds && n::HOLDERS.contains(&kind) => continue,
+                            // it may work on the features it holds: a step of its own
+                            _ if holds => {
+                                if ended {
+                                    Entry::Aside(e, "it stands below the end-of-part marker")
+                                } else if m.switched_off(e) {
+                                    Entry::Aside(e, SUPPRESSED)
+                                } else {
+                                    Entry::Unknown(e)
+                                }
+                            }
                             // an imported file: the base feature in its holder is the entry
                             n::IMPORTED_FILE
                                 if !held.is_empty()
@@ -4980,6 +5761,14 @@ impl<'a> Converter<'a> {
         {
             return Some(Kind::Body);
         }
+        // a stitch that made a solid of its surfaces (one that left every solid as it was
+        // only made a surface body)
+        if class == Some(n::CLASS_STITCH)
+            && self.one_body(properties, 1).is_some()
+            && !self.m.index_of(f.number).is_some_and(|i| self.inert.contains(&i))
+        {
+            return Some(Kind::Body);
+        }
         if class.is_some_and(kinds::is_spur_gear) {
             return Some(Kind::SpurGear);
         }
@@ -4988,6 +5777,21 @@ impl<'a> Converter<'a> {
         }
         if class.is_some_and(kinds::is_hub_keyway) {
             return Some(Kind::HubKeyway);
+        }
+        if class.is_some_and(kinds::is_fold) {
+            return Some(Kind::Fold);
+        }
+        if class.is_some_and(kinds::is_bend_part) {
+            return Some(Kind::BendPart);
+        }
+        if class.is_some_and(kinds::is_bend_or_corner) && self.joining_arc(properties).is_some() {
+            return Some(Kind::JoiningBend);
+        }
+        if let Some(open) = class.and_then(kinds::unfolds) {
+            return Some(if open { Kind::Unfold } else { Kind::Refold });
+        }
+        if class.is_some_and(kinds::is_plate) {
+            return Some(Kind::Plate);
         }
         if at(0) == Some(n::BODIES) && at(1) == Some(n::PLACEMENTS) {
             return Some(if class.is_some_and(kinds::is_scale) {
@@ -5031,7 +5835,9 @@ impl<'a> Converter<'a> {
             && at(5) == Some(n::COIL_KIND)
         {
             Some(Kind::Coil)
-        } else if at(0) == Some(n::FILLET_SETS) {
+        } else if at(0) == Some(n::FILLET_SETS)
+            || class == Some(n::CLASS_FACE_FILLET) && at(10) == Some(n::FACE_FILLET_SIDES)
+        {
             Some(Kind::Fillet)
         } else if at(0) == Some(n::EDGE_COLLECTION) && at(4) == Some(n::CHAMFER_KIND) {
             Some(Kind::Chamfer)
@@ -5061,6 +5867,10 @@ impl<'a> Converter<'a> {
             Some(Kind::MoveFaces)
         } else if class == Some(n::CLASS_SIZE) && at(0) == Some(n::THICKNESS_SETS) {
             Some(Kind::OffsetFaces)
+        } else if class == Some(n::CLASS_THICKEN) && properties.len() == 18 {
+            Some(Kind::Thicken)
+        } else if class == Some(n::CLASS_RIB) && at(0) == Some(n::PATCH) && at(1) == Some(n::PATCH) {
+            Some(Kind::Rib)
         } else if class == Some(n::CLASS_COMBINE) && at(0) == Some(n::SPLIT_BODY) {
             Some(Kind::Combine)
         } else if at(0) == Some(n::SCULPT_TOOLS)
@@ -5091,10 +5901,40 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Whether the history kept with the stored solid proves that this entry left every solid
+    /// of the part as it was: when it is lost, the body is still the one the file had. Not so
+    /// what brings in a body of another part: its own edges are missing then.
+    fn left_the_solids(&self, number: u32) -> bool {
+        if self.kind_in_words(number) == "derived solid" {
+            return false;
+        }
+        let index = self.m.index_of(number);
+        index.is_some_and(|i| self.inert.contains(&i) || self.idle.contains_key(&i))
+    }
+
+    /// Notes what a lost entry means for the body the later ones work on.
+    fn lost_entry(&mut self, number: u32) {
+        if self.left_the_solids(number) {
+            self.on_proof = true;
+        } else {
+            self.unfaithful = true;
+        }
+    }
+
     fn features(&mut self) {
         let m = self.m;
         for &number in m.failed.keys() {
-            if matches!(m.type_of(number), Some(n::FEATURE | n::MIRROR)) {
+            let feature = matches!(
+                m.type_of(number),
+                Some(
+                    n::FEATURE
+                        | n::MIRROR
+                        | n::RECTANGULAR_PATTERN
+                        | n::CIRCULAR_PATTERN
+                        | n::SKETCH_PATTERN
+                )
+            );
+            if feature {
                 self.out.counts.unsupported += 1;
                 self.unfaithful = true;
                 let name = self.name_of(number, "Feature");
@@ -5130,21 +5970,25 @@ impl<'a> Converter<'a> {
             .filter(|r| self.kind_of(r) == Some(Kind::Split))
             .filter(|r| !r.index.is_some_and(|i| self.inert.contains(&i)))
             .filter_map(|r| match &r.body {
-                Body::Feature { properties } if self.trims_at_plane(properties) => {
+                Body::Feature { properties } if self.splits_solid(properties) => {
                     self.split_body(properties)
                 }
                 _ => None,
             })
             .collect();
-        // a pattern of a whole solid names it too, and so does a feature that moves or scales it
+        // a pattern or mirror of a whole solid names it too, and so does a feature that moves or scales it
         // or moves, offsets or drafts faces of it, or combines it with others
         for r in m.records() {
             let named = match &r.body {
-                Body::Pattern { features, tail, .. } if features.is_empty() => tail,
+                Body::Pattern { features, tail, .. } | Body::Mirror { features, tail, .. }
+                    if features.is_empty() =>
+                {
+                    tail
+                }
                 Body::Feature { properties }
                     if matches!(
                         self.kind_of(r),
-                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces)
+                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces | Kind::Thicken | Kind::Rib | Kind::Fold | Kind::BendPart)
                     ) =>
                 {
                     properties
@@ -5153,8 +5997,24 @@ impl<'a> Converter<'a> {
                     self.split_bodies.extend(self.one_body(properties, 8));
                     continue;
                 }
+                Body::Feature { properties }
+                    if self.kind_of(r) == Some(Kind::Plate)
+                        && self.flange_of(properties).is_some() =>
+                {
+                    properties
+                }
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::Draft) => {
                     self.split_bodies.extend(self.one_body(properties, 4));
+                    continue;
+                }
+                Body::Feature { properties }
+                    if self.kind_of(r) == Some(Kind::DeleteFaces)
+                        && matches!(
+                            self.prop(properties, 1, n::BOOLEAN).map(|r| &r.body),
+                            Some(Body::Boolean { value: false })
+                        ) =>
+                {
+                    self.split_bodies.extend(self.one_body(properties, 3));
                     continue;
                 }
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::Sculpt) => {
@@ -5175,6 +6035,7 @@ impl<'a> Converter<'a> {
             self.split_bodies.extend(named);
         }
         let (history, listed) = self.history();
+        let order: Vec<u32> = history.iter().map(Entry::number).collect();
         for (place, entry) in history.into_iter().enumerate() {
             if place >= listed {
                 self.out.unlisted.push(self.out.features.len());
@@ -5204,6 +6065,10 @@ impl<'a> Converter<'a> {
                 Entry::Unknown(number) => {
                     let name = self.name_of(number, "Entry");
                     let kind = self.kind_in_words(number);
+                    if m.type_of(number) == Some(n::DERIVED_ASSEMBLY) {
+                        self.derived_assembly(number, &order[place + 1..], &name);
+                        continue;
+                    }
                     self.out.counts.unsupported += 1;
                     self.lose(
                         "dropped",
@@ -5218,7 +6083,7 @@ impl<'a> Converter<'a> {
                         index: m.index_of(number),
                         solid: None,
                     });
-                    self.unfaithful = true;
+                    self.lost_entry(number);
                     continue;
                 }
             };
@@ -5227,6 +6092,16 @@ impl<'a> Converter<'a> {
                 continue;
             };
             let name = self.name_of(f.number, "Feature");
+            if let Some(flange) = self.made_with_a_flange(f) {
+                self.set_aside.insert(f.number, "a flange makes it".to_string());
+                self.lose(
+                    "degraded",
+                    &name,
+                    format!("{name} is no step of its own: the flange {flange} makes it"),
+                    "feature-aside",
+                );
+                continue;
+            }
             let Some(kind) = self.kind_of(f) else {
                 // a surface changes no solid; what is done with it is the Sculpt's
                 if let Some(user) = self.brings_a_tool(f) {
@@ -5248,14 +6123,14 @@ impl<'a> Converter<'a> {
                     index: m.index_of(f.number),
                     solid: None,
                 });
-                self.unfaithful = true;
+                self.lost_entry(f.number);
                 continue;
             };
             if kind == Kind::Body {
                 // a second feature on a body that is in the part already changes nothing
                 let index = match &f.body {
                     Body::Feature { properties } => {
-                        properties.get(1).and_then(|&body| m.index_of(body))
+                        self.body_brought(properties).and_then(|body| m.index_of(body))
                     }
                     _ => None,
                 };
@@ -5273,6 +6148,12 @@ impl<'a> Converter<'a> {
                 Kind::Revolve => "revolve",
                 Kind::Coil => "coil",
                 Kind::Emboss => "emboss",
+                Kind::Plate => "plate",
+                Kind::Fold => "fold",
+                Kind::BendPart => "bend part",
+                Kind::JoiningBend => "bend",
+                Kind::Unfold => "unfold",
+                Kind::Refold => "refold",
                 Kind::Fillet => "fillet",
                 Kind::Chamfer => "chamfer",
                 Kind::Mirror => "mirror",
@@ -5291,6 +6172,8 @@ impl<'a> Converter<'a> {
                 Kind::DeleteFaces => "delete face",
                 Kind::MoveFaces => "move face",
                 Kind::OffsetFaces => "direct edit, size",
+                Kind::Thicken => "thicken",
+                Kind::Rib => "rib",
                 Kind::Combine => "combine",
                 Kind::Sculpt => "sculpt",
                 Kind::Draft => "face draft",
@@ -5303,9 +6186,10 @@ impl<'a> Converter<'a> {
                 solid: None,
             });
             let (mark, lost) = (self.out.steps.len(), self.out.losses.len());
+            let named_before = self.body_names.clone();
             self.current = Some(f.number);
             self.drilling = matches!(kind, Kind::Hole);
-            let result = match (kind, &f.body) {
+            let mut result = match (kind, &f.body) {
                 (Kind::Extrude, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.profiled(f.number, properties, &name, Kind::Extrude)
@@ -5317,6 +6201,28 @@ impl<'a> Converter<'a> {
                 (Kind::Emboss, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.profiled(f.number, properties, &name, Kind::Emboss)
+                }
+                (Kind::Plate, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.profiled(f.number, properties, &name, Kind::Plate)
+                }
+                (Kind::Fold, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.fold(f.number, properties, &name)
+                }
+                (Kind::BendPart, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.bend_part(f.number, properties, &name)
+                }
+                (Kind::JoiningBend, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.joining_bend(f.number, properties, &name)
+                }
+                (Kind::Unfold, Body::Feature { properties }) => {
+                    self.unfold_all(f.number, properties, &name)
+                }
+                (Kind::Refold, Body::Feature { properties }) => {
+                    self.refold_all(f.number, properties, &name)
                 }
                 (Kind::Coil, Body::Feature { properties }) => {
                     self.out.counts.coil += 1;
@@ -5380,7 +6286,15 @@ impl<'a> Converter<'a> {
                 }
                 (Kind::OffsetFaces, Body::Feature { properties }) => {
                     self.out.counts.offset_faces += 1;
-                    self.offset_faces(f.number, properties, &name)
+                    self.offset_faces(f.number, properties, &name, None)
+                }
+                (Kind::Thicken, Body::Feature { properties }) => {
+                    self.out.counts.thicken += 1;
+                    self.thicken(f.number, properties, &name)
+                }
+                (Kind::Rib, Body::Feature { properties }) => {
+                    self.out.counts.rib += 1;
+                    self.rib(f.number, properties, &name)
                 }
                 (Kind::Draft, Body::Feature { properties }) => {
                     self.out.counts.draft += 1;
@@ -5394,9 +6308,16 @@ impl<'a> Converter<'a> {
                     self.out.counts.sculpt += 1;
                     self.sculpt(f.number, properties, &name)
                 }
-                (_, Body::Mirror { features, plane }) => {
+                (
+                    _,
+                    Body::Mirror {
+                        features,
+                        plane,
+                        tail,
+                    },
+                ) => {
                     self.out.counts.mirror += 1;
-                    self.mirror(f.number, features, *plane, &name)
+                    self.mirror(f.number, features, *plane, tail, &name)
                 }
                 (
                     _,
@@ -5407,11 +6328,23 @@ impl<'a> Converter<'a> {
                     },
                 ) => {
                     self.out.counts.pattern += 1;
-                    let circular = f.type_id == n::CIRCULAR_PATTERN;
-                    self.pattern(f.number, circular, features, head, tail, &name)
+                    if f.type_id == n::SKETCH_PATTERN {
+                        self.sketch_pattern(f.number, features, head, tail, &name)
+                    } else {
+                        let circular = f.type_id == n::CIRCULAR_PATTERN;
+                        self.pattern(f.number, circular, features, head, tail, &name)
+                    }
                 }
                 _ => Ok(()),
             };
+            if result.is_ok() && matches!(f.body, Body::Mirror { .. } | Body::Pattern { .. }) {
+                result = self.repeat_unfolded(mark, &name);
+            }
+            // tried all the same: its sketches are placed where the feature stands
+            if let (Ok(()), Some(why)) = (&result, f.index.and_then(|i| self.idle.get(&i))) {
+                result = Err(why.clone());
+                self.worked_on.retain(|_, by| *by != f.number);
+            }
             if result.is_ok() {
                 let names = self.out.steps[mark..]
                     .iter()
@@ -5436,8 +6369,16 @@ impl<'a> Converter<'a> {
                         Step::DeleteFaces(x) => Some(x.name.clone()),
                         Step::MoveFace(x) => Some(x.name.clone()),
                         Step::OffsetFaces(x) => Some(x.name.clone()),
+                        Step::CopyFaces(x) => Some(x.name.clone()),
+                        Step::Thicken(x) => Some(x.name.clone()),
+                        Step::Rib(x) => Some(x.name.clone()),
                         Step::Combine(x) => Some(x.name.clone()),
                         Step::Draft(x) => Some(x.name.clone()),
+                        Step::Sheet(_) | Step::Unfold(_) => None,
+                        Step::Flange(x) => Some(x.name.clone()),
+                        Step::Fold(x) => Some(x.name.clone()),
+                        Step::Emboss(x) => Some(x.name.clone()),
+                        Step::Contour(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -5473,13 +6414,13 @@ impl<'a> Converter<'a> {
                 self.out.losses.truncate(lost);
                 self.out.losses.extend(kept);
                 self.built.retain(|(number, _)| *number != f.number);
+                self.names_back(&named_before);
                 // a surface leaves the body as it was, and so does what the file's own history
                 // proves to have changed no solid
-                let inert = f.index.is_some_and(|i| self.inert.contains(&i));
                 if self.makes_a_surface(f) {
                     self.out.surface_lost = true;
-                } else if !inert {
-                    self.unfaithful = true;
+                } else {
+                    self.lost_entry(f.number);
                 }
                 if let Some(note) = self.out.features.last_mut() {
                     note.lost = Some(reason.clone());
@@ -5494,6 +6435,15 @@ impl<'a> Converter<'a> {
         }
         self.current = None;
         self.drilling = false;
+    }
+
+    /// The bodies have the names of `before` again, for a feature that is taken back: a mirror
+    /// that puts its image in the place of a solid gave the body the image's name. A body named
+    /// since keeps its name.
+    fn names_back(&mut self, before: &HashMap<u32, String>) {
+        for (body, name) in before {
+            self.body_names.insert(*body, name.clone());
+        }
     }
 
     /// The body nodes a feature names in its list of bodies (the first such list among its
@@ -5511,6 +6461,7 @@ impl<'a> Converter<'a> {
                 ),
                 _ => None,
             })
+            .or_else(|| Some(vec![self.plate_body(properties).or_else(|| self.fold_body(properties))?]))
     }
 
     /// Marks the bodies the feature at `number` names in its list, and the body nodes among
@@ -5570,6 +6521,8 @@ impl<'a> Converter<'a> {
                     Step::Coil(x) => Some((x.name.clone(), x.operation)),
                     Step::Sweep(x) => Some((x.name.clone(), x.operation)),
                     Step::Loft(x) => Some((x.name.clone(), x.operation)),
+                    Step::Thicken(x) => Some((x.name.clone(), x.operation)),
+                    Step::Contour(x) => Some((x.name.clone(), Operation::New)),
                     Step::Hole(x) => Some((x.name.clone(), Operation::Cut)),
                     _ => None,
                 })
@@ -5606,6 +6559,7 @@ impl<'a> Converter<'a> {
                         Step::Coil(x) => x.operation = Operation::New,
                         Step::Sweep(x) => x.operation = Operation::New,
                         Step::Loft(x) => x.operation = Operation::New,
+                        Step::Thicken(x) => x.operation = Operation::New,
                         _ => {}
                     }
                 }
@@ -5636,6 +6590,19 @@ impl<'a> Converter<'a> {
                     self.out.bodies.entry(step.clone()).or_default().makes = Some(given);
                 }
             }
+            return;
+        }
+        // copies of a cut can leave the part's only body in loose pieces, of which the name
+        // stands for one: a join right after them takes them all, as there is no other body
+        let copied = self.out.steps[..mark]
+            .iter()
+            .rev()
+            .find(|s| !matches!(s, Step::Sketch(_)))
+            .is_some_and(|s| matches!(s, Step::Pattern(_) | Step::Mirror(_)));
+        let only = matches!(named[..], [body] if self.bodies_seen.iter().all(|&b| b == body));
+        let joins = steps.iter().all(|(_, o)| *o == Operation::Join);
+        if copied && only && joins {
+            self.worked_on.extend(named.iter().map(|&b| (b, number)));
             return;
         }
         match self.names_known(&named) {
@@ -5700,6 +6667,7 @@ impl<'a> Converter<'a> {
             Step::Coil(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Sweep(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Loft(x) => sources.contains(&x.name) && x.operation == Operation::New,
+            Step::Contour(x) => sources.contains(&x.name),
             _ => false,
         };
         if !self.out.steps.iter().any(new) {
@@ -5740,6 +6708,7 @@ impl<'a> Converter<'a> {
                 Step::Coil(x) => Some((&x.name, x.operation)),
                 Step::Sweep(x) => Some((&x.name, x.operation)),
                 Step::Loft(x) => Some((&x.name, x.operation)),
+                Step::Thicken(x) => Some((&x.name, x.operation)),
                 _ => None,
             }
         }
@@ -5798,13 +6767,23 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Is this a split that trims a solid at a plane (FORMAT.md "Split": kind 1, tool 2)?
-    fn trims_at_plane(&self, properties: &[u32]) -> bool {
+    /// The bodies that the list of bodies `0e6870ae` at the place `i` names.
+    fn bodies_at(&self, properties: &[u32], i: usize) -> Vec<u32> {
+        match self.prop(properties, i, n::BODIES).map(|r| &r.body) {
+            Some(Body::Bodies { bodies }) => bodies.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Is this a split of a solid at a plane or along curves of a sketch, one that trims it or
+    /// divides it into two bodies (FORMAT.md "Split": kind 1 or 3, tool 1 or 2)?
+    fn splits_solid(&self, properties: &[u32]) -> bool {
         let value = |i: usize, t: &str| match self.prop(properties, i, t).map(|r| &r.body) {
             Some(Body::Enum { value }) => Some(*value),
             _ => None,
         };
-        value(0, n::SPLIT_KIND) == Some(1) && value(3, n::SPLIT_TOOL) == Some(2)
+        matches!(value(0, n::SPLIT_KIND), Some(1 | 3))
+            && matches!(value(3, n::SPLIT_TOOL), Some(1 | 2))
     }
 
     /// The body a split works on (FORMAT.md "Split", property 7).
@@ -5823,16 +6802,29 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// The node of the body a feature brings in whole: property 1, for a stitch the one body
+    /// of the list there.
+    fn body_brought(&self, properties: &[u32]) -> Option<u32> {
+        self.one_body(properties, 1)
+            .or_else(|| properties.get(1).copied())
+    }
+
     /// A body that the feature `name` brought in whole, when a split that is carried over
     /// works on it: SolidCraft has it under the feature's name (MAPPING.md "Split").
     fn name_brought(&mut self, properties: &[u32], name: &str) {
-        let Some(&body) = properties.get(1) else {
+        let Some(body) = self.body_brought(properties) else {
             return;
         };
-        if !self.split_bodies.contains(&body) || self.bodies_made.contains(&body) {
+        if self.split_bodies.contains(&body) {
+            self.name_body(body, name);
+        }
+    }
+
+    /// The body that the import `name` makes has the import's name.
+    fn name_body(&mut self, body: u32, name: &str) {
+        if !self.bodies_made.insert(body) {
             return;
         }
-        self.bodies_made.insert(body);
         if self.body_names_used.insert(name.to_string()) {
             self.body_names.insert(body, name.to_string());
             self.out.bodies.entry(name.to_string()).or_default().makes = Some(name.to_string());
@@ -5860,7 +6852,9 @@ impl<'a> Converter<'a> {
                     Some((x.name.clone(), x.profiles.len() == 1))
                 }
                 Step::Loft(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
+                Step::Thicken(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
                 Step::Coil(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
+                Step::Contour(x) => Some((x.name.clone(), true)),
                 _ => None,
             })
             .collect();
@@ -5929,16 +6923,9 @@ impl<'a> Converter<'a> {
                 "it {does}, and in the file its tool cut nothing off the solid"
             ));
         }
-        if two {
-            return Err("it divides a solid into two bodies; that is not carried over yet".into());
-        }
+        let curves = value(3, n::SPLIT_TOOL) == Some(1);
         match value(3, n::SPLIT_TOOL) {
-            Some(2) => {}
-            Some(1) => {
-                return Err(format!(
-                    "it {does} along curves of a sketch; only a split at a plane is carried over"
-                ))
-            }
+            Some(1 | 2) => {}
             Some(3) => {
                 return Err(format!(
                     "it {does} at a surface body, and surfaces are not carried over"
@@ -5950,17 +6937,29 @@ impl<'a> Converter<'a> {
                 ))
             }
         }
-        let Some(Body::Plane {
-            origin,
-            dir_u,
-            dir_v,
-        }) = self.prop(properties, 5, n::PLANE).map(|r| &r.body)
-        else {
-            return Err("the plane it splits at could not be read".into());
+        let (origin, normal) = if curves {
+            ([0.0; 3], [0.0, 0.0, 1.0])
+        } else {
+            let Some(Body::Plane {
+                origin,
+                dir_u,
+                dir_v,
+            }) = self.prop(properties, 5, n::PLANE).map(|r| &r.body)
+            else {
+                return Err("the plane it splits at could not be read".into());
+            };
+            (mul(*origin, 10.0), unit(cross(*dir_u, *dir_v))?)
         };
-        let normal = unit(cross(*dir_u, *dir_v))?;
-        let origin = mul(*origin, 10.0);
-        let along = match self.prop(properties, 6, n::SPLIT_SIDE).map(|r| &r.body) {
+        // of two bodies the first is the one on the side the normal points to
+        let made = match two {
+            false => None,
+            true => match self.bodies_at(properties, 9)[..] {
+                [first, second] => Some((first, second)),
+                _ => return Err("the two bodies it makes could not be read".into()),
+            },
+        };
+        let front = match self.prop(properties, 6, n::SPLIT_SIDE).map(|r| &r.body) {
+            _ if two => true,
             Some(Body::Boolean { value }) => *value,
             _ => return Err("the side it removes could not be read".into()),
         };
@@ -5978,8 +6977,39 @@ impl<'a> Converter<'a> {
                     .into(),
             );
         };
+        let along = match curves {
+            true => Some(self.split_curves(number, properties, made)?),
+            false => None,
+        };
+        if let Some((first, second)) = made {
+            let wanted = match self.labels.get(&second) {
+                Some(label) if !label.trim().is_empty() => label.clone(),
+                _ => format!("{body} ({name})"),
+            };
+            let mut piece = wanted.clone();
+            let mut k = 2;
+            while !self.body_names_used.insert(piece.clone()) {
+                piece = format!("{wanted} ({k})");
+                k += 1;
+            }
+            // each piece is known by its name from here on, the divided body no more
+            self.body_names.remove(&on);
+            self.body_names.insert(first, body.clone());
+            self.body_names.insert(second, piece.clone());
+            self.bodies_made.extend([first, second]);
+            self.out.steps.push(Step::Split(Split {
+                name: name.to_string(),
+                body,
+                origin: vec3(origin),
+                normal: vec3(normal),
+                piece,
+                along,
+            }));
+            self.built.push((number, Built::new(name, Kind::Split)));
+            return Ok(());
+        }
         // the piece on the side the normal points to keeps the body's name: the side that stays
-        let keep = if along { normal } else { mul(normal, -1.0) };
+        let keep = if front { normal } else { mul(normal, -1.0) };
         let piece = format!("{name} (removed)");
         let remove = format!("{name}_2");
         self.out.steps.push(Step::Split(Split {
@@ -5988,6 +7018,7 @@ impl<'a> Converter<'a> {
             origin: vec3(origin),
             normal: vec3(keep),
             piece: piece.clone(),
+            along,
         }));
         self.out.steps.push(Step::Remove(Remove {
             name: remove.clone(),
@@ -6000,21 +7031,106 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// The curves of a sketch a split divides its body along, and a point on the piece that
+    /// keeps the body's name (MAPPING.md "Split"): a corner that stays, the one farthest from
+    /// the curves and from the tangents they go on along. `made`: the two bodies it makes; none
+    /// for a trim, where the corner is one of the solid before it and of the solid after it.
+    fn split_curves(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        made: Option<(u32, u32)>,
+    ) -> R<Along> {
+        let path = match self.prop(properties, 4, n::PATCH).map(|r| &r.body) {
+            Some(Body::Patch { paths }) if paths.len() == 1 => paths[0],
+            _ => return Err("the curves it splits along could not be read".into()),
+        };
+        let bound = self.m.records().find_map(|r| match &r.body {
+            Body::Bound {
+                loops,
+                sketch,
+                patch,
+                ..
+            } if r.type_id == n::PATH_BOUND && *patch == path && loops.len() == 1 => {
+                Some((*sketch, loops[0]))
+            }
+            _ => None,
+        });
+        let (sketch, chain) = bound.ok_or("the curves it splits along were not found")?;
+        let Some(Body::Loop { items, .. }) = self.m.get_as(chain, n::LOOP).map(|r| &r.body) else {
+            return Err("the curves it splits along could not be read".into());
+        };
+        let slot = self.need_sketch(sketch)?;
+        let ps = &self.sketches[slot];
+        let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "chain")?;
+        let curves = self.whole_curves(ps, items, &pieces, "chain")?;
+        let frame = ps.frame();
+
+        let index = |n: u32| self.m.index_of(n).ok_or("it could not be read");
+        let (stays, other) = match made {
+            Some((first, second)) => {
+                let points = |body: u32| -> R<Vec<V3>> { Ok((self.as_made)(index(body)?, None)?.points) };
+                (points(first)?, points(second)?)
+            }
+            None => {
+                let around = (self.around)(index(number)?)?;
+                let points = |solids: &[Solid]| -> Vec<V3> {
+                    solids.iter().flat_map(|s| s.points.clone()).collect()
+                };
+                let (before, after) = (points(&around.before), points(&around.after));
+                let there = |p: &V3| before.iter().any(|q| near(*p, *q, 1e-5));
+                (after.into_iter().filter(there).collect(), Vec::new())
+            }
+        };
+        let drawn: Vec<V2> = pieces
+            .iter()
+            .flat_map(|p| (0..=16).map(|k| p.at(f64::from(k) / 16.0)))
+            .collect();
+        let off = |p: &V3| {
+            let q = frame.local(*p);
+            split_distance(&drawn, [q[0], q[1]])
+        };
+        let keeps = stays
+            .into_iter()
+            .filter(|p| !other.iter().any(|q| near(*p, *q, 1e-5)))
+            .map(|p| (off(&p), p))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .filter(|(d, _)| *d > 1e-3)
+            .ok_or("which side of its curves stays could not be told")?
+            .1;
+        Ok(Along::Curves {
+            sketch: self.sketches[slot].name.clone(),
+            curves,
+            keeps: vec3(keeps),
+        })
+    }
+
     /// A feature that brings in a finished body (from an imported file, or derived from
     /// another part): the body as it was when it came in becomes an import of its own
     /// (MAPPING.md "Imported and derived bodies").
     fn brought_in(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
-        let index = properties
-            .get(1)
-            .and_then(|&body| self.m.index_of(body))
+        let index = self
+            .body_brought(properties)
+            .and_then(|body| self.m.index_of(body))
             .ok_or("its body could not be read")?;
-        let solid = (self.as_made)(index)?;
+        let stitched = self.one_body(properties, 1);
+        if let Some(body) = stitched {
+            // (see_bodies does not mark this one: the list it stands in is another)
+            if !self.bodies_seen.insert(body) {
+                return Err("it closes a body that is in the part already".into());
+            }
+        }
+        let solid = (self.as_made)(index, None)?;
+        let step = crate::step::write(&solid, name);
+        if stitched.is_some() {
+            stitch_can_be_checked(step.len())?;
+        }
         self.brought.insert(index, name.to_string());
         let k = self.out.counts.import;
         self.out.steps.push(Step::Import(Import {
             name: name.to_string(),
             file: format!("imported/{k}.step"),
-            step: crate::step::write(&solid, name),
+            step,
         }));
         for p in solid.reach() {
             self.grow(p);
@@ -6022,14 +7138,128 @@ impl<'a> Converter<'a> {
         self.lose(
             "degraded",
             name,
-            format!(
-                "{name} brings in a finished body; it is carried over as that body, as the \
-                 file stores it, without the link to where it came from"
-            ),
+            if stitched.is_some() {
+                format!(
+                    "{name} stitches surfaces to a solid; it is carried over as that finished \
+                     solid, as the file stores it, without the surfaces"
+                )
+            } else {
+                format!(
+                    "{name} brings in a finished body; it is carried over as that body, as the \
+                     file stores it, without the link to where it came from"
+                )
+            },
             "body-import",
         );
         self.built.push((number, Built::new(name, Kind::Body)));
         Ok(())
+    }
+
+    /// An assembly the part is derived from (MAPPING.md "Imported and derived bodies"): each
+    /// body its solids went into, as it was before the first of the features `later` in the
+    /// history. The bodies that are no stored solid (surfaces) are counted in the loss.
+    fn derived_assembly(&mut self, number: u32, later: &[u32], name: &str) {
+        let m = self.m;
+        // the solids stand below the parts and sub-assemblies they are from
+        let (mut bodies, mut seen) = (Vec::new(), HashSet::from([number]));
+        let mut open = vec![number];
+        while let Some(e) = open.pop() {
+            if let Some(Body::DerivedSolid { body }) = m.get(e).map(|r| &r.body) {
+                if !bodies.contains(body) {
+                    bodies.push(*body);
+                }
+            }
+            let below = self.tree.get(&e).map_or(&[][..], |(_, kids)| kids);
+            open.extend(below.iter().rev().filter(|&&k| seen.insert(k)));
+        }
+        // a derived surface comes in with the assembly
+        let later: Vec<u32> = later
+            .iter()
+            .filter(|&&f| self.kind_in_words(f) != kinds::DERIVED_SURFACE)
+            .filter_map(|&f| m.index_of(f))
+            .collect();
+        let mut solids: Vec<(u32, Solid)> = Vec::new();
+        let mut without = Err("the solids it brought in could not be read".to_string());
+        for &body in &bodies {
+            let one = match m.index_of(body) {
+                _ if self.bodies_seen.contains(&body) => {
+                    Err("it adds to a body that features before it made".into())
+                }
+                Some(index) => (self.as_made)(index, Some(&later)),
+                None => Err("its body could not be read".into()),
+            };
+            match one {
+                Ok(solid) => solids.push((body, solid)),
+                Err(reason) => without = Err(reason),
+            }
+        }
+        let left_out = bodies.len() - solids.len();
+        let solids: R<Vec<(u32, Solid)>> = match solids.is_empty() {
+            true => without,
+            false => Ok(solids),
+        };
+        let index = m.index_of(number);
+        let lost = match solids {
+            Ok(solids) => {
+                let mut names = Vec::new();
+                for (k, (body, solid)) in solids.into_iter().enumerate() {
+                    let step = match k {
+                        0 => name.to_string(),
+                        _ => format!("{name}_{}", k + 1),
+                    };
+                    self.out.counts.import += 1;
+                    self.out.steps.push(Step::Import(Import {
+                        name: step.clone(),
+                        file: format!("imported/{}.step", self.out.counts.import),
+                        step: crate::step::write(&solid, &step),
+                    }));
+                    for p in solid.reach() {
+                        self.grow(p);
+                    }
+                    if self.several_bodies || self.split_bodies.contains(&body) {
+                        self.name_body(body, &step);
+                    }
+                    names.push(step);
+                }
+                self.bodies_seen.extend(&bodies);
+                self.made.insert(number, names);
+                self.built.push((number, Built::new(name, Kind::Body)));
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "{name} brings in the parts of an assembly; they are carried over as \
+                         the finished bodies the file stores, without the link to the assembly{}",
+                        match left_out {
+                            0 => String::new(),
+                            n => format!(
+                                "; {n} of the bodies it names are no solids the file stores"
+                            ),
+                        }
+                    ),
+                    "body-import",
+                );
+                None
+            }
+            Err(reason) => {
+                self.out.counts.unsupported += 1;
+                self.unfaithful = true;
+                self.lose(
+                    "dropped",
+                    name,
+                    format!("derived assembly {name} is not carried over: {reason}"),
+                    "feature-error",
+                );
+                Some(reason)
+            }
+        };
+        self.out.features.push(FeatureNote {
+            name: name.to_string(),
+            kind: if lost.is_none() { "import" } else { "other" },
+            lost,
+            index,
+            solid: None,
+        });
     }
 
     /// A shell (MAPPING.md "Shell"): the body hollowed out to a wall, open where the faces
@@ -6451,7 +7681,22 @@ impl<'a> Converter<'a> {
             return Err("there is no body to sculpt yet".into());
         }
         let (solid, closed) = (self.surface_made)(index)?;
-        let tool = sculpt::tool(&solid, closed)?;
+        let mut tool = sculpt::tool(&solid, closed)?;
+        if tool == Tool::Open {
+            // as it is now, cut to the size it has, not as it came in
+            let now = (self.surface_now)(index).unwrap_or(solid.clone());
+            if pieces(&now) > 1 {
+                return Err("the surface it uses is in several pieces".into());
+            }
+            let keeps = self
+                .solid
+                .and_then(|end| sculpt::stays(&now, end, keeps_behind))
+                .ok_or("which piece stays at the surface it uses could not be told")?;
+            tool = Tool::Cuts {
+                surface: Box::new(now),
+                keeps,
+            };
+        }
         let Some(target) = self.names_known(&[on]).and_then(|mut n| n.pop()) else {
             return Err(
                 "the body it works on has no name here that SolidCraft knows it by: the \
@@ -6472,6 +7717,7 @@ impl<'a> Converter<'a> {
                     origin: vec3(origin),
                     normal: vec3(if keeps_behind { mul(front, -1.0) } else { front }),
                     piece: piece.clone(),
+                    along: None,
                 }));
                 self.out.steps.push(Step::Remove(Remove {
                     name: remove.clone(),
@@ -6479,6 +7725,49 @@ impl<'a> Converter<'a> {
                     split: name.to_string(),
                 }));
                 built.more.push(remove);
+            }
+            Tool::Open => return Err("the surface it uses is open".into()),
+            Tool::Cuts { surface, keeps } => {
+                let mut tool = format!("{name} (tool)");
+                while !self.body_names_used.insert(tool.clone()) {
+                    tool.push_str(" (tool)");
+                }
+                let piece = format!("{name} (removed)");
+                let remove = format!("{name}_2");
+                // (counted first, as every import is: the number is the name of its file)
+                self.out.counts.import += 1;
+                let k = self.out.counts.import;
+                self.out.steps.push(Step::Import(Import {
+                    name: tool.clone(),
+                    file: format!("imported/{k}.step"),
+                    step: crate::step::write_open(&surface, &tool),
+                }));
+                self.out.steps.push(Step::Split(Split {
+                    name: name.to_string(),
+                    body: target,
+                    origin: [0.0; 3],
+                    normal: [0.0, 0.0, 1.0],
+                    piece: piece.clone(),
+                    along: Some(Along::Surface {
+                        surface: tool.clone(),
+                        keeps: vec3(keeps),
+                    }),
+                }));
+                self.out.steps.push(Step::Remove(Remove {
+                    name: remove.clone(),
+                    bodies: vec![piece, tool.clone()],
+                    split: name.to_string(),
+                }));
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "{name} works with a finished surface; it is carried over as that \
+                         surface ({tool}), as the file stores it"
+                    ),
+                    "body-import",
+                );
+                built.more.extend([remove, tool]);
             }
             Tool::Closed => {
                 let mut tool = format!("{name} (tool)");
@@ -6671,11 +7960,365 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// Faces of a solid given a thickness, joined to it, cut from it or made a body of their
+    /// own (FORMAT.md "Thicken", MAPPING.md the same): a copy of the faces is thickened, then
+    /// taken away.
+    fn thicken(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let unread = "the faces it thickens could not be read";
+        let flag = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(&Body::Boolean { value }) => Ok(value),
+            _ => Err("its settings could not be read".to_string()),
+        };
+        let inward = flag(2)?;
+        let whole = flag(7)? || properties.first() == Some(&0);
+        if flag(3)? || flag(4)? {
+            return Err("the side it thickens to is one no file seen explains".into());
+        }
+        let operation = match self.prop(properties, 1, n::OPERATION).map(|r| &r.body) {
+            Some(Body::Enum { value: 1 }) => Operation::New,
+            Some(Body::Enum { value: 2 }) => Operation::Cut,
+            Some(Body::Enum { value: 3 }) => Operation::Join,
+            _ => return Err("what it does with the solid is not understood".into()),
+        };
+        if whole {
+            // the body it names, by its own thickness: there is no set of faces
+            let index = properties
+                .get(5)
+                .filter(|&&body| m.type_of(body) == Some(n::BODY))
+                .and_then(|&body| m.index_of(body))
+                .ok_or("the surface it thickens could not be read")?;
+            let parameter = properties.get(6).copied().unwrap_or(0);
+            let surface = (self.surface_now)(index)?;
+            return self.thicken_surface(number, name, surface, parameter, inward, operation);
+        }
+        // the faces themselves move, the ones beside them drawn along
+        if flag(16)? {
+            if operation != Operation::Join {
+                return Err("what it does with the solid is not understood".into());
+            }
+            return self.offset_faces(number, properties, name, Some(inward));
+        }
+        let sets = match self.prop(properties, 0, n::THICKNESS_SETS).map(|r| &r.body) {
+            Some(Body::ThicknessSets { sets }) => sets,
+            _ => return Err(unread.into()),
+        };
+        let [set] = sets[..] else {
+            return Err(format!("it has {} sets of faces, and one is read", sets.len()));
+        };
+        let Some(&Body::FaceSet { faces, parameter }) =
+            m.get_as(set, n::FACE_SET).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        let Some(Body::FaceCollection { items }) =
+            m.get_as(faces, n::FACE_COLLECTION).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        self.parameter_value(parameter)
+            .filter(|v| *v > 0.0)
+            .ok_or("its thickness could not be read")?;
+        let ids = self.face_ids(items, "thickens")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let index = m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        // the body it names, when that is a surface; else faces no solid had just before it
+        let on_surface = properties
+            .get(5)
+            .and_then(|&body| m.index_of(body))
+            .filter(|index| self.surfaces.contains(index));
+        let on_solids = (*around)
+            .as_ref()
+            .is_ok_and(|around| named_faces(&ids, &around.before, "thickens").is_ok());
+        if on_surface.is_some() || !on_solids {
+            if let Some(surface) = self.surface_with(&ids, on_surface)? {
+                return self.thicken_surface(number, name, surface, parameter, inward, operation);
+            }
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it thickens cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it thickens faces of cannot be read from the file ({why})")
+        })?;
+        if around.before.is_empty() {
+            return Err("it thickens a surface the file does not store with those faces".into());
+        }
+        let found = named_faces(&ids, &around.before, "thickens")?;
+        let faces: Vec<V3> = found.iter().map(|(_, _, p)| *p).collect();
+        let thickness = self.typed(Amount::Given(0), &[parameter], " mm").0;
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        // where they were there is no face any more, unless the thickness is a body of its own
+        if operation != Operation::New {
+            self.opened.extend(faces.iter().copied());
+        }
+        let (copied, removed) = (format!("{name}_faces"), format!("{name}_done"));
+        self.out.steps.push(Step::CopyFaces(CopyFaces {
+            name: copied.clone(),
+            faces,
+        }));
+        self.out.steps.push(Step::Thicken(Thicken {
+            name: name.to_string(),
+            faces: copied.clone(),
+            thickness: if inward {
+                format!("-({thickness})")
+            } else {
+                thickness
+            },
+            operation,
+        }));
+        self.out.steps.push(Step::Remove(Remove {
+            name: removed.clone(),
+            bodies: vec![copied.clone()],
+            split: copied.clone(),
+        }));
+        let mut built = Built::new(name, Kind::Thicken);
+        built.operation = Some(operation);
+        self.built.push((number, built));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is one feature in the file; here it is three steps: the faces are copied \
+                 as a surface ({copied}), the surface is thickened, and the copy is taken away \
+                 ({removed})"
+            ),
+            "thicken-by-copy",
+        );
+        Ok(())
+    }
+
+    /// The faces with these ids on a surface body of the file, the one `named` or whichever has
+    /// the first of them: that surface, with no other face. `None`: no surface body has them.
+    fn surface_with(&self, ids: &[u32], named: Option<u32>) -> R<Option<Solid>> {
+        let has = |f: &Face, id: u32| f.matched.iter().any(|&(face_id, _)| face_id == id);
+        let all = named.map_or_else(|| self.surfaces.to_vec(), |index| vec![index]);
+        for index in all {
+            let Ok(mut surface) = (self.surface_now)(index) else {
+                continue;
+            };
+            if !surface.faces.iter().any(|f| has(f, ids[0])) {
+                continue;
+            }
+            if let Some(id) = ids.iter().find(|&&id| !surface.faces.iter().any(|f| has(f, id))) {
+                return Err(format!(
+                    "the faces it thickens are not all on one surface (face {id})"
+                ));
+            }
+            let keep: Vec<usize> = (0..surface.faces.len())
+                .filter(|&i| ids.iter().any(|&id| has(&surface.faces[i], id)))
+                .collect();
+            if keep.len() < surface.faces.len() {
+                surface.solids = vec![(0..keep.len()).collect()];
+                surface.voids = vec![Vec::new()];
+                surface.faces = keep.iter().map(|&i| surface.faces[i].clone()).collect();
+            }
+            if pieces(&surface) > 1 {
+                return Err("the faces it thickens do not hang together".into());
+            }
+            return Ok(Some(surface));
+        }
+        Ok(None)
+    }
+
+    /// A surface given a thickness (MAPPING.md "Thicken"): the surface comes in as the file
+    /// stores it, is thickened and taken away.
+    fn thicken_surface(
+        &mut self,
+        number: u32,
+        name: &str,
+        surface: Solid,
+        parameter: u32,
+        inward: bool,
+        operation: Operation,
+    ) -> R<()> {
+        self.parameter_value(parameter)
+            .filter(|v| *v > 0.0)
+            .ok_or("its thickness could not be read")?;
+        if self.body.is_none() && operation == Operation::Cut {
+            return Err("there is no body for it to cut".into());
+        }
+        let thickness = self.typed(Amount::Given(0), &[parameter], " mm").0;
+        let removed = format!("{name}_done");
+        let mut tool = format!("{name}_faces");
+        while !self.body_names_used.insert(tool.clone()) {
+            tool.push_str(" (surface)");
+        }
+        for p in surface.reach() {
+            self.grow(p);
+        }
+        // (counted first, as every import is: the number is the name of its file)
+        self.out.counts.import += 1;
+        let k = self.out.counts.import;
+        self.out.steps.push(Step::Import(Import {
+            name: tool.clone(),
+            file: format!("imported/{k}.step"),
+            step: crate::step::write_open(&surface, &tool),
+        }));
+        self.out.steps.push(Step::Thicken(Thicken {
+            name: name.to_string(),
+            faces: tool.clone(),
+            thickness: if inward {
+                format!("-({thickness})")
+            } else {
+                thickness
+            },
+            operation,
+        }));
+        self.out.steps.push(Step::Remove(Remove {
+            name: removed.clone(),
+            bodies: vec![tool.clone()],
+            split: tool.clone(),
+        }));
+        let mut built = Built::new(name, Kind::Thicken);
+        built.operation = Some(operation);
+        self.built.push((number, built));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} thickens a surface; the surface is carried over finished ({tool}), as \
+                 the file stores it, without the features that made it, and taken away again \
+                 after the step ({removed})"
+            ),
+            "body-import",
+        );
+        Ok(())
+    }
+
+    /// A rib or a web: a wall between open curves of a sketch and the solid (FORMAT.md "Rib",
+    /// MAPPING.md the same).
+    fn rib(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let flag = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(&Body::Boolean { value }) => Ok(value),
+            _ => Err("its settings could not be read".to_string()),
+        };
+        let kind = match self.prop(properties, 4, n::EXTENT).map(|r| &r.body) {
+            Some(Body::Enum { value }) => *value,
+            _ => return Err("its settings could not be read".into()),
+        };
+        // 1: on one side of the sketch, 2: half on each side, 4: along the sketch's normal
+        let (against, normal, extend) = (flag(2)?, flag(5)?, flag(10)?);
+        if !matches!((kind, normal), (1 | 2, false) | (4, true)) || flag(12)? {
+            return Err("the way it grows is one no file seen explains".into());
+        }
+        let size = properties.get(if normal { 6 } else { 3 }).copied().unwrap_or(0);
+        let thick = self.parameter_value(size).unwrap_or(0.0) * 10.0;
+        if thick <= 0.0 {
+            return Err("its thickness is not above 0".into());
+        }
+        let thickness = self.typed(Amount::Given(0), &[size], " mm").0;
+        let slant = properties.get(11).copied().unwrap_or(0);
+        let draft = match self.parameter_value(slant) {
+            Some(v) if v != 0.0 => Some(self.typed(Amount::Given(0), &[slant], " rad").0),
+            None if slant != 0 => return Err("its draft could not be read".into()),
+            _ => None,
+        };
+        if draft.is_some() && !normal {
+            return Err("it has a draft across its sketch, which no file seen explains".into());
+        }
+        let patch = properties.get(1).copied().unwrap_or(0);
+        let (sketch, loops) = m
+            .open_curves(patch)
+            .ok_or("the curves it is drawn with were not found")?;
+        let [one] = loops[..] else {
+            return Err(format!(
+                "it is drawn with {} separate lines of curves, and SolidCraft's rib takes one",
+                loops.len()
+            ));
+        };
+        let Some(Body::Loop { items, .. }) = m.get_as(one, n::LOOP).map(|r| &r.body) else {
+            return Err("the curves it is drawn with could not be read".into());
+        };
+        let slot = self.need_sketch(sketch)?;
+        let ps = &self.sketches[slot];
+        let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "chain")?;
+        let frame = ps.frame();
+        let along = match self.prop(properties, 7, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => *along,
+            _ => return Err("its direction could not be read".into()),
+        };
+        if dot(along, frame.normal).abs() < 1.0 - 1e-9 {
+            return Err("its direction is not that of its sketch".into());
+        }
+        let (source, curves) = if kind == 1 {
+            // SolidCraft's wall lies half on each side of its sketch
+            let (items, curves) = crate::closed::chain(&pieces)
+                .ok_or("it lies on one side of curves that are not lines and arcs")?;
+            let by = if against { -thick } else { thick } / 2.0;
+            let origin = [0, 1, 2].map(|k| frame.origin[k] + along[k] * by);
+            let source = format!("{name}_middle");
+            let step = Step::Sketch(Sketch {
+                name: source.clone(),
+                plane: SketchPlane::Free,
+                frame: Frame { origin, normal: cross(frame.x, frame.y), ..frame },
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            });
+            let drawn = ps.name.clone();
+            self.out.steps.push(step);
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} lies on one side of its sketch {drawn}, and SolidCraft's rib half on \
+                     each side; its curves are drawn again as fixed curves in sketch {source}, in \
+                     the middle of the wall, which follows neither {drawn} nor the thickness"
+                ),
+                "rib-one-side",
+            );
+            (source, curves)
+        } else {
+            (ps.name.clone(), self.whole_curves(ps, items, &pieces, "chain")?)
+        };
+        if let Some(index) = m.get(number).and_then(|r| r.index) {
+            if let Ok(around) = &*self.around_of(index) {
+                for p in around.after.iter().flat_map(|solid| &solid.points) {
+                    self.grow(*p);
+                }
+            }
+        }
+        self.out.steps.push(Step::Rib(Rib {
+            name: name.to_string(),
+            sketch: source,
+            curves,
+            thickness,
+            normal,
+            extend,
+            draft,
+        }));
+        let mut built = Built::new(name, Kind::Rib);
+        built.operation = Some(Operation::Join);
+        self.built.push((number, built));
+        Ok(())
+    }
+
     /// The direct edit `Size`: faces moved along their normals by a distance, or a cylinder
     /// given a new diameter (FORMAT.md "Direct edit Size", MAPPING.md "Size").
-    fn offset_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+    /// `thickened`: it is a thicken that moves faces instead, and whether inward.
+    fn offset_faces(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        thickened: Option<bool>,
+    ) -> R<()> {
         let m = self.m;
-        let unread = "the faces it sizes could not be read";
+        let unread = "the faces it moves could not be read";
         let sets = match self.prop(properties, 0, n::THICKNESS_SETS).map(|r| &r.body) {
             Some(Body::ThicknessSets { sets }) => sets,
             _ => return Err(unread.into()),
@@ -6705,6 +8348,7 @@ impl<'a> Converter<'a> {
             Some(&Body::SizeNote {
                 measure,
                 parameter: of,
+                ..
             }) if of == parameter => Some(measure),
             _ => None,
         });
@@ -6717,12 +8361,12 @@ impl<'a> Converter<'a> {
         }
         if self.unfaithful {
             return Err(
-                "an earlier feature is not carried over, so the faces it sizes cannot be \
+                "an earlier feature is not carried over, so the faces it moves cannot be \
                  picked on the body"
                     .into(),
             );
         }
-        let ids = self.face_ids(items, "sizes")?;
+        let ids = self.face_ids(items, "moves")?;
         if ids.is_empty() {
             return Err("it names no face".into());
         }
@@ -6732,22 +8376,29 @@ impl<'a> Converter<'a> {
             .ok_or("it could not be read")?;
         let around = self.around_of(index);
         let around = (*around).as_ref().map_err(|why| {
-            format!("the body it sizes faces of cannot be read from the file ({why})")
+            format!("the body it moves faces of cannot be read from the file ({why})")
         })?;
-        let found = named_faces(&ids, &around.before, "sizes")?;
+        let found = named_faces(&ids, &around.before, "moves")?;
         let named = self.bodies_named(properties).unwrap_or_default();
         let body = match self.names_known(&named).as_deref() {
             Some([body]) => body.clone(),
             _ => {
                 return Err(
-                    "the body it sizes faces of has no name here that SolidCraft knows it by: \
+                    "the body it moves faces of has no name here that SolidCraft knows it by: \
                      the feature that made it is not carried over or made it in several \
                      pieces, or it was joined from several bodies"
                         .into(),
                 )
             }
         };
+        let measure = match thickened {
+            Some(_) => Some(0),
+            None => measure,
+        };
         let distance = match measure {
+            Some(0) if thickened == Some(true) => {
+                format!("-({})", self.typed(Amount::Given(0), &[parameter], " mm").0)
+            }
             Some(0) => self.typed(Amount::Given(0), &[parameter], " mm").0,
             Some(3) => {
                 let mut radii = found.iter().map(|(solid, face, _)| outward_radius(solid, face));
@@ -6811,16 +8462,12 @@ impl<'a> Converter<'a> {
             _ => Err("what it does with the gap could not be read".to_string()),
         };
         let (heal, pieces) = (says(1)?, says(2)?);
+        if !heal {
+            return self.take_piece(number, properties, items, pieces, name);
+        }
         if pieces {
             return Err(
                 "it takes separate pieces off a body whole; that is not carried over yet".into(),
-            );
-        }
-        if !heal {
-            return Err(
-                "it leaves the gap open, which makes a surface of the solid, and surfaces are \
-                 not carried over"
-                    .into(),
             );
         }
         if self.body.is_none() {
@@ -6852,6 +8499,165 @@ impl<'a> Converter<'a> {
         }));
         self.built
             .push((number, Built::new(name, Kind::DeleteFaces)));
+        Ok(())
+    }
+
+    /// Faces taken off a body with the gap left open, where that takes one of the two separate
+    /// pieces of the body away: whole (`whole`: a named face stands for its piece), or as a
+    /// surface, which is not carried over (MAPPING.md "Delete face", *A piece of a body*).
+    /// SolidCraft has the pieces as bodies of their own: the larger keeps the body's name `B`,
+    /// the other is `B (1)`.
+    fn take_piece(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        items: &[u32],
+        whole: bool,
+        name: &str,
+    ) -> R<()> {
+        const OPEN: &str = "it leaves the gap open, which makes a surface of the solid, and \
+                            surfaces are not carried over";
+        let ids = self.face_ids(items, "removes")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let left = |id: &u32| {
+            let entry = self
+                .face_ids
+                .get(id)
+                .and_then(|name| self.table_names.get(name))
+                .and_then(|&e| self.m.get(e));
+            match entry.map(|r| &r.body) {
+                Some(Body::NameFace {
+                    makers,
+                    entity,
+                    kind,
+                }) => self.faces_left.iter().any(|f| same_name(f, makers, *entity, *kind)),
+                _ => false,
+            }
+        };
+        if ids.iter().all(|id| self.faces_gone.contains(id) || left(id)) {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} takes faces off a surface left of a piece of the body; here an earlier \
+                     feature has taken that piece away whole, so nothing is left for it to do"
+                ),
+                "piece-taken-whole",
+            );
+            return Ok(());
+        }
+        let refused = |why: &str| match whole {
+            true => format!("it takes separate pieces off a body whole, and {why}"),
+            false => OPEN.to_string(),
+        };
+        if self.body.is_none() {
+            return Err(refused("there is no body yet"));
+        }
+        if self.unfaithful {
+            return Err(refused("an earlier feature is not carried over"));
+        }
+        // which piece has which name is SolidCraft's to say: only the stored solid tells
+        // whether the right one went
+        if self.solid.is_none() {
+            return Err(refused("no stored solid can tell whether the right one went"));
+        }
+        let bodies = (self.before_deleted)(&ids)
+            .map_err(|why| refused(&format!("the body cannot be read from the file ({why})")))?;
+        let named = |s: &Solid, f: usize| s.faces[f].matched.iter().any(|m| ids.contains(&m.0));
+        // the pieces of the body the faces are on: the faces of each, its hollows' too
+        let mut on = bodies.iter().filter_map(|s| {
+            let pieces: Vec<Vec<usize>> = s
+                .solids
+                .iter()
+                .zip(&s.voids)
+                .map(|(outer, voids)| outer.iter().chain(voids.iter().flatten()).copied().collect())
+                .collect();
+            pieces.iter().flatten().any(|&f| named(s, f)).then_some((s, pieces))
+        });
+        let (Some((solid, pieces)), None) = (on.next(), on.next()) else {
+            return Err(refused("its faces are not on one body"));
+        };
+        let [a, b] = &pieces[..] else {
+            return Err(refused("the body is not in two pieces"));
+        };
+        let taken = match [a, b].map(|p| p.iter().any(|&f| named(solid, f))) {
+            [true, false] => 0,
+            [false, true] => 1,
+            _ => return Err(refused("both pieces of the body are named")),
+        };
+        let size = |piece: &[usize]| {
+            let mut corners = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+            let edges = piece.iter().flat_map(|&f| &solid.faces[f].loops).flat_map(|l| match l {
+                brep::Loop::Edges(uses) => &uses[..],
+                _ => &[],
+            });
+            for p in edges.flat_map(|&(e, _)| solid.inner[e]) {
+                for i in 0..3 {
+                    corners[0][i] = corners[0][i].min(p[i]);
+                    corners[1][i] = corners[1][i].max(p[i]);
+                }
+            }
+            (0..3).map(|i| corners[1][i] - corners[0][i]).product::<f64>()
+        };
+        let sizes = [size(a), size(b)];
+        let larger = usize::from(sizes[1] > sizes[0]);
+        // told by the boxes round them, so only where one is clearly the larger
+        if !(sizes[larger] > 2.0 * sizes[1 - larger]) {
+            return Err(refused("which of the two pieces is the larger is not clear"));
+        }
+        let of = self.one_body(properties, 3);
+        let Some((of, body)) = of.and_then(|of| Some((of, self.body_names.get(&of)?.clone())))
+        else {
+            return Err(refused("the body has no name here that SolidCraft knows it by"));
+        };
+        let Some(last) = self.built.last().map(|(_, b)| b.name.clone()) else {
+            return Err(refused("nothing has built the body yet"));
+        };
+        let piece = &pieces[taken];
+        let open = !whole && !piece.iter().all(|&f| named(solid, f));
+        let gone: Vec<u32> = piece
+            .iter()
+            .flat_map(|&f| solid.faces[f].matched.iter().map(|m| m.0))
+            .collect();
+        let names = |f: usize| &solid.faces[f].made;
+        let of_other = |name: &FaceName| {
+            let mut others = pieces[1 - taken].iter();
+            others.any(|&f| names(f).contains(name))
+        };
+        let over: Vec<FaceName> = piece
+            .iter()
+            .filter(|&&f| !named(solid, f))
+            .flat_map(|&f| names(f))
+            .filter(|name| !of_other(name))
+            .cloned()
+            .collect();
+        self.faces_gone.extend(gone);
+        self.faces_left.extend(over);
+        let small = format!("{body} (1)");
+        let (goes, stays) = if taken == larger { (body, small) } else { (small, body) };
+        // what is left is in one piece
+        self.worked_on.remove(&of);
+        self.body_names.insert(of, stays);
+        self.out.steps.push(Step::Remove(Remove {
+            name: name.to_string(),
+            bodies: vec![goes],
+            split: last,
+        }));
+        self.built
+            .push((number, Built::new(name, Kind::DeleteFaces)));
+        if open {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} makes an open surface of a piece of the body; surfaces are not \
+                     carried over, so here the piece is taken away whole"
+                ),
+                "piece-taken-whole",
+            );
+        }
         Ok(())
     }
 
@@ -6946,63 +8752,7 @@ impl<'a> Converter<'a> {
         let path_frame = ps.frame();
         let path_name = ps.name.clone();
         let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "path")?;
-        let mut ids: Vec<String> = Vec::new();
-        for (&item, piece) in items.iter().zip(&pieces) {
-            let node = match m.get_as(item, n::ENTITY_REFERENCE).map(|r| &r.body) {
-                Some(Body::EntityReference { entity, .. }) => {
-                    self.attributes.get(&(ps.number, *entity)).copied()
-                }
-                _ => None,
-            };
-            let Some(id) = node.and_then(|node| ps.ids.get(&node)) else {
-                return Err(format!(
-                    "a curve of its path was not found in sketch {path_name}"
-                ));
-            };
-            let whole = ps
-                .shapes
-                .iter()
-                .find(|(i, _)| i == id)
-                .is_some_and(|(_, shape)| {
-                    let near2 = |a: V2, b: V2, size: f64| {
-                        hypot(a[0] - b[0], a[1] - b[1]) <= 1e-7 * size.max(1.0)
-                    };
-                    match (shape.clone(), piece.clone()) {
-                        (Shape::Free(c), Piece::Free { from, to, .. }) => {
-                            let (lo, hi) = c.range();
-                            (from.min(to) - lo).abs() <= 1e-9 * (hi - lo)
-                                && (from.max(to) - hi).abs() <= 1e-9 * (hi - lo)
-                        }
-                        (Shape::Segment(a, b), Piece::Line(p, q)) => {
-                            let size = hypot(a[0] - b[0], a[1] - b[1]);
-                            (near2(a, p, size) && near2(b, q, size))
-                                || (near2(a, q, size) && near2(b, p, size))
-                        }
-                        (Shape::Circle(..), Piece::Arc { sweep, .. }) => {
-                            (sweep.abs() - TAU).abs() < 1e-9
-                        }
-                        (Shape::Arc(_, _, from, to), Piece::Arc { sweep, .. }) => {
-                            (sweep.abs() - (to - from)).abs() < 1e-7
-                        }
-                        _ => false,
-                    }
-                });
-            if !whole {
-                return Err(format!(
-                    "its path runs along only a piece of a curve of sketch {path_name}, and a \
-                     path is given as whole curves"
-                ));
-            }
-            if ids.contains(id) {
-                return Err(format!(
-                    "its path runs along a curve of sketch {path_name} more than once"
-                ));
-            }
-            ids.push(id.clone());
-        }
-        if ids.is_empty() {
-            return Err("its path is empty".into());
-        }
+        let ids = self.whole_curves(ps, items, &pieces, "path")?;
         // the path in the part: points along it, end to end
         let mut along: Vec<V3> = Vec::new();
         for piece in &pieces {
@@ -7294,8 +9044,8 @@ impl<'a> Converter<'a> {
             _ => not.push("whether it is a closed loop could not be read".into()),
         }
         // the sections: each the profile of a 2D sketch, with no condition
-        let mut patches: Vec<u32> = Vec::new();
-        let (mut points, mut model, mut conditions) = (0, 0, Vec::new());
+        let mut patches: Vec<(u32, Option<u32>)> = Vec::new();
+        let (mut points, mut conditions) = (0, Vec::new());
         for (place, &section) in sections.iter().enumerate() {
             let Some(Body::LoftSection {
                 condition, weight, ..
@@ -7331,11 +9081,7 @@ impl<'a> Converter<'a> {
                 } => *p == patch && m.type_of(*sketch) == Some(n::SKETCH),
                 _ => false,
             });
-            if drawn {
-                patches.push(patch);
-            } else {
-                model += 1;
-            }
+            patches.push((patch, (!drawn).then_some(section)));
         }
         if points > 0 {
             not.push(format!(
@@ -7345,12 +9091,6 @@ impl<'a> Converter<'a> {
                 } else {
                     format!("{points} of its sections are")
                 }
-            ));
-        }
-        if model > 0 {
-            not.push(format!(
-                "{} taken from the model (a face or edges of the body, or curves of a 3D sketch) and not from a profile of a 2D sketch",
-                if model == 1 { "one of its sections is".to_string() } else { format!("{model} of its sections are") }
             ));
         }
         if !conditions.is_empty() {
@@ -7375,7 +9115,8 @@ impl<'a> Converter<'a> {
         let mut bbox = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
         let mut holes: Option<usize> = None;
         let mut outlines: Vec<Vec<bool>> = Vec::new();
-        for (place, &patch) in patches.iter().enumerate() {
+        let mut drawn: Vec<(Step, usize, f64)> = Vec::new();
+        for (place, &(patch, model)) in patches.iter().enumerate() {
             let bounds: Vec<(u32, &[u32])> = m
                 .of_type(&[n::BOUND])
                 .filter_map(|r| match &r.body {
@@ -7388,14 +9129,23 @@ impl<'a> Converter<'a> {
                     _ => None,
                 })
                 .collect();
-            let Some(&(sketch, _)) = bounds.first() else {
-                return Err(format!(
-                    "the profile of its section {} was not found",
-                    place + 1
-                ));
+            let (slot, st) = match (model, bounds.first()) {
+                (Some(section), _) => {
+                    let (st, sketch, off) = self.section_of_the_model(section, name, place + 1)?;
+                    drawn.push((sketch, place + 1, off));
+                    (None, st)
+                }
+                (None, Some(&(sketch, _))) => {
+                    let slot = self.need_sketch(sketch)?;
+                    (Some(slot), std::mem::take(&mut self.sketches[slot]))
+                }
+                (None, None) => {
+                    return Err(format!(
+                        "the profile of its section {} was not found",
+                        place + 1
+                    ))
+                }
             };
-            let slot = self.need_sketch(sketch)?;
-            let st = std::mem::take(&mut self.sketches[slot]);
             let mut b = Built::new(name, Kind::Loft);
             b.sketch = st.number;
             let frame = st.frame();
@@ -7403,51 +9153,50 @@ impl<'a> Converter<'a> {
             let profiles = self.profiles(&st, &bounds, &mut b);
             // the pieces of its outline, round or straight; pieces of one circle are one
             let mut round: Vec<bool> = Vec::new();
-            for &(_, loops) in &bounds {
-                for &l in loops {
-                    let Some(Body::Loop { items, outer: true }) =
-                        m.get_as(l, n::LOOP).map(|r| &r.body)
-                    else {
-                        continue;
+            let mut outer: Vec<Vec<Piece>> = st.given.iter().map(|l| l.pieces.clone()).collect();
+            for &l in bounds.iter().flat_map(|(_, loops)| *loops) {
+                if let Some(Body::Loop { items, outer: true }) =
+                    m.get_as(l, n::LOOP).map(|r| &r.body)
+                {
+                    let read = self.profile_loop(&st, items, &mut HashMap::new(), "profile");
+                    outer.extend(read.ok().map(|(pieces, _)| pieces));
+                }
+            }
+            for pieces in &outer {
+                let mut last: Option<(V2, f64)> = None;
+                for piece in pieces {
+                    let circle = match piece {
+                        Piece::Arc { c, r, .. } => Some((*c, *r)),
+                        Piece::Line(..) => None,
+                        // (a spline or an ellipse: round, and never one piece with its neighbour)
+                        Piece::Free { .. } => Some(([f64::NAN; 2], f64::NAN)),
                     };
-                    let Ok((pieces, _)) =
-                        self.profile_loop(&st, items, &mut HashMap::new(), "profile")
-                    else {
-                        continue;
+                    let same = |a: (V2, f64), b: (V2, f64)| {
+                        hypot(a.0[0] - b.0[0], a.0[1] - b.0[1]) <= 1e-7 * a.1.max(1.0)
+                            && (a.1 - b.1).abs() <= 1e-7 * a.1.max(1.0)
                     };
-                    let mut last: Option<(V2, f64)> = None;
-                    for piece in &pieces {
-                        let circle = match piece {
-                            Piece::Arc { c, r, .. } => Some((*c, *r)),
-                            Piece::Line(..) => None,
-                            // (a spline or an ellipse: round, and never one piece with its neighbour)
-                            Piece::Free { .. } => Some(([f64::NAN; 2], f64::NAN)),
-                        };
-                        let same = |a: (V2, f64), b: (V2, f64)| {
-                            hypot(a.0[0] - b.0[0], a.0[1] - b.0[1]) <= 1e-7 * a.1.max(1.0)
-                                && (a.1 - b.1).abs() <= 1e-7 * a.1.max(1.0)
-                        };
-                        if !matches!((circle, last), (Some(a), Some(b)) if same(a, b)) {
-                            round.push(circle.is_some());
-                        }
-                        last = circle;
+                    if !matches!((circle, last), (Some(a), Some(b)) if same(a, b)) {
+                        round.push(circle.is_some());
                     }
-                    // the outline is closed: its last piece may go on in its first
-                    if round.len() > 1 {
-                        if let (Some(Piece::Arc { c, r, .. }), Some(b)) = (pieces.first(), last) {
-                            let a = (*c, *r);
-                            if hypot(a.0[0] - b.0[0], a.0[1] - b.0[1]) <= 1e-7 * a.1.max(1.0)
-                                && (a.1 - b.1).abs() <= 1e-7 * a.1.max(1.0)
-                            {
-                                round.pop();
-                            }
+                    last = circle;
+                }
+                // the outline is closed: its last piece may go on in its first
+                if round.len() > 1 {
+                    if let (Some(Piece::Arc { c, r, .. }), Some(b)) = (pieces.first(), last) {
+                        let a = (*c, *r);
+                        if hypot(a.0[0] - b.0[0], a.0[1] - b.0[1]) <= 1e-7 * a.1.max(1.0)
+                            && (a.1 - b.1).abs() <= 1e-7 * a.1.max(1.0)
+                        {
+                            round.pop();
                         }
                     }
                 }
             }
             outlines.push(round);
             let sketch_name = st.name.clone();
-            self.sketches[slot] = st;
+            if let Some(slot) = slot {
+                self.sketches[slot] = st;
+            }
             let profiles = profiles.map_err(|why| format!("{why} (section {})", place + 1))?;
             if b.slivers > 0 {
                 return Err(format!(
@@ -7523,12 +9272,78 @@ impl<'a> Converter<'a> {
                 self.grow(c);
             }
         }
+        for (sketch, place, off) in drawn {
+            let Step::Sketch(Sketch { name: own, .. }) = &sketch else {
+                continue;
+            };
+            let message = format!(
+                "section {place} of {name} is taken from the model (a face or edges of the body, \
+                 or curves of a 3D sketch); its outline is drawn as fixed curves in sketch {own}, \
+                 which does not follow the model{}",
+                match off > 0.0 {
+                    true => format!(" (its splines are within {} mm of the true curves)", num(off)),
+                    false => String::new(),
+                }
+            );
+            self.out.steps.push(sketch);
+            self.lose("degraded", name, message, "loft-section");
+        }
         self.out.steps.push(Step::Loft(Loft {
             name: name.to_string(),
             sections: out,
             operation,
         }));
         Ok(())
+    }
+
+    /// The section number `place` of the loft `name`, taken from the model: the outline the
+    /// store of sketch curves keeps of it, in a sketch of its own, and how far (mm) its splines
+    /// may be off (FORMAT.md, MAPPING.md "Loft").
+    fn section_of_the_model(
+        &self,
+        section: u32,
+        name: &str,
+        place: usize,
+    ) -> R<(SketchState, Step, f64)> {
+        let what = format!("its section {place} is taken from the model");
+        let id = self
+            .m
+            .section_outline(section)
+            .ok_or_else(|| format!("{what}, and the node of its outline could not be read"))?;
+        let (parsed, node) = self.store_of_curves().map_err(|why| {
+            format!("{what}; its outline is in the part's store of curves, {why}")
+        })?;
+        let wires = crate::brep::wires(parsed, node, id)
+            .ok_or_else(|| format!("{what}, and its outline could not be read"))?;
+        let [wire] = wires.as_slice() else {
+            return Err(format!("{what}, and its outline is not one loop"));
+        };
+        let frame = crate::closed::plane(wire)
+            .ok_or_else(|| format!("{what}, and its outline spans no plane"))?;
+        let made = crate::closed::outline(wire, &frame, |curve| {
+            Self::flat_spline(curve, frame, true)
+        })
+        .map_err(|why| format!("{what}; {why}"))?;
+        let mut st = SketchState {
+            name: format!("{name}_section{place}"),
+            frame: Some(frame),
+            emitted: true,
+            ..SketchState::default()
+        };
+        for (id, piece) in &made.pieces {
+            st.set_shape(id, crate::closed::shape(piece));
+        }
+        let pieces = made.pieces.into_iter().map(|(_, piece)| piece).collect();
+        st.given = vec![regions::Loop { pieces, outer: true }];
+        let sketch = Step::Sketch(Sketch {
+            name: st.name.clone(),
+            plane: SketchPlane::Free,
+            frame,
+            items: made.items,
+            wires: Vec::new(),
+            shown: Some(false),
+        });
+        Ok((st, sketch, made.off))
     }
 
     fn prop(&self, properties: &[u32], i: usize, type_id: &str) -> Option<&'a Record> {
@@ -7705,10 +9520,25 @@ impl<'a> Converter<'a> {
     /// An extrude, a revolve or a coil: finds the sketch of its profile and converts it on that.
     fn profiled(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
         let m = self.m;
+        // a plate names curves of the model; a node of its own ties them to the patch
+        let tied = |section: u32| {
+            m.of_type(&[n::LOFT_SECTION_PATCH])
+                .find_map(|r| match r.body {
+                    Body::LoftSectionPatch { section: s, patch } if s == section => Some(patch),
+                    _ => None,
+                })
+        };
+        if kind == Kind::Plate && properties.first().and_then(|&p| tied(p)).is_none() {
+            if self.m.type_of(properties[4]) == Some(n::CONTOUR) {
+                return self.contour_flange(number, properties, name);
+            }
+            return self.flange(number, properties, name);
+        }
         let patch = properties
             .iter()
             .copied()
             .find(|&p| p != 0 && m.type_of(p) == Some(n::PATCH))
+            .or_else(|| (kind == Kind::Plate).then(|| tied(properties[0]))?)
             .unwrap_or(0);
         let bounds: Vec<(u32, &[u32])> = m
             .of_type(&[n::BOUND])
@@ -7723,6 +9553,11 @@ impl<'a> Converter<'a> {
             })
             .collect();
         let Some(&(sketch, _)) = bounds.first() else {
+            if let (Some((sketch, id)), Kind::Extrude | Kind::Revolve) =
+                (m.closed_from_open(patch), kind)
+            {
+                return self.closed_at_the_solid(number, properties, name, kind, sketch, id);
+            }
             return Err("its profile was not found".into());
         };
         let slot = self.need_sketch(sketch)?;
@@ -7731,13 +9566,1383 @@ impl<'a> Converter<'a> {
             Kind::Revolve => self.revolve_on(&st, number, properties, name, &bounds),
             Kind::Coil => self.coil_on(&st, number, properties, name, &bounds),
             Kind::Emboss => self.emboss_on(&st, number, properties, name, &bounds),
+            Kind::Plate => self.plate_on(&st, number, properties, name, &bounds),
             _ => self.extrude_on(&st, number, properties, name, &bounds),
         };
         self.sketches[slot] = st;
         result
     }
 
-    /// An Emboss on a flat face: a cut or a join of the profile by its depth
+    /// An extrude or a revolve of the open curves of the sketch number `drawn`, which Inventor
+    /// closed at the faces of the solid: the closed outline is the body `id` of the store of
+    /// sketch curves, drawn into a sketch of its own (FORMAT.md, MAPPING.md "Profiles closed
+    /// at the solid").
+    fn closed_at_the_solid(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        kind: Kind,
+        drawn: u32,
+        id: i32,
+    ) -> R<()> {
+        let slot = self.need_sketch(drawn)?;
+        let (source, frame) = (self.sketches[slot].name.clone(), self.sketches[slot].frame());
+        let what = "its profile is open in the sketch and closed at the faces of the solid";
+        let (parsed, node) = self
+            .store_of_curves()
+            .map_err(|why| format!("{what}; its outline is in the part's store of curves, {why}"))?;
+        let wires = crate::brep::wires(parsed, node, id)
+            .ok_or_else(|| format!("{what}; its outline could not be read"))?;
+        let [wire] = wires.as_slice() else {
+            return Err(format!("{what}; its outline is not one loop"));
+        };
+        let normal = cross(frame.x, frame.y);
+        let mut st = SketchState {
+            number: drawn,
+            name: format!("{name}_profile"),
+            frame: Some(frame),
+            flip: dot(normal, frame.normal) < 0.0,
+            emitted: true,
+            ..SketchState::default()
+        };
+        let made = crate::closed::outline(wire, &frame, |curve| {
+            Self::flat_spline(curve, frame, true)
+        })
+        .map_err(|why| format!("{what}; {why}"))?;
+        for (id, piece) in &made.pieces {
+            st.set_shape(id, crate::closed::shape(piece));
+        }
+        let pieces = made.pieces.into_iter().map(|(_, piece)| piece).collect();
+        st.given = vec![regions::Loop { pieces, outer: true }];
+        let sketch = Step::Sketch(Sketch {
+            name: st.name.clone(),
+            plane: SketchPlane::Free,
+            frame: Frame { normal, ..frame },
+            items: made.items,
+            wires: Vec::new(),
+            shown: Some(false),
+        });
+        let at = self.out.steps.len();
+        self.out.steps.push(sketch);
+        let result = match kind {
+            Kind::Revolve => self.revolve_on(&st, number, properties, name, &[]),
+            _ => self.extrude_on(&st, number, properties, name, &[]),
+        };
+        if result.is_err() {
+            self.out.steps.truncate(at);
+            return result;
+        }
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "the profile of {name} is open in sketch {source} and closed at the faces of the \
+                 solid; its closed outline is drawn as fixed curves in sketch {}, which does not \
+                 follow {source} or the solid{}",
+                st.name,
+                match made.off > 0.0 {
+                    true => format!(" (its splines are within {} mm of the true curves)", num(made.off)),
+                    false => String::new(),
+                }
+            ),
+            "open-profile",
+        );
+        Ok(())
+    }
+
+    /// A sheet metal plate: its profile, as thick as the sheet (FORMAT.md "Sheet metal
+    /// plate", MAPPING.md "Sheet metal plate").
+    fn plate_on(
+        &mut self,
+        st: &SketchState,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        bounds: &[(u32, &[u32])],
+    ) -> R<()> {
+        if (9..15).any(|i| properties.get(i).is_some_and(|&p| p != 0)) {
+            return Err("a bend joins it to the plate before it, which is not carried over".into());
+        }
+        // 2: half of the sheet on each side
+        let side = match properties.get(2).and_then(|&p| self.m.get(p)).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => *value as u32,
+            Some(Body::Enum { value }) if *value <= 2 => *value,
+            _ => return Err("the side of its sketch it lies on is not understood".into()),
+        };
+        // up to 2010 or so the node ends before the operation: a plate that names what it
+        // meets joins it
+        let operation = match properties.len() > 16 {
+            true => self.operation(properties, 16)?,
+            false if properties.get(4).is_some_and(|&p| p != 0) => Operation::Join,
+            false => Operation::New,
+        };
+        let sheet = properties.get(3).copied().unwrap_or(0);
+        let distance = self.parameter(sheet).map(str::to_string);
+        let distance = distance.ok_or("its thickness has no parameter")?;
+        let d = self.parameter_value(sheet).unwrap_or(0.0) * 10.0;
+        if d <= 0.0 {
+            return Err("its thickness is not above 0".into());
+        }
+        let frame = st.frame();
+        let along = match self.prop(properties, 1, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => dot(*along, frame.normal),
+            _ => 0.0,
+        };
+        if along.abs() < 1.0 - 1e-9 {
+            return Err("its direction is not that of its sketch".into());
+        }
+        let mut b = Built::new(name, Kind::Extrude);
+        b.sketch = st.number;
+        b.frame = Some(frame);
+        let profiles = self.profiles(st, bounds, &mut b)?;
+        b.operation = Some(operation);
+        b.sign = if side == 1 { -1 } else { 1 } * along.signum() as i32;
+        let direction = if side == 2 {
+            Direction::Symmetric
+        } else if (b.sign < 0) != st.flip {
+            Direction::Negative
+        } else {
+            Direction::Positive
+        };
+        b.exact_range = true;
+        (b.low, b.high) = match side {
+            2 => (-d / 2.0, d / 2.0),
+            _ if b.sign < 0 => (-d, 0.0),
+            _ => (0.0, d),
+        };
+        self.out.steps.push(Step::Extrude(Extrude {
+            extend: false,
+            tilted: Default::default(),
+            name: name.to_string(),
+            sketch: st.name.clone(),
+            profiles,
+            operation,
+            direction,
+            distance: Some(distance),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        self.keep_extrude(number, b, &frame, operation);
+        Ok(())
+    }
+
+    /// What the plate of a flange is made from; `None` for a plate drawn in a sketch.
+    fn flange_of(&self, properties: &[u32]) -> Option<&'a Body> {
+        let section = properties.first().copied().filter(|&p| p != 0)?;
+        self.m.of_type(&[n::FLANGE]).map(|r| &r.body).find(
+            |b| matches!(b, Body::Flange { section: s, .. } if *s == section),
+        )
+    }
+
+    /// The two ends (mm) of the stretch a flange with a width of its own runs along
+    /// (FORMAT.md "Sheet metal flange"); none: its outline has the width.
+    fn flange_stretch(&self, properties: &[u32]) -> R<Option<[V3; 2]>> {
+        let list = properties
+            .iter()
+            .find_map(|&p| match &self.m.get_as(p, n::FLANGE_STRETCHES)?.body {
+                Body::FlangeStretches { stretches } => Some(stretches.as_slice()),
+                _ => None,
+            });
+        match list {
+            None | Some([]) => Ok(None),
+            Some([one]) => match self.m.get_as(*one, n::FLANGE_STRETCH).map(|r| &r.body) {
+                Some(Body::FlangeStretch { ends, .. }) => Ok(Some(ends.map(|p| mul(p, 10.0)))),
+                _ => Err("how wide it is could not be read".into()),
+            },
+            Some(_) => Err("it runs along a part of its edges, which is not carried over".into()),
+        }
+    }
+
+    /// The edges a flange stands on, one item for each.
+    fn flange_edges(&self, properties: &[u32]) -> Vec<u32> {
+        let sets = properties
+            .iter()
+            .find_map(|&p| match &self.m.get_as(p, n::CORNER_TIE)?.body {
+                Body::FlangeSets { sets } => Some(sets.as_slice()),
+                _ => None,
+            });
+        let mut out = Vec::new();
+        for &set in sets.unwrap_or_default() {
+            let edges = match self.m.get_as(set, n::FLANGE_EDGES).map(|r| &r.body) {
+                Some(Body::FlangeSet { edges }) => *edges,
+                _ => continue,
+            };
+            if let Some(Body::EdgeCollection { items }) =
+                self.m.get_as(edges, n::EDGE_COLLECTION).map(|r| &r.body)
+            {
+                out.extend(items);
+            }
+        }
+        out
+    }
+
+    /// A contour flange that makes a sheet of its own: a chain of lines and arcs given a
+    /// thickness and pulled along the sketch's normal (FORMAT.md "Sheet metal contour flange",
+    /// MAPPING.md "Sheet metal contour flange").
+    fn contour_flange(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let section = properties[0];
+        let chain = m.of_type(&[n::CONTOUR_CHAIN]).find_map(|r| match r.body {
+            Body::ContourChain { thickness, bound, section: s, side } if s == section => {
+                Some((thickness, bound, side))
+            }
+            _ => None,
+        });
+        let Some((thickness, bound, side)) = chain else {
+            return Err("it is a contour flange whose chain was not found".into());
+        };
+        let reach = m.of_type(&[n::CONTOUR_REACH]).find_map(|r| match r.body {
+            Body::ContourReach { bound: b, distance, turned, symmetric } if b == bound => {
+                Some((distance, turned, symmetric))
+            }
+            _ => None,
+        });
+        let Some(Body::Contour { radius }) = m.get_as(properties[4], n::CONTOUR).map(|r| &r.body)
+        else {
+            return Err("its bend radius was not found".into());
+        };
+        let truth = |p: u32| match m.get_as(p, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("a setting of it could not be read".to_string()),
+        };
+        let side = match m.get_as(side, n::PLATE_SIDE).map(|r| &r.body) {
+            Some(Body::Enum { value }) if *value <= 2 => *value,
+            _ => return Err("the side of its chain it lies on is not understood".into()),
+        };
+        let above = |p: u32, what: &str| match (self.parameter(p), self.parameter_value(p)) {
+            (Some(text), Some(v)) if v > 0.0 => Ok((text.to_string(), v * 10.0)),
+            _ => Err(format!("its {what} is not above 0")),
+        };
+        let (thickness, thick) = above(thickness, "thickness")?;
+        let (radius, bent) = above(*radius, "bend radius")?;
+        let given = match reach {
+            Some((distance, turned, symmetric)) => {
+                let (distance, far) = above(distance, "distance")?;
+                Some((distance, far, truth(turned)?, truth(symmetric)?))
+            }
+            None => None,
+        };
+
+        let Some(Body::Bound { loops, sketch, .. }) = m.get_as(bound, n::PATH_BOUND).map(|r| &r.body)
+        else {
+            return Err("its chain could not be read".into());
+        };
+        let (&[one], sketch) = (loops.as_slice(), *sketch) else {
+            return Err("its chain is not one chain of curves in one sketch".into());
+        };
+        if m.type_of(sketch) != Some(n::SKETCH) {
+            return Err("its chain is not drawn in a 2D sketch".into());
+        }
+        let Some(Body::Loop { items, .. }) = m.get_as(one, n::LOOP).map(|r| &r.body) else {
+            return Err("its chain could not be read".into());
+        };
+        let slot = self.need_sketch(sketch)?;
+        let ps = &self.sketches[slot];
+        let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "chain")?;
+        if pieces.iter().any(|p| matches!(p, Piece::Free { .. })) {
+            return Err("its chain has a curve that is neither a line nor an arc".into());
+        }
+        let frame = ps.frame();
+        let (distance, far, turned, symmetric) = match given {
+            Some(given) => given,
+            None => {
+                let ([low, high], joined) = self.contour_width(number, &frame)?;
+                let far = high - low;
+                if joined {
+                    let side = match side {
+                        0 => chained::Side::Right,
+                        1 => chained::Side::Left,
+                        _ => chained::Side::Centre,
+                    };
+                    let section = chained::section(&pieces, bent, thick, side)?;
+                    return self.joined_contour(number, name, section, frame, [low, high]);
+                }
+                // the width as the file says it, when it does so in one of its parameters
+                let distance = properties
+                    .get(3)
+                    .filter(|&&p| self.parameter_value(p).is_some_and(|v| (v * 10.0 - far).abs() < 1e-4))
+                    .and_then(|&p| self.parameter(p).map(str::to_string))
+                    .unwrap_or_else(|| format!("{} mm", num(far)));
+                if (low + high).abs() < 1e-4 {
+                    (distance, far, false, true)
+                } else if low.abs() < 1e-4 || high.abs() < 1e-4 {
+                    (distance, far, high.abs() < 1e-4, false)
+                } else {
+                    return Err("it starts away from its sketch".into());
+                }
+            }
+        };
+        let curves = self.whole_curves(ps, items, &pieces, "chain")?;
+        // SolidCraft walks along the curves in the order given, along one alone as it is drawn;
+        // its sides are seen against its own normal
+        let mut other = ps.flip;
+        if let ([id], [piece]) = (&curves[..], &pieces[..]) {
+            let drawn = ps.shapes.iter().find(|(i, _)| i == id).map(|(_, s)| s);
+            other ^= match (drawn, piece) {
+                (Some(Shape::Segment(a, _)), Piece::Line(p, q)) => {
+                    let to = |v: &V2| hypot(a[0] - v[0], a[1] - v[1]);
+                    to(q) < to(p)
+                }
+                (Some(Shape::Arc(..)), Piece::Arc { sweep, .. }) if !ps.flip => *sweep < 0.0,
+                _ => return Err("the direction of its one curve is not sure".into()),
+            };
+        }
+        let orientation = match (side, other) {
+            (2, _) => "center",
+            (0, false) | (1, true) => "side1",
+            _ => "side2",
+        };
+        let step = Contour {
+            name: name.to_string(),
+            sketch: ps.name.clone(),
+            curves,
+            distance: if symmetric { format!("({distance}) / 2") } else { distance },
+            orientation,
+            reverse: !symmetric && turned != ps.flip,
+            symmetric,
+            rule: Rule {
+                name: format!("{}{name}", self.param_prefix),
+                thickness,
+                radius,
+                k_factor: None,
+            },
+        };
+        let ends = match (symmetric, turned) {
+            (true, _) => [-far / 2.0, far / 2.0],
+            (false, true) => [-far, 0.0],
+            (false, false) => [0.0, far],
+        };
+        let mut grown: Vec<V3> = Vec::new();
+        for piece in &pieces {
+            for k in 0..=8 {
+                let p = piece.at(k as f64 / 8.0);
+                for d in [[-thick, 0.0], [thick, 0.0], [0.0, -thick], [0.0, thick]] {
+                    grown.extend(ends.map(|h| frame.world(p[0] + d[0], p[1] + d[1], h)));
+                }
+            }
+        }
+        self.out.steps.push(Step::Contour(step));
+        for p in grown {
+            self.grow(p);
+        }
+        if let Some([body]) = self.bodies_named(properties).as_deref() {
+            self.sheets.insert(*body, None);
+            self.sheet_from.insert(*body, (number, true));
+        }
+        self.lose_k_factor(name, name);
+        self.tie_bends(properties, name);
+        let mut built = Built::new(name, Kind::Plate);
+        built.operation = Some(Operation::New);
+        self.built.push((number, built));
+        Ok(())
+    }
+
+    /// From where to where along the normal of its sketch a contour flange without a distance of
+    /// its own goes, as the solid stored after its step shows it, and whether there was a sheet
+    /// before it (FORMAT.md "Sheet metal contour flange").
+    fn contour_width(&self, number: u32, frame: &Frame) -> R<([f64; 2], bool)> {
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the sheet with it cannot be read from the file ({why})"))?;
+        let old: Vec<V3> = around.before.iter().flat_map(|s| s.points.iter().copied()).collect();
+        let mut range = [f64::INFINITY, f64::NEG_INFINITY];
+        for p in around.after.iter().flat_map(|s| &s.points) {
+            if old.iter().all(|q| long(sub(*p, *q)) > 1e-4) {
+                let h = dot(sub(*p, frame.origin), frame.normal);
+                range = [range[0].min(h), range[1].max(h)];
+            }
+        }
+        if range[1] - range[0] < 1e-4 {
+            return Err("how wide it is could not be read from the solid stored after it".into());
+        }
+        Ok((range, !old.is_empty()))
+    }
+
+    /// A contour flange that starts at an edge of the sheet: its section pulled over its width
+    /// and joined to the sheet.
+    fn joined_contour(
+        &mut self,
+        number: u32,
+        name: &str,
+        section: chained::Section,
+        frame: Frame,
+        [low, high]: [f64; 2],
+    ) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the sheet it is joined to is \
+                        not the one the file had"
+                .into());
+        }
+        let normal = cross(frame.x, frame.y);
+        let start = if dot(normal, frame.normal) > 0.0 { low } else { high };
+        let plane = Frame {
+            origin: frame.world(0.0, 0.0, start),
+            x: frame.x,
+            y: frame.y,
+            normal,
+        };
+        let sketch = format!("{name}_sketch");
+        self.out.steps.push(Step::Sketch(Sketch {
+            name: sketch.clone(),
+            plane: SketchPlane::Free,
+            frame: plane,
+            items: section.items,
+            wires: Vec::new(),
+            shown: Some(false),
+        }));
+        self.out.steps.push(Step::Extrude(Extrude {
+            extend: false,
+            tilted: Default::default(),
+            name: name.to_string(),
+            sketch,
+            profiles: vec![section.inside],
+            operation: Operation::Join,
+            direction: Direction::Positive,
+            distance: Some(format!("{} mm", num(high - low))),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        for p in &section.outline {
+            for h in [low, high] {
+                self.grow(frame.world(p[0], p[1], h));
+            }
+        }
+        // an end as wide as the sheet lies flush with it on both sides
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        if let Ok(around) = &*self.around_of(index) {
+            let is_there = |p: V3| {
+                let mut old = around.before.iter().flat_map(|s| &s.points);
+                old.any(|q| long(sub(*q, p)) < 1e-4)
+            };
+            for [p, q] in section.ends {
+                let at = |p: V2, h: f64| frame.world(p[0], p[1], h);
+                let sides = [low, high].map(|h| [at(p, h), at(q, h)]);
+                if sides.iter().flatten().all(|&p| is_there(p)) {
+                    self.seams.extend(sides);
+                }
+            }
+        }
+        let mut b = Built::new(name, Kind::Plate);
+        b.frame = Some(frame);
+        b.outer = vec![section.outline];
+        (b.low, b.high) = (low, high);
+        b.exact_range = true;
+        b.operation = Some(Operation::Join);
+        self.built.push((number, b));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is carried over as an extrude of its section: it does not follow the \
+                 curves of its sketch, the sheet's thickness, its bend radius or the edge it \
+                 starts at"
+            ),
+            "contour-as-extrude",
+        );
+        Ok(())
+    }
+
+    /// The curves of the sketch `ps` that the chain `items`, its `pieces`, runs along, each of
+    /// them whole. `what`: the chain's name in a loss.
+    fn whole_curves(
+        &self,
+        ps: &SketchState,
+        items: &[u32],
+        pieces: &[Piece],
+        what: &str,
+    ) -> R<Vec<String>> {
+        let mut ids: Vec<String> = Vec::new();
+        for (&item, piece) in items.iter().zip(pieces) {
+            let node = match self.m.get_as(item, n::ENTITY_REFERENCE).map(|r| &r.body) {
+                Some(Body::EntityReference { entity, .. }) => {
+                    self.attributes.get(&(ps.number, *entity)).copied()
+                }
+                _ => None,
+            };
+            let Some(id) = node.and_then(|node| ps.ids.get(&node)) else {
+                return Err(format!(
+                    "a curve of its {what} was not found in sketch {}",
+                    ps.name
+                ));
+            };
+            let whole = ps
+                .shapes
+                .iter()
+                .find(|(i, _)| i == id)
+                .is_some_and(|(_, shape)| {
+                    let near2 = |a: V2, b: V2, size: f64| {
+                        hypot(a[0] - b[0], a[1] - b[1]) <= 1e-7 * size.max(1.0)
+                    };
+                    match (shape.clone(), piece.clone()) {
+                        (Shape::Free(c), Piece::Free { from, to, .. }) => {
+                            let (lo, hi) = c.range();
+                            (from.min(to) - lo).abs() <= 1e-9 * (hi - lo)
+                                && (from.max(to) - hi).abs() <= 1e-9 * (hi - lo)
+                        }
+                        (Shape::Segment(a, b), Piece::Line(p, q)) => {
+                            let size = hypot(a[0] - b[0], a[1] - b[1]);
+                            (near2(a, p, size) && near2(b, q, size))
+                                || (near2(a, q, size) && near2(b, p, size))
+                        }
+                        (Shape::Circle(..), Piece::Arc { sweep, .. }) => {
+                            (sweep.abs() - TAU).abs() < 1e-9
+                        }
+                        (Shape::Arc(_, _, from, to), Piece::Arc { sweep, .. }) => {
+                            (sweep.abs() - (to - from)).abs() < 1e-7
+                        }
+                        _ => false,
+                    }
+                });
+            if !whole {
+                return Err(format!(
+                    "its {what} runs along only a piece of a curve of sketch {}, and a \
+                     {what} is given as whole curves",
+                    ps.name
+                ));
+            }
+            if ids.contains(id) {
+                return Err(format!(
+                    "its {what} runs along a curve of sketch {} more than once",
+                    ps.name
+                ));
+            }
+            ids.push(id.clone());
+        }
+        if ids.is_empty() {
+            return Err(format!("its {what} is empty"));
+        }
+        Ok(ids)
+    }
+
+    /// The body a sheet metal plate names without a list, as older releases do.
+    fn plate_body(&self, properties: &[u32]) -> Option<u32> {
+        let first = *properties.first()?;
+        if self.m.type_of(first) != Some(n::PLATE_SECTION) {
+            return None;
+        }
+        properties
+            .iter()
+            .copied()
+            .find(|&p| p != 0 && self.m.type_of(p) == Some(n::BODY))
+    }
+
+    /// The body a fold bends.
+    fn fold_body(&self, properties: &[u32]) -> Option<u32> {
+        if self.prop(properties, 0, n::PATCH).is_some() {
+            return self.one_body(properties, 8);
+        }
+        self.prop(properties, 0, n::FOLD_POSITION)?;
+        let named = *properties.get(7)?;
+        if self.m.type_of(named) == Some(n::BODY) {
+            return Some(named);
+        }
+        self.one_body(properties, 7)
+    }
+
+    /// The flange carried over whose bend or corner `f` is.
+    fn made_with_a_flange(&self, f: &Record) -> Option<String> {
+        let (class, _) = self.tree.get(&f.number)?;
+        if !kinds::is_bend_or_corner(class) {
+            return None;
+        }
+        let Body::Feature { properties } = &f.body else {
+            return None;
+        };
+        properties
+            .iter()
+            .find_map(|p| self.flange_ties.get(p))
+            .cloned()
+    }
+
+    /// A flange on an edge of the sheet, with its bend (FORMAT.md "Sheet metal flange",
+    /// MAPPING.md "Sheet metal flange").
+    fn flange(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let Some(Body::Flange {
+            height,
+            angle,
+            thickness,
+            edge,
+            planes,
+            corners,
+            radius,
+            position,
+            datum,
+            ..
+        }) = self.flange_of(properties)
+        else {
+            return Err("it is a flange whose definition was not found".into());
+        };
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the edge it stands on cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let position = match position {
+            1 => "material_outside",
+            2 => "inside",
+            3 => "outside",
+            4 => "tangent",
+            _ => return Err("where its bend starts is not understood".into()),
+        };
+        let height_from = match datum {
+            1 => "inner",
+            2 => "outer",
+            3 => "tangent",
+            _ => return Err("where its height is measured from is not understood".into()),
+        };
+        let expression = |p: u32, what: &str| {
+            let text = self.parameter(p).map(str::to_string);
+            text.ok_or_else(|| format!("its {what} has no parameter"))
+        };
+        let turned = self.parameter_value(*angle).ok_or("its angle has no value")?;
+        if turned.abs() < 1e-6 || turned.abs() > PI + 1e-6 {
+            return Err("its angle is not one SolidCraft bends".into());
+        }
+        let named = expression(*angle, "angle")?;
+        let angle = if turned < 0.0 { format!("-({named})") } else { named };
+        let thick = self.parameter_value(*thickness).unwrap_or(0.0) * 10.0;
+        if thick <= 0.0 {
+            return Err("its thickness is not above 0".into());
+        }
+        let (height, thickness) = (expression(*height, "height")?, expression(*thickness, "thickness")?);
+        if self.parameter_value(*radius).is_some_and(|r| r <= 0.0) {
+            return Err("its bend radius is 0, which SolidCraft does not bend".into());
+        }
+        let radius = expression(*radius, "bend radius")?;
+        // the outline of its flat part
+        let frame = planes
+            .iter()
+            .rev()
+            .find_map(|&p| match self.m.get_as(p, n::PLANE)?.body {
+                Body::Plane { origin, dir_u, dir_v } => Some((origin, dir_u, dir_v)),
+                _ => None,
+            })
+            .ok_or("the plane of its outline could not be read")?;
+        let outline: Vec<V3> = corners
+            .iter()
+            .filter_map(|&c| self.point(c))
+            .map(|p| {
+                let at = add(frame.0, add(mul(frame.1, p.x), mul(frame.2, p.y)));
+                mul(at, 10.0)
+            })
+            .collect();
+        if outline.len() != 4 || corners.len() != 4 {
+            return Err("its outline is not a rectangle".into());
+        }
+        // the edges it stands on, as they were before the flange: the one the outline is
+        // drawn on, then the others
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let edges = (self.edges_then)(Some(index)).map_err(|why| {
+            format!("the edge it stands on cannot be read from the file ({why})")
+        })?;
+        let straight = |item: u32| -> R<(IdEdge, V3)> {
+            let Some(Body::EdgeItem { ids }) = self.m.get_as(item, n::EDGE_ITEM).map(|r| &r.body)
+            else {
+                return Err("an edge it stands on could not be read".into());
+            };
+            let on: Vec<&IdEdge> = edges.iter().filter(|e| ids.contains(&e.id)).collect();
+            let [on] = on[..] else {
+                return Err("an edge it stands on was not found in the body before it".into());
+            };
+            let along = unit(sub(on.end, on.start))
+                .ok()
+                .filter(|_| matches!(on.curve, Curve::Line { .. }))
+                .ok_or("an edge it stands on is not straight")?;
+            Ok((on.clone(), along))
+        };
+        let (on, along) = straight(*edge)?;
+        let away = |p: V3| {
+            let p = sub(p, on.start);
+            sub(p, mul(along, dot(p, along)))
+        };
+        // from the side of the outline at the edge to the one away from it
+        let mut by_distance: Vec<V3> = outline.clone();
+        by_distance.sort_by(|a, b| long(away(*a)).total_cmp(&long(away(*b))));
+        let up = unit(sub(away(by_distance[3]), away(by_distance[0])))
+            .map_err(|_| "its outline has no height".to_string())?;
+        // the sheet's thickness at the edge says on which side of it the edge lies
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the body before it cannot be read from the file ({why})"))?;
+        let is_there = |p: V3| {
+            let mut points = around.before.iter().flat_map(|s| &s.points);
+            points.any(|q| long(sub(*q, p)) < 1e-4)
+        };
+        let mut rises: Vec<V3> = Vec::new();
+        for q in around.before.iter().flat_map(|s| &s.points) {
+            let v = sub(*q, on.start);
+            if (long(v) - thick).abs() > 1e-4
+                || dot(v, along).abs() > 1e-4
+                || !is_there(add(on.end, v))
+            {
+                continue;
+            }
+            let v = mul(v, 1.0 / thick);
+            let lean = dot(v, up);
+            if (lean.abs() - turned.abs().sin()).abs() < 1e-4 {
+                rises.push(mul(v, lean.signum()));
+            }
+        }
+        let [rise] = rises[..] else {
+            return Err("the side of the sheet it rises to was not found".into());
+        };
+        // each edge as SolidCraft takes it: the one on the side the flange rises to
+        let place = |on: &IdEdge, rise: V3| {
+            let up = mul(rise, thick);
+            let middle = mul(add(on.start, on.end), 0.5);
+            if is_there(add(on.start, up)) && is_there(add(on.end, up)) {
+                Some((add(middle, up), false))
+            } else if is_there(sub(on.start, up)) && is_there(sub(on.end, up)) {
+                Some((middle, true))
+            } else {
+                None
+            }
+        };
+        let unknown_side = || "the side of the sheet it rises to was not found".to_string();
+        let (first, on_the_side) = place(&on, rise).ok_or_else(unknown_side)?;
+        let mut at = vec![first];
+        for item in self.flange_edges(properties).into_iter().filter(|i| i != edge) {
+            let (other, along) = straight(item)?;
+            // the file's edges are all on the same side of the sheet, also where a part of it
+            // lies another way
+            let mut through: Vec<V3> = Vec::new();
+            for q in around.before.iter().flat_map(|s| &s.points) {
+                let v = sub(*q, other.start);
+                if (long(v) - thick).abs() < 1e-4
+                    && dot(v, along).abs() < 1e-4
+                    && is_there(add(other.end, v))
+                    && !through.iter().any(|w| long(sub(*w, v)) < 1e-4)
+                {
+                    through.push(v);
+                }
+            }
+            let middle = mul(add(other.start, other.end), 0.5);
+            at.push(match through[..] {
+                [_] if on_the_side => middle,
+                [through] => add(middle, through),
+                _ => place(&other, rise).ok_or_else(unknown_side)?.0,
+            });
+        }
+        // where along the edge it runs
+        let length = long(sub(on.end, on.start));
+        let stretch = self.flange_stretch(properties)?.map(Vec::from);
+        let wide = stretch.as_ref().unwrap_or(&outline);
+        let spans: Vec<f64> = wide.iter().map(|&p| dot(sub(p, on.start), along)).collect();
+        let from = spans.iter().copied().fold(f64::INFINITY, f64::min);
+        let to = spans.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let mut setback = [from, length - to];
+        if to - from < 1e-4 || setback.iter().all(|s| s.abs() < 1e-4) {
+            setback = [0.0; 2];
+        } else if setback.iter().any(|&s| s < -1e-4) {
+            return Err("it runs on past the edge it stands on, which is not carried over".into());
+        } else if at.len() > 1 {
+            return Err("it runs along a part of its edges, which is not carried over".into());
+        } else {
+            // SolidCraft measures from where the edge ended before a bend took its end
+            let inside = |s: &Step| !matches!(s, Step::Flange(f) if f.position != "inside");
+            if self.out.steps.iter().all(inside) {
+                let ends = [(on.start, mul(along, -1.0)), (on.end, along)];
+                for (s, (end, on_from)) in setback.iter_mut().zip(ends) {
+                    if *s > 1e-4 {
+                        *s += taken_by_a_bend(&around.before, end, on_from, thick);
+                    }
+                }
+            }
+        }
+        let mut setback = setback.map(|s| if s < 1e-4 { 0.0 } else { s });
+        let grown: Vec<V3> = around.after.iter().flat_map(|s| s.points.iter().copied()).collect();
+        let body = match self.bodies_named(properties).as_deref() {
+            Some([one]) => *one,
+            _ => return Err("its body could not be read".into()),
+        };
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it stands on is not known by a name".into()),
+        };
+        self.make_sheet(number, body, &called, name, thickness, &radius, None, None)?;
+        if setback[0] != setback[1] {
+            // SolidCraft goes round the front of the sheet, whichever side the edge is given on
+            let front = match self.front_of(body, &called) {
+                Some(front) => around
+                    .before
+                    .iter()
+                    .find_map(|s| crate::unfold::front_at(s, front, thick, at[0]))
+                    .ok_or("the front of the sheet at its edge was not found")?,
+                None => rise,
+            };
+            let on_it = match dot(front, rise) > 0.0 {
+                true => at[0],
+                false => sub(at[0], mul(rise, thick)),
+            };
+            if !along_the_sheet(&around.before, on_it, along, front)
+                .ok_or("the face of the sheet at its edge was not found")?
+            {
+                setback.reverse();
+            }
+        }
+        self.out.steps.push(Step::Flange(Flange {
+            name: name.to_string(),
+            body: called,
+            edges: at,
+            height,
+            angle,
+            radius,
+            position,
+            height_from,
+            setback,
+        }));
+        for p in grown {
+            self.grow(p);
+        }
+        self.tie_bends(properties, name);
+        self.built.push((number, Built::new(name, Kind::Plate)));
+        Ok(())
+    }
+
+    /// A point on the front of a sheet and the way out of it there. A sheet recognized without
+    /// a face gets one here, so that its front is told. None for a sheet made as one.
+    fn front_of(&mut self, body: u32, called: &str) -> Option<(V3, V3)> {
+        if let Some(Some(known)) = self.sheets.get(&body) {
+            return Some(*known);
+        }
+        if let Some(front) = self.fronts.get(&body) {
+            return Some(*front);
+        }
+        let &(maker, after) = self.sheet_from.get(&body)?;
+        let around = self.around_of(self.m.index_of(maker)?);
+        let around = (*around).as_ref().ok().filter(|_| !after)?;
+        let [solid] = &around.before[..] else {
+            return None;
+        };
+        let front = crate::unfold::largest_side(solid)?;
+        let sheet = self.out.steps.iter_mut().find_map(|s| match s {
+            Step::Sheet(s) if s.body == called && s.face.is_none() => Some(s),
+            _ => None,
+        })?;
+        sheet.face = Some(front.0);
+        self.fronts.insert(body, front);
+        Some(front)
+    }
+
+    /// Makes the body a sheet with a rule of its own, before the first feature that bends it.
+    fn make_sheet(
+        &mut self,
+        number: u32,
+        body: u32,
+        called: &str,
+        name: &str,
+        thickness: String,
+        radius: &str,
+        face: Option<V3>,
+        k_factor: Option<&'static str>,
+    ) -> R<()> {
+        if self.sheets.contains_key(&body) {
+            // one sheet has one K factor
+            return if self.inner_length.contains(&body) == k_factor.is_some() {
+                Ok(())
+            } else {
+                Err("the sheet it bends keeps its length elsewhere in an earlier bend".into())
+            };
+        }
+        self.sheets.insert(body, None);
+        self.sheet_from.insert(body, (number, false));
+        if k_factor.is_some() {
+            self.inner_length.insert(body);
+        } else {
+            self.lose_k_factor(name, called);
+        }
+        self.out.steps.push(Step::Sheet(Sheet {
+            name: format!("{called} (sheet metal)"),
+            body: called.to_string(),
+            face,
+            rule: Rule {
+                name: format!("{}{called}", self.param_prefix),
+                thickness,
+                radius: radius.to_string(),
+                k_factor,
+            },
+        }));
+        Ok(())
+    }
+
+    fn lose_k_factor(&mut self, name: &str, called: &str) {
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "the K factor of the sheet {called} is not read from the file: SolidCraft's \
+                 own, 0.44, stands for it, which counts for the flat pattern only"
+            ),
+            "sheet-k-factor",
+        );
+    }
+
+    /// Keeps what the bends and corners made with the flange `name` name it by.
+    fn tie_bends(&mut self, properties: &[u32], name: &str) {
+        for &p in properties {
+            if matches!(self.m.type_of(p), Some(
+                    n::PLATE_SECTION
+                        | n::BEND_TIE
+                        | n::CORNER_TIE
+                        | n::CONTOUR
+                        | n::BEND_SHAPE
+                )) {
+                self.flange_ties.insert(p, name.to_string());
+            }
+        }
+    }
+
+    /// The side of a sheet the line `[start, end]`, drawn in a sketch with the normal `normal`,
+    /// lies on, in the body before the feature `number`. `left`: the part on the side of
+    /// outwards × line is the one that stays. `thick` (mm): the sheet's thickness, when known.
+    fn side_of_sheet(
+        &self,
+        number: u32,
+        body: u32,
+        [start, end]: [V3; 2],
+        normal: V3,
+        left: bool,
+        thick: Option<f64>,
+    ) -> R<SheetSide> {
+        // the side of the sheet the line lies on
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the body before it cannot be read from the file ({why})"))?;
+        let along = unit(sub(end, start))?;
+        let mut on: Vec<(&Solid, usize, V3)> = Vec::new();
+        for s in &around.before {
+            for (i, f) in s.faces.iter().enumerate() {
+                let Some(out) = flat_side(s, f) else {
+                    continue;
+                };
+                if dot(out, normal).abs() > 1.0 - 1e-9
+                    && corners_of(s, f).iter().all(|&p| dot(sub(p, start), normal).abs() < 1e-4)
+                    && crosses(s, f, start, along)
+                {
+                    on.push((s, i, out));
+                }
+            }
+        }
+        let [(solid, face, out)] = on[..] else {
+            return Err("the side of the sheet its line lies on was not found".into());
+        };
+        // SolidCraft counts left, right and up from the sheet's front, the side of the first line
+        let front = match self.sheets.get(&body) {
+            None => true,
+            Some(None) => return Err("which side of the sheet is its front is not known".into()),
+            Some(&Some((corner, way))) => {
+                let from = solid.faces.iter().position(|f| {
+                    flat_side(solid, f).is_some_and(|out| dot(out, way) > 1.0 - 1e-6)
+                        && corners_of(solid, f).iter().any(|&p| near(p, corner, 1e-4))
+                });
+                let from = from.ok_or("the front of the sheet was not found again")?;
+                smoothly_joined(solid, from).contains(&face)
+            }
+        };
+        let thick = match thick {
+            Some(thick) => thick,
+            // the nearest flat face behind it
+            None => solid
+                .faces
+                .iter()
+                .filter_map(|f| {
+                    let way = flat_side(solid, f)?;
+                    let deep = dot(sub(start, *corners_of(solid, f).first()?), out);
+                    (dot(way, out) < -1.0 + 1e-9 && deep > 1e-6).then_some(deep)
+                })
+                .min_by(f64::total_cmp)
+                .ok_or("the body it bends is not a plate of one thickness")?,
+        };
+        let surface = if front { out } else { mul(out, -1.0) };
+        // a corner of the front that stays where it is, to know the front by at the next fold
+        let staying = mul(cross(out, along), if left { 1.0 } else { -1.0 });
+        let far = |p: &V3| dot(sub(*p, start), staying);
+        let corner = corners_of(solid, &solid.faces[face]).into_iter().max_by(|a, b| far(a).total_cmp(&far(b)));
+        let known = corner.map(|p| {
+            (if front { p } else { sub(p, mul(out, thick)) }, surface)
+        });
+        Ok(SheetSide {
+            out,
+            front,
+            thick,
+            known,
+            point: crate::pick::face_point(solid, &solid.faces[face]),
+            after: around.after.iter().flat_map(|s| s.points.iter().copied()).collect(),
+        })
+    }
+
+    /// The centre and the middle of the arc drawn for the radius of a bend that joins two
+    /// plates, cm. The bend made with a flange has no such drawing.
+    fn joining_arc(&self, properties: &[u32]) -> Option<[V3; 2]> {
+        let radius = *properties.get(1)?;
+        let Some(Body::Notes { items }) = self.prop(properties, 6, n::NOTES).map(|r| &r.body) else {
+            return None;
+        };
+        items.iter().find_map(|&p| match self.m.get(p).map(|r| &r.body) {
+            Some(&Body::SizeNote { parameter, points, .. }) if parameter == radius => points,
+            _ => None,
+        })
+    }
+
+    /// The straight edges and the walls of the extrudes built so far, as they were drawn.
+    fn drawn(&self) -> joining::Drawn {
+        let mut out = joining::Drawn::default();
+        for (_, b) in &self.built {
+            let Some(frame) = &b.frame else { continue };
+            for points in &b.outer {
+                let next = points.iter().cycle().skip(1);
+                for (p, q) in points.iter().zip(next) {
+                    let at = |p: &V2, h: f64| frame.world(p[0], p[1], h);
+                    let [low, high] = [b.low, b.high].map(|h| [at(p, h), at(q, h)]);
+                    match b.operation {
+                        Some(Operation::New | Operation::Join) => {
+                            out.edges.extend([low, high, [low[0], high[0]]]);
+                        }
+                        Some(Operation::Cut) => out.walls.push([low, high]),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The bend that joins two plates drawn apart (FORMAT.md "Sheet metal bend that joins two
+    /// plates", MAPPING.md the same): the plates cut back to it, then its section pulled along
+    /// its axis.
+    fn joining_bend(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the plates it joins cannot \
+                        be told"
+                .into());
+        }
+        let [centre, middle] = self.joining_arc(properties).ok_or("its arc could not be read")?;
+        let size = |i: usize| {
+            properties
+                .get(i)
+                .and_then(|&p| self.parameter_value(p))
+                .map(|v| v * 10.0)
+                .filter(|&v| v > 1e-6)
+        };
+        let radius = size(1).ok_or("its bend radius is not above 0")?;
+        let thick = size(2).ok_or("its thickness is not above 0")?;
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the plates before it cannot be read from the file ({why})"))?;
+        let joint = joining::joint(
+            &around.before,
+            &self.drawn(),
+            [mul(centre, 10.0), mul(middle, 10.0)],
+            radius,
+            thick,
+        )?;
+        let after: Vec<V3> = around.after.iter().flat_map(|s| s.points.iter().copied()).collect();
+        let frame = Frame {
+            origin: joint.origin,
+            x: joint.x,
+            y: joint.y,
+            normal: joint.normal,
+        };
+        // the file keeps the plates already cut back; the ones built here reach into the corner
+        let [lo, hi] = joint.corner_box;
+        let reached = self.built.iter().filter_map(|(_, b)| b.bbox).any(|[from, to]| {
+            (0..3).all(|i| from[i].max(lo[i]) + 1e-4 < to[i].min(hi[i]))
+        });
+        let mut cuts = joint.past;
+        if reached {
+            cuts.extend(joint.corner);
+        }
+        let mut b = Built::new(name, Kind::JoiningBend);
+        let mut pull = |own: &str, (items, inside): (Vec<Item>, V2), operation: Operation| {
+            let sketch = format!("{own}_sketch");
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: sketch.clone(),
+                plane: SketchPlane::Free,
+                frame: frame.clone(),
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            }));
+            self.out.steps.push(Step::Extrude(Extrude {
+                extend: false,
+                tilted: Default::default(),
+                name: own.to_string(),
+                sketch,
+                profiles: vec![inside],
+                operation,
+                direction: Direction::Positive,
+                distance: Some(format!("{} mm", num(joint.length))),
+                distance2: None,
+                to: None,
+                from: None,
+                taper: None,
+            }));
+        };
+        for (i, past) in cuts.into_iter().enumerate() {
+            let own = format!("{name}_trim{}", i + 1);
+            pull(&own, past, Operation::Cut);
+            b.more.push(own);
+        }
+        pull(name, joint.bend, Operation::Join);
+        for p in after {
+            self.grow(p);
+        }
+        b.operation = Some(Operation::Join);
+        self.built.push((number, b));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is carried over as an extrude of the bend's section: it does not follow \
+                 the sheet's thickness, its radius or the two plates"
+            ),
+            "bend-as-extrude",
+        );
+        Ok(())
+    }
+
+    /// A plate bent at a line drawn in a sketch on it (FORMAT.md "Bend part", MAPPING.md
+    /// "Bend part").
+    fn bend_part(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the face its line lies on \
+                        cannot be told"
+                .into());
+        }
+        let says = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("its settings could not be read".to_string()),
+        };
+        if says(4)? || !says(7)? {
+            return Err("its settings are not understood".into());
+        }
+        let (left, both) = (says(5)?, says(6)?);
+        let path = match self.prop(properties, 0, n::PATCH).map(|r| &r.body) {
+            Some(Body::Patch { paths }) if paths.len() == 1 => paths[0],
+            _ => return Err("the line it bends at could not be read".into()),
+        };
+        let bound = self.m.records().find_map(|r| match &r.body {
+            Body::Bound { loops, sketch, patch, .. }
+                if r.type_id == n::PATH_BOUND && *patch == path && loops.len() == 1 =>
+            {
+                Some((*sketch, loops[0]))
+            }
+            _ => None,
+        });
+        let (sketch, chain) = bound.ok_or("the line it bends at was not found in a sketch")?;
+        let entity = match self.m.get_as(chain, n::LOOP).map(|r| &r.body) {
+            Some(Body::Loop { items, .. }) => match items[..] {
+                [one] => match self.m.get_as(one, n::ENTITY_REFERENCE).map(|r| &r.body) {
+                    Some(Body::EntityReference { entity, .. }) => {
+                        self.attributes.get(&(sketch, *entity)).copied()
+                    }
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        let entity = entity.ok_or("the line it bends at was not found in a sketch")?;
+        let slot = self.need_sketch(sketch)?;
+        let frame = self.sketches[slot].frame();
+        let ends = self.line(entity).and_then(|ln| self.ends_of(&ln));
+        let (p, q) = ends.ok_or("it does not bend at a line")?;
+        let start = frame.world(p.x * 10.0, p.y * 10.0, 0.0);
+        let end = frame.world(q.x * 10.0, q.y * 10.0, 0.0);
+
+        // two of the radius, the angle and the arc's length are given
+        let given = |i: usize| {
+            let p = properties.get(i).copied().unwrap_or(0);
+            Some((self.parameter(p)?.to_string(), self.parameter_value(p)?))
+        };
+        let (radius, bend, angle, turned) = match (given(1), given(2), given(3)) {
+            (Some((r, bend)), Some((a, turned)), None) => (r, bend * 10.0, a, turned),
+            (None, Some((a, turned)), Some((arc, long))) if turned > 1e-6 => {
+                (format!("({arc}) / (({a}) / 1 rad)"), long * 10.0 / turned, a, turned)
+            }
+            _ => return Err("its size is not given by its angle".into()),
+        };
+        if bend <= 1e-9 || turned < 1e-6 || turned > PI + 1e-6 {
+            return Err("its radius or angle is not one SolidCraft bends".into());
+        }
+        let body = self.fold_body(properties).ok_or("its body could not be read")?;
+        let side = self.side_of_sheet(number, body, [start, end], frame.normal, left, None)?;
+        if dot(side.out, frame.normal) < 0.0 {
+            return Err("its sketch is not on the inner face of the bend".into());
+        }
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it bends is not known by a name".into()),
+        };
+        let st = &self.sketches[slot];
+        let line = st.ids.get(&entity).map(|id| (st.name.clone(), id.clone()));
+        let thickness = format!("{} mm", num(side.thick));
+        self.make_sheet(number, body, &called, name, thickness, &radius, side.point, Some("0"))?;
+        self.out.steps.push(Step::Fold(Fold {
+            name: name.to_string(),
+            body: called.clone(),
+            line,
+            ends: [start, end],
+            angle: angle.clone(),
+            radius,
+            position: if both { "centerline" } else { "start" },
+            stays: if left == side.front { "left" } else { "right" },
+            flip: !side.front,
+        }));
+        let mut known = side.known;
+        if both {
+            // both sides turn by half the angle about the line: SolidCraft keeps one still, so
+            // the whole body turns back
+            let along = unit(sub(end, start))?;
+            let staying = mul(cross(side.out, along), if left { 1.0 } else { -1.0 });
+            let half = bend * turned / 2.0;
+            let origin = add(start, add(mul(staying, half), mul(side.out, bend)));
+            let axis = cross(staying, side.out);
+            let shift = mul(staying, -half);
+            let m = placing::turn(axis, turned / 2.0);
+            let still = placing::place(&m, [0.0; 3], origin);
+            let whole = add(sub(origin, still), shift);
+            known = known.map(|(p, way)| {
+                (placing::place(&m, whole, p), placing::place(&m, [0.0; 3], way))
+            });
+            self.out.steps.push(Step::Move(Move {
+                name: format!("{name}_both_sides"),
+                bodies: vec![called],
+                turn: Some((origin, axis, format!("({angle}) / 2"))),
+                translate: shift.map(|v| format!("{} mm", num(v))),
+            }));
+        }
+        self.sheets.insert(body, known);
+        for p in side.after {
+            self.grow(p);
+        }
+        self.built.push((number, Built::new(name, Kind::BendPart)));
+        Ok(())
+    }
+
+    /// The sheet bent at a line drawn on it (FORMAT.md "Sheet metal fold", MAPPING.md
+    /// "Sheet metal fold").
+    fn fold(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the side of the sheet its line \
+                        lies on cannot be told"
+                .into());
+        }
+        let says = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("its settings could not be read".to_string()),
+        };
+        let place = self.prop(properties, 0, n::FOLD_POSITION).map(|r| &r.body);
+        let position = match place {
+            Some(Body::Enum { value: 0 }) => "centerline",
+            Some(Body::Enum { value: 1 }) => "start",
+            _ => return Err("where its bend lies about the line is not understood".into()),
+        };
+        if says(8)? || !says(12)? {
+            return Err("its settings are not understood".into());
+        }
+        let (toward, left) = (says(1)?, says(2)?);
+        let line = match self.prop(properties, 5, n::FOLD_LINES).map(|r| &r.body) {
+            Some(Body::FoldLines { lines }) => match lines[..] {
+                [one] => one,
+                _ => return Err("it bends at more than one line".into()),
+            },
+            _ => return Err("the line it bends at could not be read".into()),
+        };
+        let Some(Body::Axis { origin, direction }) = self.m.get_as(line, n::AXIS).map(|r| &r.body)
+        else {
+            return Err("the line it bends at could not be read".into());
+        };
+        let start = mul(*origin, 10.0);
+        let end = add(start, mul(*direction, 10.0));
+        let expression = |i: usize, what: &str| {
+            let p = properties.get(i).copied().unwrap_or(0);
+            match (self.parameter(p), self.parameter_value(p)) {
+                (Some(text), Some(value)) => Ok((text.to_string(), value)),
+                _ => Err(format!("its {what} could not be read")),
+            }
+        };
+        let (angle, turned) = expression(3, "angle")?;
+        if turned < 1e-6 || turned > PI + 1e-6 {
+            return Err("its angle is not one SolidCraft bends".into());
+        }
+        let (radius, bend) = expression(4, "bend radius")?;
+        if bend <= 0.0 {
+            return Err("its bend radius is 0, which SolidCraft does not bend".into());
+        }
+        let (thickness, thick) = expression(10, "thickness")?;
+        if thick <= 0.0 {
+            return Err("its thickness is not above 0".into());
+        }
+        // the sketch the line is drawn in, and the line there
+        let sketches: Vec<u32> = self.m.of_type(&[n::SKETCH]).map(|r| r.number).collect();
+        let drawn = sketches.into_iter().find_map(|sketch| {
+            let slot = self.sketch_slot(sketch).ok()?;
+            let (frame, entities) = (self.sketches[slot].frame(), self.sketches[slot].entities.clone());
+            entities.into_iter().find_map(|e| {
+                let ln = self.line(e)?;
+                let (p, q) = self.ends_of(&ln)?;
+                let p = frame.world(p.x * 10.0, p.y * 10.0, 0.0);
+                let q = frame.world(q.x * 10.0, q.y * 10.0, 0.0);
+                let same = near(p, start, 1e-5) && near(q, end, 1e-5);
+                let sure = !ln.reference && !self.links.contains_key(&e);
+                (same || (near(q, start, 1e-5) && near(p, end, 1e-5)))
+                    .then_some((sketch, e, same, sure, frame.normal))
+            })
+        });
+        let (sketch, entity, same, sure, normal) =
+            drawn.ok_or("the line it bends at was not found in a sketch")?;
+        let body = self.fold_body(properties).ok_or("its body could not be read")?;
+        let side = self.side_of_sheet(number, body, [start, end], normal, left, Some(thick * 10.0))?;
+        let front = side.front;
+        let slot = self.need_sketch(sketch)?;
+        let st = &self.sketches[slot];
+        let id = st.ids.get(&entity).filter(|_| sure);
+        let drawn = id.map(|id| (st.name.clone(), id.clone()));
+        // written the way it is drawn, else the way the file has it
+        let turned_round = drawn.is_some() && !same;
+        let ends = if turned_round { [end, start] } else { [start, end] };
+        let stays = if (left == front) != turned_round { "left" } else { "right" };
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it bends is not known by a name".into()),
+        };
+        self.make_sheet(number, body, &called, name, thickness, &radius, side.point, None)?;
+        self.sheets.insert(body, side.known);
+        self.out.steps.push(Step::Fold(Fold {
+            name: name.to_string(),
+            body: called,
+            line: drawn,
+            ends,
+            angle,
+            radius,
+            position,
+            stays,
+            flip: toward != front,
+        }));
+        for p in side.after {
+            self.grow(p);
+        }
+        self.built.push((number, Built::new(name, Kind::Fold)));
+        Ok(())
+    }
+
+    /// An Emboss: on a flat face a cut or a join of the profile by its depth, around a round
+    /// one SolidCraft's own
     /// (FORMAT.md "Emboss", MAPPING.md "Emboss").
     fn emboss_on(
         &mut self,
@@ -7753,9 +10958,7 @@ impl<'a> Converter<'a> {
                 Some(Body::Boolean { value: true })
             )
         };
-        if flag(8) {
-            return Err("it is wrapped around a face, which is not carried over yet".into());
-        }
+        let wrapped = flag(8);
         if flag(4) || flag(7) {
             return Err("it has a form that is not understood".into());
         }
@@ -7777,6 +10980,24 @@ impl<'a> Converter<'a> {
         let d = self.parameter_value(depth).unwrap_or(0.0) * 10.0;
         if d <= 0.0 {
             return Err("its depth is not above 0".into());
+        }
+        if wrapped {
+            let sunk = match operation {
+                Operation::Cut => true,
+                Operation::Join => false,
+                _ => return Err("it neither cuts nor joins".into()),
+            };
+            let wall = self.wrapped_wall(number, properties, &frame)?;
+            self.out.steps.push(Step::Emboss(Emboss {
+                name: name.to_string(),
+                sketch: st.name.clone(),
+                profiles,
+                depth: distance,
+                sunk,
+                wall,
+            }));
+            self.built.push((number, Built::new(name, Kind::Emboss)));
+            return Ok(());
         }
         // a cut goes against the direction, a join along it, whichever way round the
         // direction was picked
@@ -7800,6 +11021,8 @@ impl<'a> Converter<'a> {
         b.exact_range = true;
         (b.low, b.high) = if b.sign < 0 { (-d, 0.0) } else { (0.0, d) };
         self.out.steps.push(Step::Extrude(Extrude {
+            extend: false,
+            tilted: Default::default(),
             name: name.to_string(),
             sketch: st.name.clone(),
             profiles,
@@ -7813,6 +11036,319 @@ impl<'a> Converter<'a> {
         }));
         self.keep_extrude(number, b, &frame, operation);
         Ok(())
+    }
+
+    /// The cylinder a wrapped emboss lies on, which the plane of its sketch has to touch:
+    /// SolidCraft wraps only then, and projects onto the wall otherwise.
+    fn wrapped_wall(&self, number: u32, properties: &[u32], frame: &Frame) -> R<Wall> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the face it is wrapped \
+                        around cannot be picked on the body"
+                .into());
+        }
+        let Some(Body::FaceCollection { items }) =
+            self.prop(properties, 9, n::FACE_COLLECTION).map(|r| &r.body)
+        else {
+            return Err("the face it is wrapped around could not be read".into());
+        };
+        let index = self.m.get(number).and_then(|r| r.index).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it is wrapped around cannot be read from the file ({why})")
+        })?;
+        let found = named_faces(&self.face_ids(items, "is wrapped around")?, &around.before, "is wrapped around")?;
+        let [(solid, face, at)] = found[..] else {
+            return Err("it is wrapped around several faces".into());
+        };
+        let (centre, axis, radius) = match solid.surfaces[face.surface] {
+            Surface::Cone { centre, axis, radius, ratio, sine, .. }
+                if sine.abs() < 1e-9 && (ratio - 1.0).abs() < 1e-9 =>
+            {
+                (centre, axis, radius)
+            }
+            _ => return Err("it is wrapped around a face that is not a cylinder".into()),
+        };
+        let off = dot(sub(frame.origin, centre), frame.normal);
+        if dot(axis, frame.normal).abs() > 1e-9 || (off.abs() - radius).abs() > 1e-6 {
+            return Err("its sketch does not touch the cylinder it is wrapped around; \
+                        SolidCraft wraps only a sketch that does"
+                .into());
+        }
+        // where the plane touches it: a document's emboss goes to the side its point is on
+        let along = dot(sub(at, centre), axis) / dot(axis, axis);
+        let at = std::array::from_fn(|i| centre[i] + along * axis[i] + off * frame.normal[i]);
+        Ok(Wall { at, centre, axis, radius, named: None })
+    }
+
+    /// Whether an extrude is a cut made in the unfolded sheet ("Cut Across Bend").
+    fn across_bends(&self, properties: &[u32]) -> bool {
+        let set = self.prop(properties, CUT_ACROSS_BENDS, n::BOOLEAN);
+        matches!(set.map(|r| &r.body), Some(Body::Boolean { value: true }))
+    }
+
+    /// All bends of a sheet unfolded (FORMAT.md "Unfold and refold", MAPPING.md the same). SolidCraft
+    /// unfolds every bend and holds only some plates still, so the flat sheet the file stores
+    /// has to be flat all over and lie in such a plate.
+    fn unfold_all(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so its plates cannot be told".into());
+        }
+        let body = self.one_body(properties, 0).ok_or("the sheet it unfolds could not be read")?;
+        if self.flat.contains(&body) {
+            return Err("its sheet is unfolded in part already".into());
+        }
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the flat sheet cannot be read from the file ({why})"))?;
+        let [flat] = &around.after[..] else {
+            return Err("the part has more than one body there".into());
+        };
+        let plane = crate::unfold::flat_plane(flat)
+            .ok_or("it leaves some bends as they are, and SolidCraft unfolds them all")?;
+        let (called, unfolding) = self.unfolded_for(number, body, &plane)?;
+        if unfolding.motion.is_some() {
+            return Err("the plate it holds still is one SolidCraft cannot hold".into());
+        }
+        self.out.steps.push(Step::Unfold(Unfold {
+            name: name.to_string(),
+            body: called,
+            fixed: Some(unfolding.fixed),
+        }));
+        self.flat.insert(body);
+        self.built.push((number, Built::new(name, Kind::Unfold)));
+        for &p in &flat.points {
+            self.grow(p);
+        }
+        Ok(())
+    }
+
+    /// The sheet folded back at every bend an earlier feature unfolded.
+    fn refold_all(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let body = self.one_body(properties, 0).ok_or("the sheet it folds could not be read")?;
+        if !self.flat.contains(&body) {
+            return Err("its sheet was not unfolded here".into());
+        }
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the folded sheet cannot be read from the file ({why})"))?;
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it folds is not known by a name".into()),
+        };
+        self.out.steps.push(Step::Unfold(Unfold {
+            name: name.to_string(),
+            body: called,
+            fixed: None,
+        }));
+        self.flat.remove(&body);
+        self.built.push((number, Built::new(name, Kind::Refold)));
+        for &p in around.after.iter().flat_map(|s| &s.points) {
+            self.grow(p);
+        }
+        Ok(())
+    }
+
+    /// The sheet a cut across its bends is made in, its name, and how it is unfolded.
+    fn unfolded_cut(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        frame: &Frame,
+    ) -> R<(u32, String, crate::unfold::Unfolding)> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so its plates cannot be told".into());
+        }
+        let named = self.bodies_named(properties).unwrap_or_default();
+        let body = match named[..] {
+            [one] => one,
+            _ => match self.sheets.keys().copied().collect::<Vec<_>>()[..] {
+                [one] => one,
+                _ => return Err("the sheet it cuts could not be read".into()),
+            },
+        };
+        let (called, unfolding) = self.unfolded_for(number, body, frame)?;
+        Ok((body, called, unfolding))
+    }
+
+    /// The name of a sheet and how it is unfolded with a plate for the feature `number`: the
+    /// plate in the plane of `frame`.
+    fn unfolded_for(
+        &mut self,
+        number: u32,
+        body: u32,
+        frame: &Frame,
+    ) -> R<(String, crate::unfold::Unfolding)> {
+        let &(maker, after) = self
+            .sheet_from
+            .get(&body)
+            .ok_or("the body it cuts was not made as a sheet")?;
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it cuts is not known by a name".into()),
+        };
+        let solid = |feature: u32, after: bool| -> R<Solid> {
+            let index = self.m.index_of(feature).ok_or("the sheet could not be read")?;
+            let around = self.around_of(index);
+            let around = (*around)
+                .as_ref()
+                .map_err(|why| format!("the sheet cannot be read from the file ({why})"))?;
+            match if after { &around.after[..] } else { &around.before[..] } {
+                [one] => Ok(one.clone()),
+                _ => Err("the part has more than one body there".into()),
+            }
+        };
+        let held = crate::unfold::held(&solid(maker, after)?)
+            .ok_or("the plate that can be held still was not found")?;
+        let k_factor = match self.inner_length.contains(&body) {
+            true => 0.0,
+            false => crate::unfold::K_FACTOR,
+        };
+        let unfolding = crate::unfold::unfolding(&solid(number, false)?, &held, k_factor, frame)?;
+        Ok((called, unfolding))
+    }
+
+    /// A pattern or mirror that repeats a cut made across the bends does so in the unfolded
+    /// sheet too. `mark`: the first step of the feature `name`.
+    fn repeat_unfolded(&mut self, mark: usize, name: &str) -> R<()> {
+        let mut at = mark;
+        while at < self.out.steps.len() {
+            let (features, called) = match &self.out.steps[at] {
+                Step::Mirror(s) => (s.features.clone(), s.name.clone()),
+                Step::Pattern(s) => (s.features.clone(), s.name.clone()),
+                _ => {
+                    at += 1;
+                    continue;
+                }
+            };
+            let Some(&(cut, sheet, frame)) = features.iter().find_map(|f| self.across.get(f)) else {
+                at += 1;
+                continue;
+            };
+            let why = |why: String| {
+                format!("it repeats a cut across the bends, in the unfolded sheet, and {why}")
+            };
+            let (body, unfolding) = self.unfolded_for(cut, sheet, &frame).map_err(why)?;
+            // the others are repeated as they are, so they have to be on the plate that stays
+            for (_, b) in self.built.iter().filter(|(_, b)| features.contains(&b.name)) {
+                let stays = b.frame.as_ref().is_none_or(|f| {
+                    let off = dot(sub(f.origin, unfolding.fixed), unfolding.out);
+                    dot(f.normal, unfolding.out).abs() > 1.0 - 1e-8 && off.abs() < unfolding.thick + 1e-4
+                });
+                if !stays && !self.across.contains_key(&b.name) {
+                    return Err(why(format!("{} is on a plate that moves", b.name)));
+                }
+            }
+            let mut flat = None;
+            match &self.out.steps[at] {
+                Step::Pattern(s) => {
+                    let ways: Vec<V3> = match &s.kind {
+                        PatternKind::Rectangular { first, second } => {
+                            std::iter::once(first).chain(second).map(|r| r.direction).collect()
+                        }
+                        PatternKind::Circular { .. } => {
+                            return Err(why("its copies are turned about an axis".into()))
+                        }
+                    };
+                    if !ways.iter().all(|&d| unfolding.keeps(d)) {
+                        return Err(why("its copies do not go along the bends".into()));
+                    }
+                }
+                Step::Mirror(s) => {
+                    let (origin, normal) = match s.plane {
+                        MirrorPlane::Origin("XY") => ([0.0; 3], [0.0, 0.0, 1.0]),
+                        MirrorPlane::Origin("XZ") => ([0.0; 3], [0.0, 1.0, 0.0]),
+                        MirrorPlane::Origin(_) => ([0.0; 3], [1.0, 0.0, 0.0]),
+                        MirrorPlane::Free { origin, normal } => (origin, unit(normal)?),
+                    };
+                    let beyond = unfolding.mirrored(origin, normal);
+                    let (_, other) = self.unfolded_for(cut, sheet, &beyond).map_err(why)?;
+                    let plane = crate::unfold::flat_mirror(&unfolding, &beyond, &other)
+                        .ok_or_else(|| why("its mirror plane is none there".into()))?;
+                    flat = Some(plane);
+                }
+                _ => {}
+            }
+            if let (Some((origin, normal)), Step::Mirror(s)) = (flat, &mut self.out.steps[at]) {
+                s.plane = MirrorPlane::Free {
+                    origin: vec3(origin),
+                    normal: vec3(normal),
+                };
+            }
+            let step = |ending: &str, fixed: Option<V3>| {
+                Step::Unfold(Unfold {
+                    name: format!("{called}_{ending}"),
+                    body: body.clone(),
+                    fixed,
+                })
+            };
+            self.out.steps.insert(at, step("unfold", Some(unfolding.fixed)));
+            self.out.steps.insert(at + 2, step("refold", None));
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{called} repeats a cut across the bends; here it is three steps: the sheet is \
+                     unfolded ({called}_unfold), the cut repeated, and the sheet folded back \
+                     ({called}_refold){}",
+                    match flat {
+                        Some(_) => "; its mirror plane is the one of the flat sheet",
+                        None => "",
+                    }
+                ),
+                "cut-across-bends",
+            );
+            self.across.insert(called, (cut, sheet, frame));
+            at += 3;
+        }
+        Ok(())
+    }
+
+    /// Unfolds the sheet for the cut `name`; the name of the sketch it is cut with there.
+    fn unfold(
+        &mut self,
+        name: &str,
+        body: &str,
+        unfolding: &crate::unfold::Unfolding,
+        sketch: String,
+    ) -> R<String> {
+        let mut used = sketch.clone();
+        let mut how = String::new();
+        let mut moved = None;
+        if let Some(motion) = &unfolding.motion {
+            let drawn = self.out.steps.iter().rev().find_map(|s| match s {
+                Step::Sketch(s) if s.name == sketch => Some(s),
+                _ => None,
+            });
+            let drawn = drawn.ok_or("its sketch was not made")?;
+            used = format!("{name}_unfolded");
+            let (copy, fixed) = crate::unfold::moved_sketch(drawn, motion, used.clone());
+            how = format!(
+                "; its sketch is on a plate that moves, so the cut has a copy of it, {used}, where \
+                 the plate then lies{}",
+                if fixed { ", of fixed curves" } else { "" }
+            );
+            moved = Some(copy);
+        }
+        self.out.steps.push(Step::Unfold(Unfold {
+            name: format!("{name}_unfold"),
+            body: body.to_string(),
+            fixed: Some(unfolding.fixed),
+        }));
+        self.out.steps.extend(moved.map(Step::Sketch));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is one cut across the bends in the file; here it is three steps: the sheet \
+                 is unfolded ({name}_unfold), cut, and folded back ({name}_refold){how}"
+            ),
+            "cut-across-bends",
+        );
+        Ok(used)
     }
 
     fn extrude_on(
@@ -7840,6 +11376,13 @@ impl<'a> Converter<'a> {
             );
         }
         let operation = self.operation(properties, 0)?;
+        // in a sheet that lies unfolded already there is no bend to cut across
+        let unfolded = match self.across_bends(properties) && self.flat.is_empty() {
+            true => Some(self.unfolded_cut(number, properties, &frame).map_err(|why| {
+                format!("it is cut across the bends, in the unfolded sheet, and {why}")
+            })?),
+            false => None,
+        };
         b.operation = Some(operation);
 
         let enum_value = |i: usize, t: &str| match self.prop(properties, i, t).map(|r| &r.body) {
@@ -7855,6 +11398,13 @@ impl<'a> Converter<'a> {
         let symmetric = flag(7);
         b.sign = if flag(3) { -1 } else { 1 };
         let extent = enum_value(6, n::EXTENT);
+        if let Some((.., unfolding)) = &unfolded {
+            if operation != Operation::Cut || extent != Some(1) || symmetric {
+                return Err("it is made across the bends in a way that is not understood".into());
+            }
+            // the side the sheet lies on, not the one the file names
+            b.sign = if dot(unfolding.into, frame.normal) < 0.0 { -1 } else { 1 };
+        }
         let direction = if symmetric {
             Direction::Symmetric
         } else if (b.sign < 0) != st.flip {
@@ -7869,7 +11419,14 @@ impl<'a> Converter<'a> {
         let mut distance2 = None;
         let mut extent_loss = None;
         let mut to: Option<V3> = None;
+        // the face at `to` is taken past its edges
+        let mut extend = false;
+        let taper_no = properties.get(5).copied().unwrap_or(0);
+        let tapered =
+            taper_no != 0 && self.parameter_value(taper_no).unwrap_or(0.0).abs() > 1e-12;
         let mut from: Option<V3> = None;
+        let mut tilted = crate::model::Tilted::default();
+        let mut starts: Option<Slant> = None;
         let mut range: Option<(f64, f64)> = None;
         let mut direction = direction;
         // the range of the walls where the end is a face picked on the body
@@ -7883,7 +11440,14 @@ impl<'a> Converter<'a> {
                         "it is symmetric and starts at a plane, which is not understood".into(),
                     );
                 }
-                Some(self.extent_plane(properties, 8, 17, None, &frame, "starts")?)
+                match self.extent_plane(properties, 8, 17, None, &frame, "starts") {
+                    Ok(plane) => Some(plane),
+                    Err(_) => {
+                        let named = self.named_plane(properties, 8, 17, None, "starts")?;
+                        starts = Some(self.slant(named, &frame, &b, "starts")?);
+                        None
+                    }
+                }
             } else {
                 None
             };
@@ -7922,6 +11486,24 @@ impl<'a> Converter<'a> {
                 pname2 = Some(p2.to_string());
                 distance2 = Some(d2);
             }
+            if let Some(s) = &starts {
+                let (d, d2) = (distance.unwrap_or(0.0), distance2.unwrap_or(0.0));
+                if d <= 0.0 {
+                    return Err("its distance is not above 0".into());
+                }
+                let (lo, hi) = s.reach();
+                measured = Some(if b.sign < 0 {
+                    (lo - d, hi + d2)
+                } else {
+                    (lo - d2, hi + d)
+                });
+                from = Some(vec3(s.at));
+                tilted.from = Some(vec3(s.normal));
+                extent_loss = Some(format!(
+                    "{name} starts at {}, at a slant to sketch {}, and goes its distance from there; the start is given as a fixed plane and no longer follows {}",
+                    s.what, st.name, s.kind
+                ));
+            }
             if let Some((at, what, kind)) = start {
                 let d = distance.unwrap_or(0.0);
                 if d <= 0.0 {
@@ -7948,12 +11530,19 @@ impl<'a> Converter<'a> {
             if symmetric {
                 return Err("it is symmetric and ends at a plane, which is not understood".into());
             }
+            let mut on_face = None;
+            let mut slant = false;
             let from_plane = if extent == Some(6) {
-                Some(self.extent_plane(properties, 8, 17, None, &frame, "starts")?)
+                match self.extent_plane(properties, 8, 17, None, &frame, "starts") {
+                    Ok(plane) => Some(plane),
+                    Err(_) => {
+                        slant = true;
+                        None
+                    }
+                }
             } else {
                 None
             };
-            let mut on_face = None;
             let (to_at, to_what, to_kind) = match self.extent_plane(
                 properties,
                 11,
@@ -7965,23 +11554,88 @@ impl<'a> Converter<'a> {
                 Ok(plane) => plane,
                 // the face is not read from the feature: where its walls end in the
                 // file's body (FORMAT.md "What an extrude's step shows")
-                Err(why) if extent == Some(7) => {
+                Err(why) if extent == Some(6) && tapered => return Err(why),
+                Err(_) if extent == Some(6) => {
+                    slant = true;
+                    (0.0, String::new(), "")
+                }
+                Err(why) => {
                     match self.step_end(number, &frame, st.flip, 0, &b.picks) {
                             Ok(StepEnd::Flat(h)) => (
                                 h,
                                 "a face that is not read from the feature, where its walls end in the file".to_string(),
                                 "that face",
                             ),
-                            Ok(StepEnd::Face(at, walls, up)) => {
+                            Ok(StepEnd::Face(at, walls, up, past)) => {
                                 on_face = Some((at, walls, up));
+                                // a flat face the feature names: its plane, also where the
+                                // profile reaches past the face
+                                extend = past
+                                    || !tapered
+                                        && self
+                                            .named_plane(properties, 11, 18, Some(12), "ends")
+                                            .is_ok();
+                                (0.0, String::new(), "")
+                            }
+                            // a plane at a slant: SolidCraft ends in it too
+                            Err(_)
+                                if !tapered && self
+                                    .named_plane(properties, 11, 18, Some(12), "ends")
+                                    .is_ok() =>
+                            {
+                                slant = true;
                                 (0.0, String::new(), "")
                             }
                             Err(step) => return Err(format!("{why} ({step})")),
                         }
                 }
-                Err(why) => return Err(why),
             };
-            if let Some((at, walls, up)) = on_face {
+            if slant {
+                let start = if extent == Some(6) {
+                    let named = self.named_plane(properties, 8, 17, None, "starts")?;
+                    Some(self.slant(named, &frame, &b, "starts")?)
+                } else {
+                    None
+                };
+                let named = self.named_plane(properties, 11, 18, Some(12), "ends")?;
+                let end = self.slant(named, &frame, &b, "ends")?;
+                let gaps: Vec<f64> = match &start {
+                    Some(s) => (end.heights.iter().zip(&s.heights)).map(|(e, s)| e - s).collect(),
+                    None => end.heights.clone(),
+                };
+                let up = gaps.iter().sum::<f64>() > 0.0;
+                if gaps.iter().any(|&g| g.abs() > 1e-5 && (g > 0.0) != up) {
+                    return Err(format!(
+                        "it ends at {}, which crosses the plane it starts in inside its profile",
+                        end.what
+                    ));
+                }
+                b.sign = if up { 1 } else { -1 };
+                direction = if (b.sign < 0) != st.flip {
+                    Direction::Negative
+                } else {
+                    Direction::Positive
+                };
+                let (lo, hi) = end.reach();
+                let (low, high) = start.as_ref().map_or((0.0, 0.0), Slant::reach);
+                measured = Some((lo.min(low), hi.max(high)));
+                to = Some(vec3(end.at));
+                tilted.to = Some(vec3(end.normal));
+                if let Some(s) = &start {
+                    from = Some(vec3(s.at));
+                    tilted.from = Some(vec3(s.normal));
+                }
+                extent_loss = Some(match &start {
+                    None => format!(
+                        "{name} ends at {}, at a slant to sketch {}; it is given as a fixed plane and no longer follows {}",
+                        end.what, st.name, end.kind
+                    ),
+                    Some(s) => format!(
+                        "{name} runs from {} to {}, at a slant to sketch {}; both are given as fixed planes and no longer follow {} and {}",
+                        s.what, end.what, st.name, s.kind, end.kind
+                    ),
+                });
+            } else if let Some((at, walls, up)) = on_face {
                 b.sign = if up { 1 } else { -1 };
                 direction = if (b.sign < 0) != st.flip {
                     Direction::Negative
@@ -8059,7 +11713,8 @@ impl<'a> Converter<'a> {
                             st.name
                         ));
                     }
-                    (Ok(StepEnd::Face(at, walls, _)), _) => {
+                    (Ok(StepEnd::Face(at, walls, _, past)), _) => {
+                        extend = past;
                         measured = Some(walls);
                         to = Some(vec3(at));
                         extent_loss = Some(format!(
@@ -8095,7 +11750,6 @@ impl<'a> Converter<'a> {
         if let Some(message) = extent_loss {
             self.lose("degraded", name, message, "extrude-extent");
         }
-        let taper_no = properties.get(5).copied().unwrap_or(0);
         let taper = match self.parameter(taper_no) {
             Some(p)
                 if taper_no != 0 && self.parameter_value(taper_no).unwrap_or(0.0).abs() > 1e-12 =>
@@ -8133,9 +11787,15 @@ impl<'a> Converter<'a> {
                 }
             }
         };
+        let mut sketch = st.name.clone();
+        if let Some((_, body, unfolding)) = &unfolded {
+            sketch = self.unfold(name, body, unfolding, sketch)?;
+        }
         self.out.steps.push(Step::Extrude(Extrude {
+            extend: extend && !tapered,
+            tilted,
             name: name.to_string(),
-            sketch: st.name.clone(),
+            sketch,
             profiles,
             operation,
             direction,
@@ -8145,6 +11805,14 @@ impl<'a> Converter<'a> {
             from,
             taper,
         }));
+        if let Some((sheet, body, _)) = unfolded {
+            self.across.insert(name.to_string(), (number, sheet, frame));
+            self.out.steps.push(Step::Unfold(Unfold {
+                name: format!("{name}_refold"),
+                body,
+                fixed: None,
+            }));
+        }
         self.keep_extrude(number, b, &frame, operation);
         Ok(())
     }
@@ -8214,15 +11882,17 @@ impl<'a> Converter<'a> {
             Some(Body::Enum { value }) => Some(*value),
             _ => None,
         };
-        // properties 9, 10 and 12 have one value in nearly every revolve; what another means
-        // is not known
+        // property 9 says how an open profile was closed, and 10 goes with it: the closed outline
+        // has both in it. What another value of 12, or of the two without that outline, means is
+        // not known
+        let closed = !st.given.is_empty();
         let flag = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
             Some(Body::Boolean { value }) => Some(*value),
             _ => None,
         };
         let odd = [
-            (9, enum_value(9, n::REVOLVE_SETTING) != Some(0)),
-            (10, flag(10) != Some(true)),
+            (9, !closed && enum_value(9, n::REVOLVE_SETTING) != Some(0)),
+            (10, !closed && flag(10) != Some(true)),
             (12, flag(12) != Some(false)),
         ];
         if let Some((i, _)) = odd.iter().find(|(_, off)| *off) {
@@ -8561,6 +12231,10 @@ impl<'a> Converter<'a> {
     fn profiles(&self, st: &SketchState, bounds: &[(u32, &[u32])], b: &mut Built) -> R<Vec<V2>> {
         let m = self.m;
         let mut loops = Vec::new();
+        for l in &st.given {
+            b.outer.push(polygon(&l.pieces)?);
+            loops.push(l.clone());
+        }
         // each loop by the pieces of curves it runs along, whichever way round
         let mut seen: Vec<(Vec<(u32, u32, u32, bool)>, bool)> = Vec::new();
         for &(sketch, items) in bounds {
@@ -8742,6 +12416,7 @@ impl<'a> Converter<'a> {
         what: &str,
     ) -> R<(Vec<Piece>, Vec<V2>)> {
         let m = self.m;
+        let open = matches!(what, "path" | "chain");
         let mut pieces: Vec<Piece> = Vec::new();
         for &item in items {
             let Some(Body::EntityReference {
@@ -8834,8 +12509,8 @@ impl<'a> Converter<'a> {
                 if hypot(p.x - q.x, p.y - q.y) * 10.0 <= 1e-9 * size {
                     if (from - lo).abs() <= seam || (from - hi).abs() <= seam {
                         pieces.push(whole(*forward));
-                    } else if what == "path" {
-                        return Err("its path runs around a closed curve from a point that is not where the curve starts".into());
+                    } else if open {
+                        return Err(format!("its {what} runs around a closed curve from a point that is not where the curve starts"));
                     } else if *forward {
                         pieces.extend([piece(from, hi), piece(lo, from)]);
                     } else {
@@ -8860,8 +12535,8 @@ impl<'a> Converter<'a> {
                 }
                 if (to > from) == *forward {
                     pieces.push(piece(from, to));
-                } else if what == "path" {
-                    return Err("its path runs across the point where a closed curve starts".into());
+                } else if open {
+                    return Err(format!("its {what} runs across the point where a closed curve starts"));
                 } else if *forward {
                     pieces.extend([piece(from, hi), piece(lo, to)]);
                 } else {
@@ -8930,7 +12605,7 @@ impl<'a> Converter<'a> {
             lines.entry(*entity).or_insert(ends);
             pieces.push(Piece::Line(mm(p), mm(q)));
         }
-        if what == "path" {
+        if open {
             return Ok((pieces, Vec::new()));
         }
         let poly = polygon(&pieces)?;
@@ -8980,8 +12655,125 @@ impl<'a> Converter<'a> {
         )
     }
 
+    /// A face fillet between two sides of a body: the edges that a face of the one side
+    /// shares with a face of the other on the file's body just before the feature, rounded
+    /// with its radius (MAPPING.md "Face fillet").
+    fn face_fillet(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let Some(Body::FaceFilletSides { sides }) = self
+            .prop(properties, 10, n::FACE_FILLET_SIDES)
+            .map(|r| &r.body)
+        else {
+            return Err("the two sides it runs between could not be read".into());
+        };
+        let radius = properties
+            .get(12)
+            .and_then(|&p| self.parameter(p))
+            .map(String::from)
+            .ok_or("it has no radius parameter")?;
+        let mut ids: Vec<Vec<u32>> = Vec::new();
+        for &side in sides {
+            let faces = match self.m.get_as(side, n::FACE_FILLET_SIDE).map(|r| &r.body) {
+                Some(Body::FaceFilletSide { faces }) if !faces.is_empty() => faces,
+                _ => return Err("the faces of one of its sides could not be read".into()),
+            };
+            let mut items = Vec::new();
+            for &face in faces {
+                match self.m.get_as(face, n::FACE_FILLET_FACE).map(|r| &r.body) {
+                    Some(Body::FaceFilletFace { item }) => items.push(*item),
+                    _ => return Err("a face of one of its sides could not be read".into()),
+                }
+            }
+            ids.push(self.face_ids(&items, "runs along")?);
+        }
+        if self.body.is_none() {
+            return Err("there is no body to round yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it runs along cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let feature = self
+            .m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = (self.around)(feature).map_err(|why| {
+            format!("the body it rounds cannot be read from the file ({why})")
+        })?;
+        for id in ids.iter().flatten() {
+            let there = |f: &Face| f.matched.iter().any(|m| m.0 == *id);
+            if !around.before.iter().flat_map(|s| &s.faces).any(there) {
+                return Err("a face it runs along is not on the body the file had before it".into());
+            }
+        }
+        let mut edges: Vec<V3> = Vec::new();
+        for solid in &around.before {
+            let of = |side: &[u32]| -> HashSet<usize> {
+                solid
+                    .faces
+                    .iter()
+                    .filter(|f| f.matched.iter().any(|m| side.contains(&m.0)))
+                    .flat_map(|f| &f.loops)
+                    .filter_map(|l| match l {
+                        brep::Loop::Edges(edges) => Some(edges.iter().map(|e| e.0)),
+                        brep::Loop::Vertex(_) => None,
+                    })
+                    .flatten()
+                    .collect()
+            };
+            let mut shared: Vec<usize> = of(&ids[0]).intersection(&of(&ids[1])).copied().collect();
+            shared.sort_unstable();
+            edges.extend(shared.iter().map(|&e| solid.inner[e][1]));
+        }
+        if edges.is_empty() {
+            return Err(
+                "its two sides share no edge, and SolidCraft rounds only faces that meet in one"
+                    .into(),
+            );
+        }
+        // every edge the round runs on along is named, because SolidCraft's own chain can
+        // reach further than the file's
+        let (chain, pieces) = self.chain_of(Some(feature), &edges, &[]);
+        edges.extend(pieces);
+        while chain {
+            let next: Vec<V3> = around
+                .before
+                .iter()
+                .flat_map(|solid| crate::blend::runs_on(solid, &edges))
+                .filter(|p| !edges.contains(p))
+                .collect();
+            if next.is_empty() {
+                break;
+            }
+            edges.extend(next);
+        }
+        let fillet = Fillet {
+            name: name.to_string(),
+            edges: edges.into_iter().map(vec3).collect(),
+            radius,
+            tangent_chain: false,
+            feature: Some(feature),
+        };
+        let way = self.fillet_ways.iter().find(|(n, _)| n == name).map(|w| w.1);
+        match way.and_then(|way| fillet.asked(way)) {
+            Some((each, said)) => {
+                self.lose("degraded", name, said, "fillet-way");
+                self.out.steps.extend(each.into_iter().map(Step::Fillet));
+            }
+            None => self.out.steps.push(Step::Fillet(fillet)),
+        }
+        self.built.push((number, Built::new(name, Kind::Fillet)));
+        Ok(())
+    }
+
     fn fillet(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
         let m = self.m;
+        if self.prop(properties, 10, n::FACE_FILLET_SIDES).is_some() {
+            return self.face_fillet(number, properties, name);
+        }
         let Some(Body::FilletSets { sets }) =
             self.prop(properties, 0, n::FILLET_SETS).map(|r| &r.body)
         else {
@@ -9515,16 +13307,7 @@ impl<'a> Converter<'a> {
                 entity,
                 kind,
             } => {
-                let same = |name: &FaceName| {
-                    name.entity == *entity
-                        && name.kind == *kind
-                        && name.makers.len() == makers.len()
-                        && name
-                            .makers
-                            .iter()
-                            .zip(makers)
-                            .all(|(x, y)| x.0 == y.0 && x.1 == y.1 as i32)
-                };
+                let same = |name: &FaceName| same_name(name, makers, *entity, *kind);
                 for f in solid.faces.iter().filter(|f| f.made.iter().any(same)) {
                     keep(solid.surfaces[f.surface].clone());
                 }
@@ -10096,7 +13879,7 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// What a pattern without a list of features repeats: the bodies it names whole, when its
+    /// What a pattern or mirror without a list of features repeats: the bodies it names whole, when its
     /// flag says so (FORMAT.md "Patterns", *A pattern of whole solids*).
     fn pattern_solids(&mut self, tail: &[u32]) -> R<PatternSolids> {
         let flag = |i: usize| match self.m.get_as(tail[i], n::BOOLEAN).map(|r| &r.body) {
@@ -10125,6 +13908,197 @@ impl<'a> Converter<'a> {
         Ok(PatternSolids { bodies, join: !own })
     }
 
+    /// The steps a pattern repeats; a source that makes no geometry is named and left out.
+    fn pattern_sources(&mut self, features: &[u32], name: &str) -> R<Vec<String>> {
+        let mut sources = Vec::new();
+        let mut aside = Vec::new();
+        for &f in features {
+            match self.made.get(&f) {
+                Some(names) if !names.is_empty() => sources.extend(names.iter().cloned()),
+                // a source that makes no geometry leaves nothing to repeat (MAPPING.md *Mirror*)
+                _ if self.no_geometry(f).is_some() => aside.push(f),
+                _ => {
+                    let other = self.name_of(f, "feature ");
+                    return Err(format!("it repeats {other}, which is not carried over"));
+                }
+            }
+        }
+        if sources.is_empty() {
+            let other = self.name_of(features.first().copied().unwrap_or(0), "feature ");
+            return Err(format!("it repeats {other}, which is not carried over"));
+        }
+        for f in aside {
+            let (other, why) = (self.name_of(f, "feature "), self.no_geometry(f));
+            self.out.losses.push(source_left_out(
+                name,
+                &other,
+                why.as_deref(),
+                "pattern-source",
+            ));
+        }
+        Ok(sources)
+    }
+
+    /// A sketch driven pattern (FORMAT.md "Patterns", *A copy at each point of a sketch*;
+    /// MAPPING.md "Patterns"): its points as the rows of a rectangular pattern.
+    fn sketch_pattern(
+        &mut self,
+        number: u32,
+        features: &[u32],
+        head: &[u32],
+        tail: &[u32],
+        name: &str,
+    ) -> R<()> {
+        let m = self.m;
+        if features.is_empty() {
+            return Err("it repeats no feature".into());
+        }
+        let left_out = head.iter().any(|&r| {
+            matches!(m.get_as(r, n::LEFT_OUT_COPIES).map(|x| &x.body),
+                Some(Body::LeftOutCopies { copies }) if !copies.is_empty())
+        });
+        if left_out {
+            return Err("it leaves out some of its copies, and which ones is not known".into());
+        }
+        let set = |r: &&u32| {
+            matches!(
+                m.get_as(**r, n::BOOLEAN).map(|x| &x.body),
+                Some(Body::Boolean { value: true })
+            )
+        };
+        if tail.iter().any(|r| set(&r)) {
+            return Err("it has a setting that is not understood".into());
+        }
+        let points = tail.iter().enumerate().find_map(|(at, &r)| {
+            match &m.get_as(r, n::PATTERN_POINTS)?.body {
+                Body::PatternPoints { points } if !points.is_empty() => Some((at, points)),
+                _ => None,
+            }
+        });
+        let Some((at, points)) = points else {
+            return Err("the points of its sketch could not be read".into());
+        };
+        let mut sketch = 0;
+        let mut places = Vec::new();
+        for &p in points {
+            let Some(Body::Point { sketch: of, x, y, .. }) = m.get_as(p, n::POINT).map(|r| &r.body)
+            else {
+                return Err("a point of its sketch could not be read".into());
+            };
+            if sketch != 0 && sketch != *of {
+                return Err("its points stand in several sketches".into());
+            }
+            sketch = *of;
+            places.push([10.0 * x, 10.0 * y]);
+        }
+        let Some(Body::Sketch { transform, .. }) = m.get_as(sketch, n::SKETCH).map(|r| &r.body)
+        else {
+            return Err("its sketch could not be read".into());
+        };
+        let Some(Body::Transform { matrix: t }) =
+            m.get_as(*transform, n::TRANSFORM).map(|r| &r.body)
+        else {
+            return Err("the placement of its sketch could not be read".into());
+        };
+        let col = |j: usize| [t[0][j], t[1][j], t[2][j]];
+        let (x, y) = (unit(col(0))?, unit(col(1))?);
+        // where the original stands: the base point, or the first point when none is stored
+        // (it stands right before the points; a count further up can look like its number)
+        let base = at.checked_sub(1).map(|i| tail[i]);
+        let origin = match base.filter(|&r| m.type_of(r) == Some(n::WORK_POINT)) {
+            Some(base) => {
+                let Some(base) = m.work_point(base) else {
+                    return Err("its base point could not be read".into());
+                };
+                let from = mul(sub(base, col(3)), 10.0);
+                if dot(from, cross(x, y)).abs() > 1e-4 {
+                    return Err("its base point stands off the plane of its sketch".into());
+                }
+                [dot(from, x), dot(from, y)]
+            }
+            None => places[0],
+        };
+        let steps: Vec<V2> = places
+            .iter()
+            .map(|p| [p[0] - origin[0], p[1] - origin[1]])
+            .collect();
+        let Some(rows) = grid_of(&steps) else {
+            return Err("its points do not make one row or grid that starts at the original".into());
+        };
+        let along = |v: V2| add(mul(x, v[0]), mul(y, v[1]));
+        // with faces named, Inventor turns each copy to the face it stands on; only copies that
+        // stay in the plane of the original's sketch stand on its face
+        let on_faces = tail.iter().any(|&r| {
+            matches!(m.get_as(r, n::FACE_COLLECTION).map(|x| &x.body),
+                Some(Body::FaceCollection { items }) if !items.is_empty())
+        });
+        if on_faces {
+            for built in features.iter().filter_map(|&f| self.built(f)) {
+                let Some(frame) = &built.frame else {
+                    return Err(format!(
+                        "its copies turn to the faces they stand on, and how {} stands on its \
+                         own is not known",
+                        built.name
+                    ));
+                };
+                let leaves = |s: &V2| dot(along(*s), frame.normal).abs() > 1e-4;
+                if steps.iter().any(leaves) {
+                    return Err("some of its copies stand on another face than the original and \
+                                are turned to it, and no pattern of SolidCraft does that"
+                        .into());
+                }
+            }
+        }
+        let sources = self.pattern_sources(features, name)?;
+        let mut offsets = vec![[0.0; 3]];
+        let mut made = Vec::new();
+        for (step, count) in rows {
+            let far = mul(along(step), f64::from(count - 1));
+            offsets.extend(offsets.clone().iter().map(|&o| add(o, far)));
+            made.push(PatternRow {
+                direction: vec3(unit(along(step))?),
+                count: count.to_string(),
+                spacing: format!("{} mm", text(hypot(step[0], step[1]))),
+                centred: false,
+            });
+        }
+        let reach: Vec<V3> = features
+            .iter()
+            .filter_map(|&f| self.built(f).and_then(|b| b.bbox))
+            .flat_map(|b| corners(&b))
+            .flat_map(|c| offsets.iter().map(move |&o| add(c, o)).collect::<Vec<_>>())
+            .collect();
+        let mut made = made.into_iter();
+        let Some(first) = made.next() else {
+            return Err("it makes no copy".into());
+        };
+        let second = made.next();
+        self.copies_join(&sources);
+        self.copies_named(name, &sources);
+        self.out.steps.push(Step::Pattern(Pattern {
+            name: name.to_string(),
+            features: sources,
+            solids: None,
+            kind: PatternKind::Rectangular { first, second },
+            skip: Vec::new(),
+        }));
+        self.built.push((number, Built::new(name, Kind::Pattern)));
+        let of = self.name_of(sketch, "its sketch ");
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is written as a rectangular pattern: its copies stand where the points \
+                 of sketch {of} have them, and no longer follow those points"
+            ),
+            "pattern-points",
+        );
+        for p in reach {
+            self.grow(p);
+        }
+        Ok(())
+    }
+
     /// A rectangular or circular pattern (FORMAT.md "Patterns", MAPPING.md "Patterns").
     fn pattern(
         &mut self,
@@ -10141,32 +14115,10 @@ impl<'a> Converter<'a> {
         } else {
             None
         };
-        let mut sources = Vec::new();
-        let mut aside = Vec::new();
-        for &f in features {
-            match self.made.get(&f) {
-                Some(names) if !names.is_empty() => sources.extend(names.iter().cloned()),
-                // a source that makes no geometry leaves nothing to repeat (MAPPING.md *Mirror*)
-                _ if self.no_geometry(f).is_some() => aside.push(f),
-                _ => {
-                    let other = self.name_of(f, "feature ");
-                    return Err(format!("it repeats {other}, which is not carried over"));
-                }
-            }
-        }
-        if sources.is_empty() && solids.is_none() {
-            let other = self.name_of(features[0], "feature ");
-            return Err(format!("it repeats {other}, which is not carried over"));
-        }
-        for f in aside {
-            let (other, why) = (self.name_of(f, "feature "), self.no_geometry(f));
-            self.out.losses.push(source_left_out(
-                name,
-                &other,
-                why.as_deref(),
-                "pattern-source",
-            ));
-        }
+        let sources = match solids {
+            Some(_) => Vec::new(),
+            None => self.pattern_sources(features, name)?,
+        };
         // copies the pattern leaves out: (place along direction 2, along direction 1) from 1
         let left_out = head
             .iter()
@@ -10210,6 +14162,8 @@ impl<'a> Converter<'a> {
             })
         };
         let mut unlinked: Vec<String> = Vec::new();
+        // the directions left out because their count is 1 and they have no spacing
+        let mut single: Vec<usize> = Vec::new();
         let measure = |r: u32, quantity: Quantity, what: &str| -> R<(f64, String)> {
             let (Some(value), Some(name)) = (self.parameter_value(r), self.parameter(r)) else {
                 return Err(format!("its {what} has no parameter"));
@@ -10340,6 +14294,12 @@ impl<'a> Converter<'a> {
                 let (copies, count, loose) = count(tail[k + d])?;
                 unlinked.extend(loose);
                 let (value, spacing) = measure(tail[k + 2 + d], Quantity::Length, "spacing")?;
+                // a row of one copies nothing, and SolidCraft takes none without a spacing
+                if copies == 1 && value <= 0.0 {
+                    counted &= d == 1;
+                    single.push(d + 1);
+                    continue;
+                }
                 let at = tail[k + 4 + d];
                 let vector = match m.get(at).map(|r| &r.body) {
                     Some(Body::EdgeDirection { reversed, vector }) => match flag(*reversed)? {
@@ -10355,6 +14315,12 @@ impl<'a> Converter<'a> {
                             ))
                         }
                     },
+                };
+                // a negative spacing runs the other way
+                let (value, spacing, vector) = if value < 0.0 {
+                    (-value, format!("-{spacing}"), mul(vector, -1.0))
+                } else {
+                    (value, spacing, vector)
                 };
                 let direction = unit(vector)?;
                 let mut flags = (0..)
@@ -10449,6 +14415,17 @@ impl<'a> Converter<'a> {
             skip: skip.unwrap_or_default(),
         }));
         self.built.push((number, Built::new(name, Kind::Pattern)));
+        for d in single {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "direction {d} of {name} has a count of 1 and no spacing, so it copies nothing; \
+                     it is left out, and the pattern no longer follows its count and spacing"
+                ),
+                "pattern-count",
+            );
+        }
         for parameter in unlinked {
             self.lose(
                 "degraded",
@@ -10731,6 +14708,8 @@ impl<'a> Converter<'a> {
                 shown: Some(false),
             }));
             self.out.steps.push(Step::Extrude(Extrude {
+                extend: false,
+                tilted: Default::default(),
                 name: own.to_string(),
                 sketch,
                 profiles: vec![inside],
@@ -10892,6 +14871,8 @@ impl<'a> Converter<'a> {
                 shown: Some(false),
             }));
             self.out.steps.push(Step::Extrude(Extrude {
+                extend: false,
+                tilted: Default::default(),
                 name: own.to_string(),
                 sketch,
                 profiles: vec![inside],
@@ -10944,7 +14925,29 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    fn mirror(&mut self, number: u32, features: &[u32], plane: u32, name: &str) -> R<()> {
+    fn mirror(
+        &mut self,
+        number: u32,
+        features: &[u32],
+        plane: u32,
+        tail: &[u32],
+        name: &str,
+    ) -> R<()> {
+        // the flag before the list of bodies: the image takes the place of the solid
+        let replaces = tail
+            .iter()
+            .position(|&r| self.m.type_of(r) == Some(n::BODIES))
+            .and_then(|k| tail[..k].get(1))
+            .and_then(|&r| self.m.get_as(r, n::BOOLEAN))
+            .is_some_and(|r| matches!(r.body, Body::Boolean { value: true }));
+        let mut solids = None;
+        if features.is_empty() {
+            let mut whole = self.pattern_solids(tail)?;
+            if replaces {
+                whole.join = false;
+            }
+            solids = Some(whole);
+        }
         let mut sources = Vec::new();
         for &f in features {
             match self.built(f).map(|b| b.name.clone()) {
@@ -10964,7 +14967,7 @@ impl<'a> Converter<'a> {
                 }
             }
         }
-        if sources.is_empty() {
+        if sources.is_empty() && solids.is_none() {
             return Err("none of the features it mirrors is carried over".into());
         }
         let Some(Body::Plane {
@@ -10995,12 +14998,57 @@ impl<'a> Converter<'a> {
         });
         self.copies_join(&sources);
         self.copies_named(name, &sources);
-        self.out.steps.push(Step::Mirror(Mirror {
-            name: name.to_string(),
-            features: sources,
-            plane,
-        }));
-        self.built.push((number, Built::new(name, Kind::Mirror)));
+        let mut built = Built::new(name, Kind::Mirror);
+        let named = self.bodies_named(tail).unwrap_or_default();
+        match solids {
+            // the image in the place of each solid: a mirror of it under a name of its own,
+            // then the solid taken out
+            Some(whole) if replaces => {
+                for (k, (body, node)) in whole.bodies.into_iter().zip(named).enumerate() {
+                    let mirror = match k {
+                        0 => name.to_string(),
+                        _ => format!("{name}_{}", 2 * k + 1),
+                    };
+                    let remove = format!("{name}_{}", 2 * k + 2);
+                    let mut image = format!("{body} (mirrored)");
+                    while !self.body_names_used.insert(image.clone()) {
+                        image.push_str(" (mirrored)");
+                    }
+                    self.out.bodies.entry(mirror.clone()).or_default().makes = Some(image.clone());
+                    self.body_names.insert(node, image);
+                    self.out.steps.push(Step::Mirror(Mirror {
+                        name: mirror.clone(),
+                        features: Vec::new(),
+                        solids: Some(PatternSolids {
+                            bodies: vec![body.clone()],
+                            join: false,
+                        }),
+                        plane: plane.clone(),
+                    }));
+                    self.out.steps.push(Step::Remove(Remove {
+                        name: remove.clone(),
+                        bodies: vec![body],
+                        split: mirror.clone(),
+                    }));
+                    if k > 0 {
+                        built.more.push(mirror);
+                    }
+                    built.more.push(remove);
+                }
+            }
+            _ => {
+                if solids.as_ref().is_some_and(|s| s.join) {
+                    self.worked_on.extend(named.iter().map(|&b| (b, number)));
+                }
+                self.out.steps.push(Step::Mirror(Mirror {
+                    name: name.to_string(),
+                    features: sources,
+                    solids,
+                    plane,
+                }));
+            }
+        }
+        self.built.push((number, built));
         // the body now reaches as far on the other side
         for corner in self.body_corners() {
             self.grow(sub(
@@ -11511,6 +15559,8 @@ impl<'a> Converter<'a> {
         // the other way, through all
         let backwards = |name: String, sketch: &str, at: &[V2], flip: bool, ring: bool| {
             Step::Extrude(Extrude {
+                extend: false,
+                tilted: Default::default(),
                 name,
                 sketch: sketch.to_string(),
                 profiles: at
@@ -11574,6 +15624,8 @@ impl<'a> Converter<'a> {
             if let Some((own, sketch, at, flip)) = cut {
                 let step = |name: String, profiles: Vec<V2>, distance, from, taper| {
                     Step::Extrude(Extrude {
+                        extend: false,
+                        tilted: Default::default(),
                         name,
                         sketch: sketch.clone(),
                         profiles,
@@ -11921,6 +15973,18 @@ fn to_diameter(radius: f64, diameter: &str) -> String {
     }
 }
 
+/// Whether a face of the stored solid has the name an entry of the name table gives.
+fn same_name(name: &FaceName, makers: &[(u32, u32)], entity: u32, kind: u32) -> bool {
+    name.entity == entity
+        && name.kind == kind
+        && name.makers.len() == makers.len()
+        && name
+            .makers
+            .iter()
+            .zip(makers)
+            .all(|(x, y)| x.0 == y.0 && x.1 == y.1 as i32)
+}
+
 /// The faces with these ids on `bodies`, those the file had just before the feature that
 /// `does` something to them, each once and with a point that picks it.
 fn named_faces<'b>(
@@ -11964,8 +16028,88 @@ fn named_faces<'b>(
     Ok(faces)
 }
 
+/// How many pieces the faces of a body make that share no edge.
+fn pieces(body: &Solid) -> usize {
+    let mut of: Vec<usize> = (0..body.faces.len()).collect();
+    fn root(of: &[usize], mut i: usize) -> usize {
+        while of[i] != i {
+            i = of[i];
+        }
+        i
+    }
+    let mut first: HashMap<usize, usize> = HashMap::new();
+    for (i, face) in body.faces.iter().enumerate() {
+        for l in &face.loops {
+            if let brep::Loop::Edges(uses) = l {
+                for &(edge, _) in uses {
+                    let j = *first.entry(edge).or_insert(i);
+                    let (a, b) = (root(&of, i), root(&of, j));
+                    of[a] = b;
+                }
+            }
+        }
+    }
+    (0..of.len()).filter(|&i| of[i] == i).count()
+}
+
+/// How far `p` lies from the chain of points `drawn` and from the lines its two ends go on along.
+fn split_distance(drawn: &[V2], p: V2) -> f64 {
+    let to = |a: V2, b: V2, on: bool| {
+        let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+        let long = d[0] * d[0] + d[1] * d[1];
+        if long < 1e-18 {
+            return f64::INFINITY;
+        }
+        let t = ((q[0] * d[0] + q[1] * d[1]) / long).max(0.0);
+        let t = if on { t } else { t.min(1.0) };
+        hypot(q[0] - t * d[0], q[1] - t * d[1])
+    };
+    let mut off = f64::INFINITY;
+    for w in drawn.windows(2) {
+        off = off.min(to(w[0], w[1], false));
+    }
+    if let [first, second, ..] = drawn {
+        off = off.min(to(*second, *first, true));
+    }
+    if let [.., before, last] = drawn {
+        off = off.min(to(*before, *last, true));
+    }
+    off
+}
+
+/// Whether SolidCraft opens a design that holds a stitched solid of `bytes` of STEP text: one
+/// it does not open cannot be compared with the stored solid.
+fn stitch_can_be_checked(bytes: usize) -> R<()> {
+    use autodesk_core::design::OPEN_LIMIT_BYTES as LIMIT;
+    if bytes <= LIMIT {
+        return Ok(());
+    }
+    Err(format!(
+        "the solid it makes is {} MB of STEP text; SolidCraft opens designs up to {} MB, so its history could not be checked",
+        bytes >> 20,
+        LIMIT >> 20
+    ))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stitched_solid_too_large_to_open_is_lost() {
+        assert!(super::stitch_can_be_checked(256 << 20).is_ok());
+        let e = super::stitch_can_be_checked(273 << 20).unwrap_err();
+        assert!(e.starts_with("the solid it makes is 273 MB") && e.contains("up to 256 MB"), "{e}");
+    }
+
+    #[test]
+    fn a_split_goes_on_along_its_end_tangents() {
+        let off = |p| super::split_distance(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], p);
+        // beside a piece, behind the start, past the end, and on the inner side of the corner
+        assert_eq!(off([0.5, 0.25]), 0.25);
+        assert_eq!(off([-9.0, 0.5]), 0.5);
+        assert_eq!(off([1.5, 40.0]), 0.5);
+        assert_eq!(off([3.0, 0.0]), 2.0);
+    }
+
     use super::*;
 
     #[test]
@@ -12013,6 +16157,202 @@ mod tests {
         }
     }
 
+    /// What is lost of a part whose history is one entry of a type that holds a feature.
+    fn lost_of_a_holder(kind: &str) -> Vec<(&'static str, String, String)> {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2016);
+        let label = |owner: u32, name: &str, children: &[u32]| {
+            let b = B::default().zeros(14 + l.content_pad).r(owner).zeros(12);
+            b.list(2, children).text(name).zeros(4)
+        };
+        let raw = nodes(vec![
+            (n::ROOT, B::head(&l)),
+            (n::LABEL, label(1, "", &[3])),
+            (kind, B::head(&l).zeros(20)),
+            (n::LABEL, label(3, "Holder1", &[5])),
+            (n::FEATURE, B::head(&l).u32(0).list(2, &[])),
+            (n::LABEL, label(5, "Inner1", &[])),
+        ]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let out = Converter::new(
+            &m,
+            None,
+            &|_, _| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &[],
+            &[],
+            &Default::default(),
+        )
+        .run();
+        let lost = out.losses.into_iter();
+        lost.map(|l| (l.code, l.subject, l.message)).collect()
+    }
+
+    /// A mirror proven to leave the solids as they were is taken back after it named its image:
+    /// the features after it work on the solid that is there.
+    #[test]
+    fn a_feature_taken_back_leaves_the_bodies_their_names() {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2016);
+        let raw = nodes(vec![(n::ROOT, B::head(&l))]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let check = |mut c: Converter| {
+            c.body_names.insert(7, "Solid1".into());
+            let before = c.body_names.clone();
+            c.body_names.insert(7, "Solid1 (mirrored)".into());
+            c.body_names.insert(8, "Solid2".into());
+            c.names_back(&before);
+            assert_eq!(c.body_names[&7], "Solid1");
+            assert_eq!(c.body_names[&8], "Solid2");
+        };
+        check(Converter::new(
+            &m,
+            None,
+            &|_, _| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &[],
+            &[],
+            &Default::default(),
+        ));
+    }
+
+    #[test]
+    fn an_entry_that_holds_features_is_named_unless_it_only_holds_them() {
+        let names = |kind: &str| -> Vec<String> {
+            lost_of_a_holder(kind).into_iter().map(|l| l.1).collect()
+        };
+        for kind in n::HOLDERS {
+            assert!(!names(kind).contains(&"Holder1".to_string()), "{kind}");
+            assert!(names(kind).contains(&"Inner1".to_string()), "{kind}");
+        }
+        let lost = lost_of_a_holder("0badf00d");
+        let named = lost.iter().find(|l| l.1 == "Holder1");
+        assert!(named.is_some_and(|l| l.0 == "feature-kind"), "{lost:?}");
+        assert!(lost.iter().any(|l| l.1 == "Inner1"), "{lost:?}");
+    }
+
+    #[test]
+    fn places_that_make_a_grid_are_its_rows() {
+        let rows = |steps: &[V2]| grid_of(steps);
+        assert_eq!(rows(&[[0.0, 0.0]]), None);
+        assert_eq!(
+            rows(&[[0.0, 0.0], [0.0, 10.0], [0.0, 5.0]]),
+            Some(vec![([0.0, 5.0], 3)])
+        );
+        // two rows of three, the original in a corner and not named among the places
+        let six = [[0.0, 5.0], [0.0, 10.0], [-8.0, 0.0], [-8.0, 5.0], [-8.0, 10.0]];
+        assert_eq!(
+            rows(&six),
+            Some(vec![([0.0, 5.0], 3), ([-8.0, 0.0], 2)])
+        );
+        // a place missing, one between two others, the original in the middle
+        assert_eq!(rows(&six[..4]), None);
+        assert_eq!(rows(&[[0.0, 5.0], [0.0, 12.0]]), None);
+        assert_eq!(rows(&[[0.0, 5.0], [0.0, -5.0]]), None);
+    }
+
+    #[test]
+    fn a_pattern_that_cannot_be_read_is_named() {
+        for kind in [n::RECTANGULAR_PATTERN, n::CIRCULAR_PATTERN, n::SKETCH_PATTERN, n::MIRROR] {
+            let lost = lost_of_a_holder(kind);
+            let named = lost.iter().find(|l| l.1 == "Holder1");
+            assert!(named.is_some_and(|l| l.0 == "feature-kind"), "{kind}: {lost:?}");
+        }
+    }
+
+    #[test]
+    fn a_cut_across_the_bends_is_told_by_its_setting() {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2023);
+        let raw = nodes(vec![
+            (n::BOOLEAN, B::head(&l).zeros(20).u8(0)),
+            (n::BOOLEAN, B::head(&l).zeros(20).u8(1)),
+        ]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let told = |at: usize, node: u32| {
+            let mut p = vec![0; 34];
+            p[at] = node;
+            Converter::new(
+                &m,
+                None,
+                &|_, _| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &[],
+                &[],
+                &Default::default(),
+            )
+            .across_bends(&p)
+        };
+        assert!(told(31, 2));
+        assert!(!told(31, 1));
+        assert!(!told(30, 2), "another setting");
+    }
+
+    /// A lost entry leaves the body unknown to what comes after it, unless the history proves
+    /// that it left the solids as they were.
+    #[test]
+    fn a_lost_entry_proven_to_leave_the_solids_keeps_the_body_known() {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2016);
+        let label = |owner: u32, name: &str, children: &[u32]| {
+            let b = B::default().zeros(14 + l.content_pad).r(owner).zeros(12);
+            b.list(2, children).text(name).zeros(4)
+        };
+        let raw = nodes(vec![
+            (n::ROOT, B::head(&l)),
+            (n::LABEL, label(1, "", &[3])),
+            ("0badf00d", B::head(&l)),
+            (n::LABEL, label(3, "Surface1", &[])),
+        ]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let after = |mut c: Converter| {
+            c.features();
+            assert_eq!(c.out.losses.len(), 1);
+            c.unfaithful
+        };
+        let unknown_after = |inert: &HashSet<u32>, idle: HashMap<u32, String>| {
+            after(Converter::new(
+                &m,
+                None,
+                &|_, _| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &[],
+                &[],
+                inert,
+            )
+            .with_idle(idle))
+        };
+        assert!(unknown_after(&HashSet::new(), HashMap::new()));
+        let index = m.index_of(3).unwrap();
+        assert!(!unknown_after(&HashSet::from([index]), HashMap::new()));
+        let idle = HashMap::from([(index, "why".to_string())]);
+        assert!(!unknown_after(&HashSet::new(), idle));
+    }
+
     /// A count that is only a reference to a parameter written as a length keeps its number: the
     /// reference would hand the length on. One to another count stays a reference.
     #[test]
@@ -12042,7 +16382,7 @@ mod tests {
         let out = Converter::new(
             &m,
             None,
-            &|_| none().map(|()| unreachable!()),
+            &|_, _| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),

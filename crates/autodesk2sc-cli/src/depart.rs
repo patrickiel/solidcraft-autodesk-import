@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use inventor_core::model::{
+use inventor_core::model::{Along, 
     Direction, HoleEnd, HoleForm, MirrorPlane, Operation, Part, PatternKind, RevolveAxis, Step,
 };
 use inventor_core::oracle::{self, Measure, Tolerance, Verdict};
@@ -39,7 +39,7 @@ pub enum Mode {
     All,
 }
 
-/// The names of the script's features (`solid.*` commands and `face.delete`), in its order. `Err` when two
+/// The names of the script's features (`feature_command`), in its order. `Err` when two
 /// timeline entries share a name: `timeline.roll_to` could not tell them apart.
 fn feature_names(script: &[Value]) -> Result<Vec<String>, String> {
     let named = |c: &Value, feature: bool| {
@@ -264,6 +264,9 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "operation": operation(r.operation), "direction": direction(r.direction), "axis": axis,
                     "angle": opt(&r.angle).unwrap_or_else(|| "full turn".into()), "sketch": r.sketch, "regions": r.profiles.len() })
         }
+        Step::Emboss(e) => {
+            json!({ "depth": v(&e.depth), "sunk": e.sunk, "sketch": e.sketch, "regions": e.profiles.len() })
+        }
         Step::Coil(c) => {
             let (pitch, turns) = c.pitch_and_turns();
             json!({ "operation": operation(c.operation), "pitch": v(&pitch), "turns": v(&turns),
@@ -328,7 +331,11 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "thickness": v(&s.thickness), "faces_removed": s.faces.len(), "outside": s.outside })
         }
         Step::Split(s) => {
-            json!({ "body": s.body, "origin": s.origin, "normal": s.normal, "piece": s.piece })
+            json!({ "body": s.body, "origin": s.origin, "normal": s.normal, "piece": s.piece,
+                    "along": s.along.as_ref().map(|a| match a {
+                        Along::Curves { sketch, curves, keeps } => json!({ "sketch": sketch, "curves": curves, "keeps": keeps }),
+                        Along::Surface { surface, keeps } => json!({ "surface": surface, "keeps": keeps }),
+                    }) })
         }
         Step::Remove(r) => json!({ "bodies": r.bodies }),
         Step::Move(s) => {
@@ -340,8 +347,35 @@ fn inputs(part: &Part, step: &Step) -> Value {
         Step::Combine(s) => {
             json!({ "target": s.target, "tools": s.tools, "operation": s.does(), "keep_tools": s.keep_tools })
         }
+        Step::Sheet(s) => {
+            json!({ "body": s.body, "thickness": s.rule.thickness, "bend_radius": s.rule.radius })
+        }
+        Step::Contour(s) => {
+            json!({ "sketch": s.sketch, "curves": s.curves, "distance": s.distance, "orientation": s.orientation,
+                    "reverse": s.reverse, "symmetric": s.symmetric, "thickness": s.rule.thickness,
+                    "bend_radius": s.rule.radius })
+        }
+        Step::Unfold(s) => {
+            json!({ "body": s.body, "fixed": s.fixed })
+        }
+        Step::Fold(s) => {
+            json!({ "body": s.body, "line": s.line, "ends": s.ends, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "stays": s.stays, "flip": s.flip })
+        }
+        Step::Flange(s) => {
+            json!({ "body": s.body, "edges": s.edges, "height": s.height, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "height_from": s.height_from, "setback": s.setback })
+        }
         Step::Draft(s) => {
             json!({ "body": s.body, "faces": s.faces, "angle": s.angle, "origin": s.origin, "normal": s.normal, "pull": s.pull })
+        }
+        Step::CopyFaces(s) => json!({ "faces": s.faces }),
+        Step::Rib(s) => {
+            json!({ "sketch": s.sketch, "curves": s.curves, "thickness": v(&s.thickness),
+                    "normal": s.normal, "extend": s.extend, "draft": s.draft })
+        }
+        Step::Thicken(s) => {
+            json!({ "surface": s.faces, "thickness": v(&s.thickness), "operation": operation(s.operation) })
         }
         Step::OffsetFaces(s) => {
             json!({ "body": s.body, "faces": s.faces, "distance": s.distance })

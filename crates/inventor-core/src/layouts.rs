@@ -63,6 +63,8 @@ pub const BODY_INDEX_AT: usize = 6;
 pub const BODY_KIND_AT: usize = 10;
 pub const BODY_ID_AT: usize = 15;
 pub const BODY_KIND_SOLID: u8 = 0;
+/// The kind of a surface body.
+pub const BODY_KIND_SURFACE: u8 = 3;
 /// The length of that node in the releases 2008 to 2010 (23 bytes from 2011 on), where a u32
 /// more lies in front of the `index` (FORMAT.md "The stream of releases 2008 to 2013").
 const BODY_NODE_LEN_OLD: usize = 27;

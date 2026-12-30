@@ -48,6 +48,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   (`ROBOTIC ARM.f3z` "Spur Gear (14 teeth)" Sketch42; found with the line's start 0.01 mm on;
   not worked around), beside a spline that is drawn twice, and beside a line drawn within
   another whose ends lie 80 nm further out (`Splad v25.f3z` "Case Bottom" Sketch9).
+- "unknown profile at ..." also comes from a projected edge: SolidCraft projects its own edge,
+  which can be an arc of the circle the file means, and the region stays open (`3690-02.ipt`).
 - A thin region is not always there for a `profiles` point (0.68.0, a strip along a side, both
   regions picked): between lines 0.1 µm wide it is mostly welded ("2 profile points are given,
   but S has 1 profiles"), from 0.4 µm on found; between circles found from 2 µm on, and below that
@@ -187,6 +189,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `direction` does not count. Inventor's rule still takes a point only where the first place
   along the sketch's normal is the file's (`docs/inventor/MAPPING.md` "Where the walls end in
   the file"), as SolidCraft did before: it can be loosened.
+- `solid.extrude` `to` and `from` also take a plane (0.72.1): `{plane: {origin, normal}}`, or
+  `{plane: NAME}`, which it follows. At a slant the end is cut along it, for a boss and a cut, `from`
+  with `to`, a distance (it moves the slanted start along the extrusion) or `through_all`; `direction`
+  does not count for `to`. A plane along the extrusion is refused, and with a taper "a taper to a plane
+  at a slant to the sketch". Saved in `extent` as `to` (a point) and `to_ref` `{type: plane, plane:
+  {type: custom, plane: {origin, x_dir, y_dir}}}`, `from` and `from_ref` alike.
 - `to_offset` beside `to` (0.68.0; saved in `extent`, an expression) moves the face itself, a
   cylinder of 15 mm to 14 or 16; positive is further along the way the extrude runs, from
   inside and outside alike.
@@ -216,6 +224,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `extend_to_face` to the body's own outer cylinder where flutes cut into it takes out more than there
   is, with no error (`the-circuit-graver-ii v42.f3z` `leadscrew-knob` Extrude5: 106.46 of at most
   102.60 mm³). A `to` point in the air beside the face gives the right cut there by chance.
+- `to` a cone whose rim lies inside the profile, with the region over the cone's axis, cuts nothing
+  and gives no error; `extend_to_face` gives the right cut (`JIS 1176 M12x40.ipt`).
+- `to_next: true` (0.72.1; saved in `extent`) gives the exact solid for a boss over a blind hole
+  (each part runs to its own floor). It refuses a profile that "starts partly inside a body and
+  partly outside" and curved ends "not proved to face the profile all over": of 9 corpus parts
+  whose extrude to the next face ends on several faces it built 1 (`Generator.ipt`, exact) and
+  was refused in 8, 5 of them exact today as through all.
 - A `to` extrude that resolves to nothing can pass with no error and no change
   (`MotorFlexHub.ipt` `Extrusion3`). Its refusals when it does object: "the profile reaches past
   the To face" (without `extend_to_face`), "nothing lies between the profile and
@@ -493,8 +508,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - `continuity: [first, last]`, `g0` to `g3`, `g1` square to the section's plane; only `g0` beside
     rails, a tip, a centre line or connectors.
   - `leave: [null | {angle, strength}, ...]`, angle to ±85, strength 0 to 3, measured from the loft
-    without it; a document needs both fields; not with rails, a tip, a centre line or a
-    `continuity` other than `g0`. Angle 0 changes nothing at any strength.
+    without it: angle 0 is the straight line to the other section and changes nothing at any strength. Between
+    two circles (0.72.1) the wall is the cubic whose derivative at such an end is that line,
+    turned by the angle (positive outwards) and times the strength, and at the other end the
+    line itself (volumes equal to seven digits); a document needs both fields; not with rails, a tip, a centre line or a
+    `continuity` other than `g0`.
   - `measured_spacing: true` is on every loft the command makes and absent in ours: no effect
     with two sections, another surface through three or more, not Fusion's either.
   - In a document a point section needs `profiles` too: `{"sketch": id, "profiles": {"type":
@@ -621,6 +639,15 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   (`F11:side`, `F51:bottom#[...]`, as `model.faces` gives it after the features before it). A
   point alone fails: "selected emboss face has no persistent identity"; another name: "no
   longer exists as it was picked; reselect it". An extrude from a face takes the point.
+- **An `emboss` without `face` is a flat one, without a word**: always in a document, and by
+  the command when it finds no round wall the sketch touches (`472-7320`). With `face` it
+  wraps, on the side of the cylinder that `face.at` is on: a point a quarter turn away put the
+  letters on the opposite side (`472-7320`, same volume, centre of mass mirrored). Give the
+  point where the sketch's plane touches the wall.
+- **`sheet.recognize` drops a fillet along a plate's edge without a word** (0.72.1).
+  `472-3413.ipt`, a 3.2 mm plate: 16708.75 mm³ and 11677.77 mm² before it, 17402.90 and 12125.69
+  after it (+4.2 %), no error. The fold after it gives the same solid with and without the fillet's
+  step. The self-check finds it and the part keeps its exact solid.
 - **An `emboss` round a cylinder is right only from a sketch plane that touches the wall**: then
   sketch x is the arc length at the wall and the sides stand square to it. From a plane 18 or
   48 mm off a wall of 50 mm the sides are not square and a profile of 10 mm covers 10.017 mm at
@@ -632,8 +659,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `solid.box` names the body a `new` operation makes (saved as `"body_names": [name]`); a new
   body in two pieces becomes `NAME` and `NAME (2)` (also a `new` extrude whose regions meet at
   points only; the file keeps one). A `combine` cut that parts its target keeps `NAME` for one
-  piece (the larger one in the test) and calls the other `NAME (1)`; `solid.remove` finds both
-  by name. `targets: [names]` on a join, cut or hole (saved as
+  piece (the one of larger volume) and calls the other `NAME (1)`; `solid.remove` finds both
+  by name, and a number is free again after it (a next cut makes `NAME (1)` anew). A saved design
+  says which piece kept the name: `name_kept_by: [[id of the feature that made the body,
+  "F9:side:a2"]]` on the cut, a face of that piece. A document without that field can have the
+  names the other way round (`Foam next to elevator.ipt` `Extrusion7`). `targets: [names]` on a join, cut or hole (saved as
   `"participants"`) limits it to those bodies; a name that does not exist is refused. A join of
   two named bodies keeps the first one's name, in a document's `participants` too; a document's
   join without `participants` keeps the name of the first body the earlier feature made (its
@@ -677,6 +707,14 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     piece) chooses the piece that keeps the name. The answer has `created_bodies`, `changed_bodies`,
     `removed_bodies`. A plane that misses or only touches: "the tool does not split the body". A
     body SolidCraft's own check fails cannot be split.
+  - Its `sketch` takes the feature's number and refuses the name ("must be a sketch feature id").
+    The numbers of a script can be counted (289 saved designs, 2,574 sketches, none off):
+    `component.create` takes 2, `file.insert_step` 3, `sketch.create` and each `solid.*`,
+    `construct.*`, `face.*`, `edge.*` and `sheet.*` (not `sheet.manage_rules`) 1, all else 0.
+  - A whole surface body as the tool (0.72.1): `tool_body_features: [the step that made it]`
+    with `tool_sheet: "body"` and `keep_name_at`; `tool_bodies` (names) alone is refused ("needs
+    a face `tool` or `tool_body_features`"). An open surface from `file.insert_step` cuts. A
+    design document has the same words, the step by its id, and `plane` the origin plane XY.
   - Other tools of a split (0.68.0): `trim_planes` (several planes at once); `sketch` (the sketch
     feature's id) with `line` and `curves`, swept along the sketch's normal through the body;
     `tool: {body, point}` (a face; not tried). One body per split always.

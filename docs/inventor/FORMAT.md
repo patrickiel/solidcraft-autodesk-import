@@ -199,6 +199,13 @@ parameters' values are, so a tree worked out as it stands gives the parameter's 
   `tag_width` and whose right is the number 2 with a unit of the one factor `5f9d0023`; the
   unit of the `09` itself has `624120bc` over `5f9d0023`.
 
+**Parameters held twice** (2026-12-29). A sheet metal part can hold two owners `90874d63` with a
+`Thickness`, `BendRadius`, … each (87 of 250 parts looked at; `CE-3.1.2.ipt`: the second is #1263).
+The values are the same but in two parts, `CE-3.1.2.ipt` (`Thickness` #32 3.048 mm, #1775 0.5 mm) and
+`CE-4.1.3b.ipt` (#23 3.048, #692 0.5). There the later ones count: every parameter that is only a
+reference to the first `Thickness` has the value 0.5 mm, and the stored sheet of `CE-3.1.2.ipt` is
+0.5 mm thick.
+
 **Text parameters** (the same day and parts). A parameter whose value is a text is a node of
 its own type, `8367b125`, not a `90874d26`: 452 nodes in 52 parts (releases 2016, 2017, 2020 to
 2022, 2024 to 2026), every one read to its last byte by the layout above. The u32 between
@@ -242,6 +249,7 @@ formulas come to the file's value only when the number is taken as it is stored.
 | `4507d460` ellipse or piece of one | header BF; reference `sketch`; list of references `points`; the *curve tail* (below); reference `center`; f64 dx; f64 dy: the unit direction of the first half-axis in the sketch; f64 `a`: the half-axis along it; f64 `b`: the other one (`b` > `a` occurs); u8 `closed`: 1 whole ellipse, 0 a piece. See "Ellipses and splines" |
 | `f9372fd4` spline with fit points | header BF; reference `sketch`; list of references `points`; the curve tail; two handles, each a reference and 10 bytes; a list (kind 2) of u32: the order of `points` along the curve; 8 bytes; a *spline block*: the curve; more follows (below) |
 | `317b7346` any other curve, as a spline | header BF; reference `sketch`; list of references `points`; the curve tail; u32 `kind`; u32 0; u32 `id`; when bit 0 of `kind` is clear: a spline block and an empty array, to the node's end |
+| `3e55d947` offset of an ellipse or a spline | header BF; reference `sketch`; list of references `points`; the curve tail; reference `source`; f64 `distance` (cm), to the node's end. See "Offset curves" |
 | `90874d15` entity attribute | at offset 14 + C: reference `owner`; from the end: u32 `number` at −8, u32 kind at −4 (1 point, 2 curve). `number` is the owner's number inside its sketch, used by profiles and by the name table. |
 | `64de16f3` projection link | header A; 4 bytes; reference `curve` (sketch curve: a line, an arc or a circle); reference; reference `edge_item` (the model edge it was projected from) |
 
@@ -329,10 +337,27 @@ the 7 nodes of 2008 and 2009 were not compared.
   edge 375 mm above the sketch) and the sketch shows it along its normal. The record's fit
   tolerance is 0 when the spline is the curve and above 0 when it only stays near it (541
   curves in the 227 parts looked at for this, e.g. 0.0018 mm in `Base Plate.ipt`). A node with two different end points on a closed spline, or with ends
-  that are not the spline's, uses a piece of it; where the piece is said was not looked
-  for. Not read: the store of the 2013 files looked at, which lacks the text
+  that are not the spline's, uses a piece of it. The node says no more than its first two
+  points (the range in its curve tail is 0, 0): on a closed spline the piece runs from the
+  first to the second the way the parameter rises (the stored solids: `9 inch Shaft.ipt`
+  nodes 67 and 79, both exact; `korba.ipt` node 82 reads by the same rule, but its history
+  still lacks 4.7 % of the volume, not explained). Two equal ends are the whole closed
+  spline, wherever on it that point lies (`sparFull.ipt` node 188). No piece was seen that
+  runs across the spline's start. Not read: the store of the 2013 files looked at, which lacks the text
   `ASM BinaryFile4` at its start (40 curves); one store of 2019 with a tag byte `09`
   (`Lower Seat Cushion.ipt`); the definition `comp_int_cur` (10 curves).
+- *Offset curves* (`3e55d947`; 10 nodes in 7 parts looked at, sources: `4507d460` 8,
+  `f9372fd4` 2, in `chimney.ipt` and `472-1324 FORMED.ipt`). The curve is every point of `source`
+  moved by `distance` along its normal: to the **left** of the way its parameter rises where
+  `distance` is positive, to the right where it is negative (an ellipse runs
+  counter-clockwise, so negative is outside; in the 8 nodes measured the end
+  points lie on that side within 5e-10 mm, but for the one that goes on past its source, and
+  never on the other). The first two `points` are its ends, in no
+  fixed order. They need not be the offsets of the source's ends: the curve can be trimmed
+  (`chimney.ipt` node 407) or go on past them on the same ellipse
+  (`1P.01.05.04-HB-PlatformFinala.ipt` node 1721, 0.013 mm). With no points it is the whole
+  closed curve (`20_Cube_Insert_Syringepump_Micro_v3.ipt` node 760). A further point can be
+  in the list (the two `Mirrormount` parts). An offset of an offset was not seen.
 
 A reference arc (flag 0x40) without a projection link occurs where a drawn arc of another sketch
 of the part lies in exactly the same place (bar.ipt: three sketches each hold such a copy of an
@@ -341,6 +366,15 @@ naming the source sketch or arc has been found; the importer finds it by positio
 
 A reference line (flag 0x40) without a projection link whose entity flags have bit 0x200000 set
 lies, in most cases seen, where an origin axis projects into the sketch.
+**The projection of an axis has no ends.** The two points the file stores for it (the first two
+of its list) can lie anywhere on it, away from the geometry that uses it: `Engrenagem cônica22.ipt`,
+sketch `Esboço de corpo`, has them at -35.04 and -19.53 mm on the Z axis, while the profile runs
+along the line from -4.76 to -3.40. The points the loops use (`start`, `end` of the entity
+reference) are further points of the line's list. Inventor's bevel gear generator makes such
+a sketch in every gear (14 distinct corpus parts): the feature after the pattern of the tooth
+gaps, named in the language of the program (`Fixar corpo`, `Ustal bryłę`), is a revolve that joins
+the core to the teeth, which the gaps have cut loose from each other. The generator's pitch
+diameter feature (`Diâmetro do flanco`) has an open loop and leaves the solid as it was.
 
 **Which reference curves come from the body.** A reference curve (flag 0x40) has a projection
 link exactly when it was projected from an edge of this part's body: its `edge_item` (a
@@ -515,6 +549,31 @@ switched off once the sketch or feature on it is done (Inventor does that by its
   work geometry at all (per occurrence, in the assembly's view entries of the text form
   `PmDCSegment::...`: not decoded).
 
+### Sketch blocks
+
+(2026-12-29; the 18 parts of the corpus whose loss list named a `4cf1124c`.) A block is a set of
+sketch entities drawn once and placed any number of times, in sketches and in other blocks.
+
+| Type | Content |
+|---|---|
+| `86a4aac4` block, labelled with its name | As a sketch: header AS; u32; a list (kind 8) of its entities; references to a transform `90874d18` and to `ce52df40`; ...; a list of its placed copies; its insertion point; a 16-byte id. Its entities name it as their `sketch`, and their attributes `90874d15` number them inside the block. |
+| `4cf1124c` placed block, labelled `NAME:1` | header BF; reference parent (the sketch, or the block it stands in); reference block; reference `f2568dcf`; the 3x3 matrix, row by row, stored as in `90874d18` (two u16 masks, an f64 only for a cell that is not 0, 1 or -1); u32 (1 to 4 seen: the N of `NAME:N`). Point in the parent = matrix x point in the block. Mirrored placements exist (`Window_Int_Frame_W_Left.ipt` `Cill_Block:2`, `Lower Seat Cushion_MIR.ipt`). Its attribute `90874d15` has kind 0x08000000 and its number in the parent. |
+| `dbdd00e3` one for each sketch | at 14, in every release: reference sketch, u32 count, then for each entry: reference `aca8c0a4`, u32 0, u32 `number`, u32 kind (1 point, 2 curve). Count 0 in a sketch without blocks. `number` is what the profile's `90874d13` use for that entity: the sketch's own numbers (`90874d15`) go on with it. |
+| `aca8c0a4` | at 14, in every release: u32 the entity's number in the innermost block, u32 kind, u32 depth, then that many u32: the numbers of the placed blocks, the outermost first. |
+| `18a9717e` an entity of a placed block, as constraints name it | header BF; reference parent; a list (kind 2) of the placed blocks, the outermost first; reference entity in the innermost block. |
+| `f2568dcf` | holds a placed block together: it names the placed block and its `18a9717e`. No constraint of the user's. |
+
+Evidence: `FAB-P0010 - Lower Floating Plate V3.ipt` `Sketch2`: `ThreeDowelSlots:1` holds
+`SpringDowelSlotProfile:1` to `:3`; the paths [2, 2], [2, 3], [2, 4] give the numbers 10 to 33,
+four points and four curves for each slot; the block's construction line has no entry.
+`Window_Int_Frame_W_Left.ipt` (an older release) shows that the two types at 14 do not have the
+extra word C of other nodes. With this reading the rebuilt solids of `Screen.ipt`, both
+`Window_Int_Frame_W_*.ipt`, `FAB-P0004 - Lower Plate_V4.ipt`, `FAB-P0010`,
+`UpperObjectiveMountAssembly.ipt` and `INV_nist_ctc_01_asme1_2021.ipt` equal the stored ones.
+
+Not read: a block with an offset curve or with a spline whose curve is not in its node
+(`Upper Seat Cover.ipt` `Sketch17`).
+
 ### 3D sketches
 
 (2026-12-03; the 460 parts of the corpus with a `3ae9d8da`, 1142 sketches, releases 2009 to
@@ -595,7 +654,11 @@ The history of a part is a tree of labels. Checked on the 1110 distinct parts of
   feature nodes are nested, e.g. `Plate1` under a Face `c4c14b90`, surfaces under Sculpt and
   Stitch, the `TaggingFeature` and `Solid1::x.ipt` under a derived part `255d7ed7`, features
   under client features `4ef32ef0`, Flange `c3dddc08`, Contour Flange `a03874b0`, Direct Edit
-  `1f6d59f6`. A nested feature acts where its parent stands. The document node `90874d63`
+  `1f6d59f6`, Unfold `f3dba9d8`, Refold `3902e4d1`, imported files `fbc6c635` and `9c9e3cb3`
+  (the holder of the base feature `c2ef1cc7`). These entries only hold: what they do is in
+  the features below them. The sketch driven pattern `a37b053c` is not one of them: it lists
+  the features it repeats and makes the copies itself. A nested feature acts where its parent
+  stands. The document node `90874d63`
   also lists nodes, in creation order: not the history.
 - Every feature node of every part is in some label's `children`: there are no features
   outside the tree.
@@ -675,7 +738,8 @@ part). Every statement holds on all 148:
 ### The kinds that are not carried over
 
 Features of a kind the importer had no rule for when this was counted (coil, emboss, spur
-gear, keyways and the moves and scales of whole bodies have one now), in the 2963 parts of the corpus (of 17,716
+gear, keyways, the moves and scales of whole bodies and the plates drawn in a sketch have one
+now), in the 2963 parts of the corpus (of 17,716
 checked) that lose an entry by its kind. The class tells the kind whatever the user or the
 language of Inventor called the feature: each class below stands under one default name and
 its translations (`Coil`, `Zwój`, `Spirale`), and no class under two kinds. A few kinds have
@@ -769,7 +833,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
   parts, named after the `.iam`; it makes the solid itself), iFeature `c098d3cf` (105),
   client feature `4ef32ef0`, imported file `fbc6c635`, `Finishes` `39ddc933` (29, never
   changes a solid), `A-Side Definition` `cadc79f0` (11, never), `Blocks` `220226d5` (the folder
-  of the sketch blocks, 23, never), `Sketch Driven Pattern` `a37b053c` (1), and an imported
+  of the sketch blocks, 23, never), `Sketch Driven Pattern` `a37b053c` (69 in 43 parts), and an imported
   mesh `ec2d4c66` (27 parts, class zero or `236f3f27`: labelled by the name of an `.stl` file whose path stands in the
   part, with a translation report that lists `Meshes`; 20 of the 27 hold no solid).
 
@@ -809,9 +873,44 @@ or nothing (71 of 631).
   imported file is named only by the label of `fbc6c635`, the source of a derived part by
   the label of `255d7ed7` (its path stands in the stream `UFRxDoc`, not decoded).
 
+*A solid stitched from surfaces* (`Stitch Surface`, class `608ba39e`, 6 properties). A part whose
+source gave surfaces (`Composite…`, class `0843c7c2`) often starts with one that makes its first
+solid. Property 0: a list `0e6870ae` with the surface body taken (empty where the surfaces are
+those of a composite); 1: a list `d5daaa83` with the body made or closed; 2: 0; 3 and 5: booleans
+(false in the 7 looked at in 6 parts); 4: a parameter named `RdxVar…` (not looked into; perhaps
+the tolerance).
+
+- Property 1 names a body no feature before it names: the stitch made it. Its record in the
+  stored solid's history is found as for the features above (`474-4545-1 RAW ISCHIUM.ipt`,
+  `KurbelarmLinks.ipt`, `shoulder_spacer.ipt`).
+- An earlier feature names it already: the surface closes that body, which was open (a `Delete
+  Face` that left the gap open): `Spur Gear21.ipt` `Stitch Surface2`, surface `Srf13`, body
+  `Solid1`; also `472-5321.ipt`. The body record is then the one the first feature made.
+- A stitch that makes only a surface body changes no solid in the history
+  (`MB1-194-3E1002C__REAR-PANEL_105.ipt` `Stitch Surface1`).
+
+**Derived assembly** `27ecb60f` (no feature node, class zero, labelled `X.iam`; 97 parts of the
+corpus lose one as the maker of a solid). Its node refers to its occurrences `cd7c1c53` and to
+one derivation `27ecb60e` (in 6 of 36 parts also to a `213c9a4c`, not decoded). Below it in the
+tree, under the parts and sub-assemblies they are from, stand the solids it brought in:
+
+- **Solid node** `bfb5eb93`: header AS; u32; list (kind 2) of references; then the source's name
+  in UTF-16 (`00011479.ipt:1`). The list holds the body `90874d47` alone (377 nodes), or the
+  derivation `27ecb60e`, a boolean `c2d0676b` and the body (5 nodes, all of
+  `X95_corner_cube.ipt`): the body is the last reference in both.
+- The body is the one of the part the solid **went into**: in 20 of 36 parts all solids name the
+  same one, in the others 2 to 62 are named. Some name a body with no descriptor of a solid
+  (`assembled_kuka.ipt`): surfaces.
+- The steps of the stored solid's history carry the `index` of the `bfb5eb93` nodes, not of the
+  entry: `X95_corner_cube.ipt` has steps of 31, 34, 37, 40 and 43, each followed by one without
+  a name. `AV6_M.ipt` has one step (21) and a nameless one after it, `Cube_30_with35hole.ipt`
+  many nameless ones after the first. So the solids are merged into the body step by step, and
+  the finished body is the one just before the first step of the next feature.
+
 ### Patterns
 
 `20673244` rectangular pattern, `06977131` circular pattern: features of their own node types.
+The sketch driven pattern `a37b053c` has the same shape (*A copy at each point of a sketch*, below).
 
 Header AS; u32; list (kind 2, empty); u32 0; list (kind 2) of references `features`: the
 repeated entries (features, also mirrors, other patterns, work planes and work points; empty
@@ -824,7 +923,10 @@ stands in `head` after the second (`ring-oill.ipt`, `bore.ipt`, `crank.ipt`: cir
 
 - rectangular: count 1 `bb1dd5df`, count 2 or none, spacing 1 (parameter `90874d26`), spacing
   2 or none, direction 1, direction 2 or none, then booleans in pairs (one for each
-  direction): three pairs (older, followed by eight zero bytes) or four.
+  direction): three pairs (older, followed by eight zero bytes) or four. The second direction can
+  stand there with a count of 1 and a spacing of 0 and then copies nothing
+  (`TSM-120-01-T-DV-P_body.ipt`, `CS_Connector_734-102.ipt`: exact without it); a spacing can be negative
+  and then runs against the direction (`474-3204.ipt` `Rectangular Pattern1`, −7.2 cm: exact so).
 - circular: count `bb1dd5df`, angle (parameter), axis `8ef06c89`, an enum `8b2be62e` (values
   2 and 3; meaning not known, no effect found), then one to three booleans.
 
@@ -833,6 +935,25 @@ stands in `head` after the second (`ring-oill.ipt`, `bore.ipt`, `crank.ipt`: cir
 | `bb1dd5df` whole number | header B; text16 name; u32 0; u32 value; u32 value again |
 | `17b3e814` | header A; u32 0xFFFFFFFF; reference to a parameter `90874d26`; reference to the whole number it gives. 363 of 689 pattern counts have one |
 | `a244457b` direction along an edge | header AS; reference to a boolean `reversed`; reference (`ce52df3e`); 10 bytes; 3 × f64 point; 3 × f64 `vector`; 3 × f64 point; u8 1; reference to the edge item `375c6982`; reference `509fb5cc`. So `vector` is at −57 from the end |
+
+*A copy at each point of a sketch* (sketch driven pattern `a37b053c`, 69 in 43 parts; the `Alu …`
+channels and angles of a VEX library, and `connector.ipt`). `features` and `head` as above. `tail`:
+two booleans, `1a26ff54` (only when surfaces are copied too), the bodies `0e6870ae`, a boolean (all
+false in every sample), then side by side the base point or none and the points; at the end a
+collection of faces `24bcb2f1` or none.
+
+- The points: `cc90bcda`, header B and a list (kind 2) of sketch points `ce52df35`, all of one
+  sketch. The base point: a work point `ce52df3e` (in the part, cm) right before it. `tail` also
+  holds counts, and one can be the number of a node: `Alu Angle 1x1x17.ipt` has the count 17 and a
+  work point as its node 17, so only the reference right before the points is the base.
+- The original stands at the base point, or at the first point when there is none (`Alu Angle
+  1x1x2.ipt`, exact with it); a copy at each other point. In all 69 the points make one
+  row or grid with the original in a corner.
+- The faces (26 patterns, two faces in each, always with a base point): a copy is turned to the
+  face it stands on. `Alu C 1x2x1x3.ipt`: a cut one sheet deep in one wall, and the copies on
+  the opposite wall, 25.4 mm away, are in the stored solid; moved without a turn they would
+  start on that wall's outer side and go away from it. Where all copies stay in the plane of the
+  original's sketch nothing is turned (`Alu C Half Thick 1x3x1x3.ipt`, exact).
 
 What the fields mean, from the places of the copies in the stored solid (a face made by copy
 k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
@@ -874,6 +995,21 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
   a `90874d91` entry for each copy, labelled `Pattern of Solid1:1`, `:2`, ... (`tiny dual
   sprocket.ipt`, `Water Heater.ipt`, `RO_PROTEC_ARISWA.ipt`). Count, spacing or angle,
   direction or axis and the flags follow as in the other patterns.
+- **A mirror of whole solids** (found 2026-12-28; 104 mirrors in 88 files of the corpus). A
+  mirror has the same references after its list of features as a pattern, and the same first
+  boolean: set with an empty list of features, clear in the 1187 mirrors with features that
+  have it (45 of older files, `BUSS-BASE.ipt`, `conrod-cap.ipt`, have neither boolean). A second boolean follows it, which patterns do
+  not have, then the list `0e6870ae` of the body nodes mirrored and the boolean behind it.
+  - Second boolean clear, last clear (50 mirrors): the image joins the solid
+    (`5P.00.20.01-IB-VTP-Control-Rod.ipt`, `Circular Pattern.ipt`, `Crankshaft Cover.ipt`).
+  - Second set, last clear (48): the image takes the place of the solid, which is gone, as in
+    a right-hand part derived from the left-hand one (`jenga_L.ipt`, `SE02.ipt`,
+    `ring support left.ipt`).
+  - Second clear, last set (6): the image is a body of its own; a list `1a26ff54` stands
+    before `0e6870ae`, as in a pattern (`BearingHolderNM.ipt`).
+  - Second and last both set: not seen. The second is set in one mirror of a feature
+    (`base_plate.ipt` of shyan-shah__robot-penguin, `HipPocket_L`); what it does there is
+    not looked at.
 - **Copies that are left out** (found 2026-11-21). The second reference of `head`,
   `8d6ef0be`: header A; one u32 0xFFFFFFFF in the files of 2019, two in those of 2022, none
   up to 2018; a list of kind 4 (u16 4, u16 0x3000, u32 n; when n > 0, eight zero bytes and n pairs of
@@ -897,7 +1033,7 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
 | Type | Layout |
 |---|---|
 | `90874d91` feature | header AS; u32; list of references `properties`. What kind of feature it is follows from the types of its properties; the position of a property in the list is its meaning. |
-| `fad9a9b5` mirror feature | header AS; u32; list of references; u32; list of references `features` (the mirrored features); from the end: reference `plane` at −4 |
+| `fad9a9b5` mirror feature | header AS; u32; list of references; u32; list of references `features` (the mirrored features), empty when it mirrors whole solids; then as in a pattern ("Patterns"): the six references, a byte, references; from the end: reference `plane` at −4 |
 | `ce52df42` plane | from the end, 9 × f64 at −72: origin, and the two directions spanning the plane (normal = first × second) |
 | `729abe28` operation | header B; s16; u16 value: 1 new body, 2 cut, 3 join, 4 intersect; 5 occurs on features labelled `ExtrusionSrf…` (presumably a surface) |
 | `92637d29` extent | header B; s16; u16 value: 1 and 2 distance, 5 through all, 7 up to a plane or face, 6 from one plane or face to another, 4 up to the next face of the body, 12 a distance from a plane or face (see *Extrude*); 3 a full turn (revolves) |
@@ -905,7 +1041,7 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
 | `ce52df40` direction | from the end, 3 × f64 at −24 |
 | `8ef06c89` axis | a line in the part: from the end, 6 × f64 at −49: a point on it (cm) and its direction; then the last byte `from_sketch`. The origin axes (`X Axis`: point (−1, 0, 0), direction (2, 0, 0)) and work axes are nodes of this type, and every revolve has its own. Between the header and these fields lie references and lists that differ by kind of axis and by release; read from the end. |
 | `c7a06ac2` revolve side | header B; s16 (3); u16 value: 0 to 3, see *Revolve* |
-| `cefd3973` | header B; s16 (4); u16 value: 0 in all but two revolves of the corpus (1 there); meaning not known. Extrudes have one too (property 21). |
+| `cefd3973` | header B; s16 (4); u16 value: how an open profile was closed, 0 where the profile is closed itself, see *Profiles closed at the solid*. Extrudes have one too (property 21). |
 | `7daa0032` chamfer kind | header B; s16 (2); u16 value: 0 one distance, 1 distance and angle, 2 two distances, see *Chamfer* |
 | `20673244`, `06977131` | rectangular and circular pattern features, see *Patterns*. They are features of their own node types, not `90874d91`. |
 
@@ -1028,6 +1164,19 @@ positions 8 to 18.
   30 exists only with this extent: true in 2 (both start at a face and are not reversed),
   false in 10; meaning not known. Start caps are named with kind 1028.
 
+- **Cut across the bends** (a boolean at 31, only in the longer list of sheet metal; found
+  2026-12-29): the sheet is unfolded with the plate of the sketch held still, the profile cut, and
+  the sheet folded back. True in 48 cuts of 43 files (all operation 2, extent 1), false in 178.
+  `Alu Angle 1x1x5.ipt` `Notch`, a corner and a diamond in the middle of the bend: its step in the
+  stored history takes 11.82 mm³ and leaves corners on the bend's arc; the same profile cut in the
+  sheet unfolded by SolidCraft and folded back gives the stored 2152.09 mm³. *reversed* (3) then
+  does not say which side the sheet lies on: here it points out of it.
+  A pattern (`Notch Pattern`) and a mirror (`Everything Mirrored`) of such a cut work in the
+  unfolded sheet too: made there, both give the stored solid (`Alu Angle 1x1x11.ipt`).
+  Open: how the older list (20 entries) says it. `Channel - Spring Clip.ipt` `Cut1` is such a cut:
+  its sketch holds the outline of the flat sheet, 18.675 mm long past the bend, and its step
+  takes 4.96 mm³ on both sides of the bend, the straight cut 2.50. Of its cuts the boolean at 16 is true
+  in `Cut1` only (in `Hard Drive Bracket.ipt` in `Cut1` and `Cut3`, not compared); 18 is false in all.
 - **A second side** (positions 27 to 29; the property list has 30 or 31 entries in all but
   624 of the 18980 extrude nodes, which have 18, 20 or 34). An extrude that goes to both sides
   of its sketch plane with a length of its own on each has, beside the properties above, 27
@@ -1088,9 +1237,37 @@ a `90874d47` at position 8 and no `0e6870ae`; it is labelled `RevolutionSrf…` 
   equal to its stored solid. What tells 2 from 3 is not known. No part with side 0 or 1 and an
   angle below 2π rebuilds completely yet, so that rule rests on the vertices alone.
 - Boolean 16 is false in 40 revolves (e.g. `Kettle Lid`, `Rear Compression Bearing`, which
-  rebuilds equal with it). `cefd3973` is 1 in two revolves (`FLC-LCD-1600x1200-17`, where
-  boolean 10 is false too, and `Engine Case Rear` `Revolution3`); boolean 12 is false in all.
-  Their meanings are not known. Extents "to a face" or "between" were not found in the corpus.
+  rebuilds equal with it); its meaning is not known. `cefd3973` is 1 in two revolves
+  (`FLC-LCD-1600x1200-17`, where boolean 10 is false too, and `Engine Case Rear`
+  `Revolution3`): their profiles are open (*Profiles closed at the solid*). Boolean 12 is false
+  in all. Extents "to a face" or "between" were not found in the corpus.
+
+**Profiles closed at the solid.** A profile may be open in its sketch: Inventor then closes it
+at the faces of the solid. Such an extrude or revolve names as its profile (property 1) a patch
+`22947391` that no bound `f9884c43` refers to; the bound is a `d61732c1` instead (118 bytes in
+seven parts): header AS; a list of references with one loop
+`a3277869`; two empty lists of references; u32 1; u32 1; reference `sketch`; reference to the
+patch of the **open** curves (the extrude's property 23); reference to the patch of the
+**closed** profile (property 1); then other properties of the feature, and the feature.
+
+- The `cefd3973` of the feature is not 0 there, and 0 in every other extrude and revolve of the
+  same parts: 1 in `Spring Hinge Nylon Bushing` `Extrusion6`, `STAWPER 4.0` `Extrusion2`,
+  `472-2921_HALF` `Extrusion5`, `FLC-LCD-1600x1200-17` `Revolution1` and twice in `Engine Case
+  Rear` (`Extrusion42`, `Revolution3`); 3 in `worldsid shoe - derived` and `Jaguar main
+  enclosure` `Extrusion4`; 4 in `X-linear bearing shroud-A(original)` `Extrusion3`. What tells
+  1, 3 and 4 apart is not known.
+- **The outline is stored.** Each of the two patches has one path `a477243b`, which names a
+  `cc0f7521` of the features' segment. That is a body descriptor as in `PmBRepSegment`
+  ("Which bodies are the part"): kind 4, the store of sketch curves `f645595c`, and the
+  identifier of a `body` record there. The body has no faces: `body` → `lump` → `shell` →
+  `wire` → coedges → edges, in the part's own place. That of the closed patch is the whole
+  outline, one closed wire; that of the open patch the drawn curves, cut where the outline
+  leaves them. Examples (open → closed): `Spring Hinge` body 104, 2 lines → 105, 5 lines;
+  `STAWPER` 35, 1 arc → 36, 5 lines and 1 arc; `X-linear` 1658 → 1659, 8 lines and 1 arc both.
+- An open wire's last coedge names itself as the next one, and its first itself as the one
+  before.
+- `FLC-LCD`, `Spring Hinge`, `STAWPER` and `X-linear` rebuild equal to their stored solids with
+  the closed outline.
 
 **Coil** (labelled `Coil…`, `Spirale…`, `Hélicoïde…`, `Zwój…`; class `da1419b4`): a feature with
 20 properties, by position. Read on 259 coils in 163 parts.
@@ -1156,6 +1333,238 @@ the 83 parts that lose nothing else.
   the angle height/3 mm, to 1e-9 mm (a radius of 2.95 or 3.05 is off by 0.025 mm). The floors lie
   at radius 2.95 and the sides are radial: each of their 70 corners has one of the wall at its
   own angle.
+- Which side of the wall: the one the sketch's plane touches (`472-7320 Upper Tibia Load Cell
+  Blank.ipt`, whose centre of mass tells the sides apart).
+
+**Sheet metal plate** (class `c65f5855`, `Plate`; Inventor's Face and Flange): a feature with 17
+properties, or 15 in older files, which end before the operation. Read on the 632 plates of 297
+parts.
+
+| At | Type | Meaning |
+|---|---|---|
+| 0 | `fc203f47` | the curves it is made from, as of a loft's section (27 bytes; names a `cc0f7521`) |
+| 1 | `ce52df40` | a direction: the normal of the sketch |
+| 2 | `90874d28` or, in newer files, `5e50b969` | the side of the sketch: false or 0 along the direction, true or 1 against it, 2 half on each side |
+| 3 | `90874d26` | the thickness: the parameter of the sheet (`Thickness`) |
+| 4 | `a96b5992` or `0455…` | set when it meets a body, empty for the first plate |
+| 5, 6, 7, 8 | | bodies, not needed |
+| 9 to 14 | `8677ce83 96058864 265034e9 299b2dce e5721705 …` | the bend that joins it, set only then ("Sheet metal flange" below) |
+| 15 | `0e6870ae` | the bodies it works on |
+| 16 | `729abe28` | the operation, as an extrude's (1 new, 3 join) |
+
+- **Two kinds share the class.** A node `4fd0dc2a` ("Loft": it ties a section to a patch) names
+  property 0 and the patch `22947391` of a sketch for 339 plates: these are drawn. All 339 have
+  properties 9 to 14 empty. The other 293 have no such node: flanges on an edge, 290 of them with
+  the bend's properties, 3 without (4 is `0455…` there).
+- **A drawn plate is its profile, one thickness high.** The side is 0 or false in 272, 1 or true
+  in 66 and 2 in one (`ClaseZzzzzipt.ipt`: its box fits only so; an iFeature is lost there too).
+  Both forms of side 0 and 1 are seen in parts that rebuild exact (`CurvedSlot.ipt`,
+  `obround.ipt` for side 1).
+- **Without property 16** the plate joins when 4 is set and starts a body otherwise (16 and 61
+  of the drawn ones; exact with it: `steel weight.ipt`, `baseplate.ipt`).
+
+**Sheet metal flange** (Inventor's Flange): three entries of the history, a Plate (the class of the
+section above, without a node `4fd0dc2a`), a Bend (class `f258f74c`) and, not always, a Corner
+(classes `7f588068`, `82df989f`). Read on 255 definitions; checked on the 49 parts that lose
+nothing but these three kinds.
+
+- **They belong together by shared nodes.** The Bend names the Plate's `90874d51` and `265034e9`,
+  the Corner its `8677ce83`, `299b2dce` and `fc203f47`. The stored history has the bend's two
+  cylinders in the Plate's step already; the Bend's step changes nothing and the Corner has none.
+- **Older releases** name the body itself (`90874d47`) at 6; newer ones a body list `0e6870ae`
+  at 15.
+- **Property 4 is `0455b440`** in a contour flange (`Exhaust Offset`, `CDROM Bracket 02.ipt`,
+  `Case Top.ipt`): "Sheet metal contour flange" below.
+- **The definition `6bf0a0aa`**, one layout in every release; a node names it with the Plate's
+  `fc203f47`. After header A and a word:
+
+| Field | Meaning |
+|---|---|
+| `90874d26` ×3 | height, angle (radians, also negative), thickness |
+| `90874d28` | a boolean, not understood |
+| `90874d26` | the width of the bend relief (an angle stood there in `Gusset 5.ipt`) |
+| `375c6982` | the edge the outline below is drawn on |
+| references | the plane of the outline `ce52df42`, last; older files have the body before it |
+| list `30000002` | the outline's four points `ce52df35` |
+| `97dbcf9c`, `843a19fe` or `30892938` | how wide: the whole edge, an offset from each end, a width with an offset |
+| `90874d26` | the bend radius |
+| `90874d28` | a boolean, presumably the side it is turned to |
+| u32 | where the bend starts: 1 the inner sharp on the edge, 2 the outer sharp on it (inside), 3 the bend starts at the edge, 4 tangent |
+| u32 | what the height is measured from: 1 the inner sharp, 2 the outer sharp, 3 the tangent (seen only in `uchannel`, whose radius is 0) |
+| u8, `299b2dce`, `ce52df40`, `fc203f47` | then the Plate's corner node, direction and section; newer files add the side and the body list |
+
+- 2 and 3 of the start are seen in parts that rebuild exact; 1 and 4 are few and by reading only.
+- **The width node** (from the front): the edge, the width, a direction, the thickness, `8f2822f9`,
+  then in `843a19fe` two planes `ce52df3e` and the two offsets, in `30892938` a plane, the offset and
+  the width. The outline has the result: its extent along the edge is what the flange takes. An
+  offset counts from the end the edge has then, so from the bend where one took the edge's end
+  (`Hew_Frame_2017.ipt`: 25.4 mm from y 118.742, not from the sheet's 120.470).
+- **A flange on several edges** has only the first in its definition. All of them: the Plate's
+  `299b2dce` (header B, a list of `fa7c9c79`), each `fa7c9c79` (header B, a reference to a
+  `90874d51`), its list of `375c6982` (`CE-8.2.2-01-001.ipt`, three edges: exact to 0.002 %
+  with them, 25 % short without). The Plate's own property `90874d51` is empty there. Each edge
+  is found by its id in the body before the step, and all lie on the same side of the sheet,
+  also on walls that stand opposite each other (`slidingShelf.ipt`).
+- **Two flanges of one feature that meet at a corner** are both cut square, each half of the gap
+  back from the diagonal (`CE-8.2.2-01-001.ipt`: 0.354 mm, 0.5 / √2). The gap is a parameter of
+  `8677ce83`, not read.
+- **A flange with a width of its own**: the Plate's property 14 `53dcdf19` (header B, a list of
+  `8f2822f9`), each `8f2822f9` header B, a reference to the edge's item, six f64: the two ends (cm)
+  of the stretch the flange runs along. The definition's outline and its edge still have the whole
+  edge there. `CE-3.1.2.ipt`: Plate4 z 26.9 to 3.0 on an edge of 29.9 (its offsets of 30 mm are
+  parameters below the width's node `843a19fe`, which refers to the same `8f2822f9`), Plate6 x -5 to
+  -35; the stored steps agree. 19 lists in 8 of 250 sheet metal parts, each with one stretch.
+- Open: the angle 0 (`SMB_c.ipt`, `CE-3.1.1.ipt`), a bend radius of 0 (`uchannel.ipt`), the corner
+  of a flange beside an earlier bend (`Gabinete.ipt`), the reliefs' own sizes
+  (`BatteryBox.ipt`), a cut across the unfolded bend (`Sheet Metal Creation.ipt`).
+
+**Sheet metal contour flange**: a Plate whose property 4 is `0455b440`, in 99 files (49 names) of the
+corpus. A chain of sketch curves gets the sheet's thickness, a bend at each sharp corner, and is
+pulled along the sketch's normal. Read on all names; each field below agrees with the stored solid
+after the step wherever that is the first plate of its body. Its Bend and Corner name its nodes as
+a flange's do; a Bend also names, at 3, the node the Plate has at 4 (`0455b440`, `a96b5992` in a
+flange).
+
+- **`0455b440`** (70 bytes; 74 with `ffffffff` before the references), 28 bytes before its end:
+  the **inner bend radius**. Before it a boolean, the thickness, `3bcc6772`, two directions;
+  after it `3bcc6772`, the gap, the relief's size, two booleans.
+- **`eaa82e7b`**, the chain (62 bytes, 66 in newer files). After header A and a word:
+
+| Field | Meaning |
+|---|---|
+| `90874d26` | thickness |
+| `424eb7d7` | the bound: the sketch and its one loop, open, as of a sweep's path |
+| `fc203f47` | the section: property 0 of the Plate |
+| `90874d28`, `ce52df40` | a boolean, the sketch's normal |
+| `299b2dce` or 0 | set when it is joined to a sheet |
+| `90874d26` or 0 | the bend radius; 0: the stored step has sharp corners |
+| `5e50b969` | the side of the thickness, seen against the sketch's normal and walking along the chain: 0 right, 1 left, 2 half on each side |
+
+- **`716090b3`**, how far it goes, tied to the chain by the same bound; its last 16 bytes: the
+  bound, the **distance**, a boolean **turned** (against the sketch's normal), a boolean
+  **symmetric** (the distance is the whole, half of it each way). Property 3 of the Plate is this
+  distance in older files only; where property 2 is `5e50b969` it is the thickness.
+- **Joined to a sheet there is no `716090b3`** (property 16 is 3, 12 is set): `Chassis Base L.ipt`,
+  `Channel - Spring Clip.ipt`, `Drag Lever Spring Arm.ipt`, `Ch6_tut1.ipt`, `Mounting Bracket.ipt`,
+  `Hard Drive Bracket.ipt`. Also without it, on no sheet, the first plate of their body:
+  `Mounting Bracket.ipt` `Plate1` (30 mm to each side), `474-3315.ipt` `Plate5` (7 mm to each side).
+  - A node that nothing in the Plate leads to says the width: `97dbcf9c` or `30892938` (then also a
+    work plane `ce52df3e` at 66), with at 34 the edge (`375c6982`), at 38 the width's parameter
+    (property 3 of the Plate), at 42 the direction (`ce52df40`, property 1), at 54 `8f2822f9`.
+    Property 3 is the width in `Channel - Spring Clip` (11.887), `Drag Lever Spring Arm` (11.3),
+    `Ch6_tut1` (146.304 of a sheet of 152.4) and `Hard Drive Bracket` (160, 13, 160); in
+    `Chassis Base L` it is 0.2, not the width, which is the whole edge (437). Where the width begins
+    is not read: the sketch lies in its middle (`Channel - Spring Clip`), at one end (`Chassis
+    Base L`, `Hard Drive Bracket`) or between (`Drag Lever Spring Arm`: -3.5 to 7.8). The
+    points that the Plate's stored step adds give it.
+  - The chain begins flush with the sheet's end (`Chassis Base L`: its first curve is an arc, its
+    `Bend1` changes nothing) or at a corner, which a later Bend rounds (`Channel - Spring Clip`
+    `Bend3`). Where it begins flush, the file keeps the edge between the sheet and the plate.
+- **Without a radius in the chain** the Plate's stored step has sharp corners and its first Bend
+  entry rounds them: `Case Top.ipt` 210240.00 mm³ after `Plate1`, 209930.97 after `Bend1`;
+  `CDROM Bracket 02.ipt` 8800.00 and 8714.16. The radius of `0455b440` gives the second solid.
+- The chain can hold a spline: alone (`472-3312.ipt` to `472-3372.ipt`), of class `3e55d947`
+  (`474-3321.ipt` to `474-3327.ipt`), or otherwise (`474-3311.ipt`, `474-3312.ipt`).
+
+**Sheet metal bend that joins two plates** (class `f258f74c`, `Bend`): two plates drawn apart
+become one body. The Bend that belongs to a flange or a contour flange has the same class; it has
+no note in property 6.
+
+| Property | Meaning |
+|---|---|
+| 0 `90874d51` | the ends it joins; its two `3ba63938` hold only the number of a plate |
+| 1 `90874d26` | the **inner radius** |
+| 2 `90874d26` | the thickness |
+| 3 `a96b5992` | two directions, one along the bend; both zero in older files |
+| 6 `d83ef271` | the drawn dimension of the radius: one `797737b1` |
+| 9 `0e6870ae` | the bodies (`90874d47` at 5 in older files) |
+
+- **`797737b1`** of this Bend, one layout in all files read: u8 0x10 at byte 21, at 22 three f64,
+  the **centre** of the bend (cm, on its axis), at 46 three f64, the **middle of the inner arc**;
+  at the end u8 2 and the reference to the radius of property 1. `Swing Arm - Right.ipt`: centre
+  (6.8, 2, 2) mm, arc middle (6.8, 2.707, 1.293), radius 1.
+- **The stored step before the Bend already has both plates cut back or drawn out** to where the
+  bend starts, each still a body or lump of its own: `Plate1` of `Swing Arm - Right.ipt` 245.52 mm³
+  after its own step, 241.52 after `Plate2`; `Sheet Metal Reference.ipt` gains 1980 mm³ (120 x 3 x
+  5.5) with `Plate3`, for `Bend2`. The Bend's own step adds the two cylinders, coaxial, inner radius
+  r and r + thickness. In `Lower Mount.ipt` the step before has the plates as drawn.
+- A plate that runs on past the bend's start loses everything up to its end (27.2 mm of `Plate1` for
+  `Bend3` of `Sheet Metal Reference.ipt`), or up to the first cut across it (`Bend3` of `Channel -
+  Cover.ipt`: 2.92 mm, up to `Cut1`).
+- Open: a narrow bend on a wide plate gets **reliefs** (`Bend3` of `Channel - Cover.ipt`: 11.06 mm³
+  for the 14.89 of the bend alone; `Bend2` to `Bend4` of `Case Top.ipt`); plates of two widths
+  (`Bend5` of `endcapOptionLeft.ipt`); **two parallel plates** joined by an S of two bends (`Bend3`
+  to `Bend6` of `Motherboard Support.ipt`, four cylinders in one step); `Bend3` and `Bend4` of
+  `Lower Mount.ipt` leave 2.1 mm³ more each and a face that is no plane or cylinder.
+
+**Sheet metal fold** (class `e8ff374c`, `Fold`): a sheet bent at a drawn line, 15 properties, one
+layout in 2014 to 2026. Newer releases have one more word `ffffffff` in the nodes.
+
+| Property | Meaning |
+|---|---|
+| 0 `06262cc1` | u16 5, u16 where the line lies in the bend: 0 its middle, 1 its start |
+| 1 `90874d28` | the side it folds to: 1 out of the face the line lies on, 0 into the sheet's other side |
+| 2 `90874d28` | the part that stays: with n the way out of that face and d the line's direction, 1 the side of n × d, 0 the other |
+| 3, 4, 10 `90874d26` | angle (radians), inner bend radius, thickness (cm) |
+| 5 `833d1b91` | header B, a list `30000002` with one `8ef06c89`: the line, its start and its vector the 6 f64 before the last byte (cm) |
+| 7 | the body: `90874d47`, or a list `d5daaa83` |
+| 6 `96058864`, 13 `265034e9`, 14 `90b64134` | not read |
+| 8, 12 `90874d28` | always 0, always 1 |
+| 9, 11 | empty |
+
+- The sketch the line is drawn in is found by the line's ends. The feature's first reference,
+  `2b48a42b`, names the sketch it used up.
+- **Both flags count from the face, not from the sketch's normal.** The two differ where the sketch
+  looks into the sheet: `New front.ipt` (six folds), `V5 Shooter Frame Channel P5.ipt` and `V5
+  Shooter Frame Side Connector P1.ipt` are exact only by the face; in `overlapStrip1.ipt` normal
+  and face agree.
+- Value 1 is the start of the bend: `RT 01.01.02.ipt`, the box of the stored step after its first
+  fold is met to 0.001 mm, 3.5 mm off with the end. Another value is in `V5 Shooter Frame
+  Channel Bracket (Guide…`, presumably the end.
+- The length a bend takes is that of K 0.44 in the twelve parts that rebuild exact.
+- Two folds at one line (`RT 01.01.02.ipt`, `472-2912_FORM.ipt`): the second line lies on the bend
+  of the first. Open: `angleBracketB.ipt`, a file whose features name no body.
+
+**Unfold and refold** (classes `1a406611` `Unfold`, 40 in 31 parts, and `e9a3cc35` `Refold`, 36 in 27),
+seven properties each:
+
+| Property | Meaning |
+|---|---|
+| 0 `d5daaa83` | the body |
+| 1 `509fb5cc` | one face: presumably the plate held still |
+| 2 `24bcb2f1` | faces: presumably those of the bends (`CE-3.1.2.ipt` 12 and 14, `Spring Spacer.ipt` 8 and 8) |
+| 3 `90874d28` | 1 in the four looked at |
+| 4 `7e15aa39` | a list, empty in all looked at: presumably the sketches taken along |
+| 5, 6 | empty |
+
+- The stored step after an Unfold is the flat sheet, lying where the plate held still was; the
+  features up to the Refold are made in it (`CE-3.1.2.ipt`, `De  truc Y dan trai.ipt`: rebuilt so,
+  every number of the stored solid is met). Whether all bends are unfolded is read from that
+  step: all its flat sides then lie along the largest or square to it.
+
+**Bend part** (class `07bf96d3`, `Bend Part`): a body bent at a line of a sketch, also outside sheet
+metal; 10 properties (2014 to 2019).
+
+| Property | Meaning |
+|---|---|
+| 0 `22947391` | header B, a list `30000002` with one path `a477243b`; the bound `424eb7d7` that names the path names the sketch and the line, as in a sweep |
+| 1, 2, 3 `90874d26` | bend radius (cm), angle (radians), length of the arc (cm): one of the three is empty, always radius × angle = arc |
+| 4 `90874d28` | always 0: not read, presumably the direction turned round |
+| 5 `90874d28` | the part that stays: with n the sketch's normal and d the line's direction, 1 the side of n × d, 0 the other |
+| 6 `90874d28` | 1: both parts turn, each by half the angle, and the line's middle of the bend stays where it is; 0: the bend starts at the line |
+| 7 `90874d28` | always 1 |
+| 8 | the body, a list `d5daaa83` |
+| 9 `d83ef271` | not read |
+
+- The body folds to the side the sketch's normal shows to. **The sketch's plane keeps its length**
+  and the radius is the one there: a bend starting at the line with K 0 when the sketch is on the
+  inner face. All bends in plates have it there.
+- Evidence: after each bend, volume and area of the stored step are met in `battery holder poly.ipt`
+  (one side), `back.ipt` (180°, both sides), `finger.ipt` (two bends, both sides, by arc), `side
+  guard.ipt`, `End Gusset Fixed.ipt` (two, one side), `15 mounting cortex.ipt` (one of each).
+- Not plates: `PIPE.ipt` (a tube, the sketch through its axis), `474-2600_bent.ipt` and
+  `POWER_EXTERNAL_WIND_THREADED_ROD.ipt` (rods): the sketch cuts the body, a cylinder becomes a
+  torus.
 
 **Spur gear** (labelled `Spur Gear…`, `Engrenagem reta…`, `Stirnzahnrad…`, `Przekładnia walcowa…`;
 classes `5925d773`, `67896236`, `066ba17b`): the teeth made by Inventor's gear generator, a
@@ -1324,7 +1733,7 @@ one, 2015 to 2026): faces moved along their own normals. 18 properties, the same
 | 12 | `90874d26` | `RDxVar…`, 10 mm: not used by what the feature does |
 | 13, 14 | `a3b0404c`, `637b1cc1` | 3, 0, as in a shell |
 | 15 | `0e6870ae` | the body the faces are on |
-| 16, 17 | `90874d28` | 1, 0 |
+| 16, 17 | `90874d28` | 1 (the faces beside the moved ones are drawn along, see "Thicken"), 0 |
 
 - **What the number means** stands in the drawn dimension `797737b1`: points and directions of
   the drawing (not worked out; 95 to 167 bytes), and at the end a u8 and the reference to the
@@ -1337,6 +1746,80 @@ one, 2015 to 2026): faces moved along their own normals. 18 properties, the same
   20 do; the other two (`FAB-P0048 - Wedge Only Mt Upper.ipt` `Size1`, 1.5 mm) are gone after it.
   The 8 features on spline faces (`plastic_case_3.2_TOP.ipt`, `plastic_case_TOP_reserve.ipt`)
   were not compared. `FAB-P0033- Filter Cube- Emission.ipt` `Size1` has no step in the history.
+
+**Thicken** (`ecf48172`, label `Thicken`; 2026-12-29, 217 features of 63 differently named parts):
+a layer of one thickness on faces, or faces moved. 18 properties laid out as those of Size
+(`OffsetSrf`, `9ef02ca8`, has the same layout; not studied):
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `eff2257a` or 0 | the faces: one set `bf8b8868` in every feature, its face collection and **its own parameter, the thickness that counts**; 0 where a whole surface is thickened |
+| 1 | `729abe28` | operation: 1 new body, 2 cut, 3 join, 4 intersect |
+| 2 | `90874d28` | 1: against the faces' outward normal, into the solid; with 2, 3 and 4 all 0: outward |
+| 3, 4 | `90874d28` | not worked out: 3 in `spoon.ipt` `Thicken1` (new body) and, with 7, `474-5906-2.ipt` `Thicken3` (intersect); 4 in the five of `mouse.ipt` (new bodies) |
+| 5 | `90874d47` or 0 | the body it works on |
+| 6 | `90874d26` or 0 | the number of the dialog: **not** the thickness where it differs from the set's |
+| 7 | `90874d28` | 1: a whole surface body is thickened, and property 0 is empty |
+| 9 | `d83ef271` | notes, as Size |
+| 12 | `90874d26` | `RDxVar…`, 10 mm, not used |
+| 13, 14 | `a3b0404c`, `637b1cc1` | as Size |
+| 15 | `0e6870ae` | bodies |
+| 16 | `90874d28` | 1 in 60, joins all: **the faces move and the ones beside them are drawn along**, as Size does; 0: a layer of straight walls stands on the faces |
+| 10, 17 | `90874d28` | 0 |
+
+- **The set's parameter counts.** In 184 of the 201 features with both numbers they are equal; in
+  the other 17 the stored solid follows the set's: `MGN9 Rail 400mm.ipt` `Thicken1` has 145 there
+  and 150 in property 6, and the new plane stands at 145; `BeamsplitterMounttoPolarisPinAdapt…`
+  `Thicken1` 5.08 against 2.54. Two parts (`Switch Mold_RG`, `CE-7.1.1_RG`) have no property 6.
+- **Sides**, by the planes new after the step: `Tread.ipt` +9.525, `AngleMount.ipt` +5.08 with no
+  flag; `grommet.ipt`, a cut with property 2, -0.25; `FAB-P0050 - Wedge Only Mt Lower.ipt`, a join
+  with property 2, -0.6 (material goes although it is a join).
+- **Property 16.** `polea sesion 2.ipt` (two of 10 mm) and `FAB-P0050` are exactly the stored solid
+  with the faces moved, and 0.3 % and 1.1 % off with a layer added or taken. Where the walls
+  beside the face stand square to it the two give the same (`MGN9 Rail 400mm.ipt`).
+- **A surface thickened** has two forms. The whole surface: property 7 is 1, property 0 empty,
+  property 5 the surface body, the thickness in property 6 (`AL_Tube_01.ipt`, `CE-6.1.1.ipt`,
+  `LE-4.1.ipt`, `476-5580-1_VELCRO-LOOP.ipt`). Faces of it: a set in property 0 as on a solid, property
+  5 empty or the surface body (`CE-6.1.2.ipt`, `A4.1.1.ipt`); the ids are found in the names of the faces of
+  the surface bodies (kind byte 3) in the stored solid's stream, which stay there after the step.
+  The surface counts **as it is now**, not as its first feature made it: in `A4.1.1.ipt` that one is a
+  sheet turned all the way round without the name, trimmed by a Split and a Delete Face since.
+  Property 2 gives the side here too (surface's normal; 1 against it): the solid equals the stored one in
+  `Drive Gear Offset Spacer A.ipt` and `B`, `Lcavity500.ipt`, `ConcreteFormwork2.ipt`. The first
+  such feature of a part can say join (3) with no body before it: it makes the body.
+- **The far side of a thickened freeform surface is a fitted one** in the file, 0.004 to 0.011 mm
+  off the true offset in the parts measured, where the solid states a tolerance of 0.04 to 0.1 mm: the volume is up
+  to 0.65 % off (`plastic_case_3.1_TOP_1.ipt`) with the given side the same.
+
+**Rib** (`e0d168d9`, label `Rib`; 2026-12-29, 87 features of 46 differently named parts): a wall
+between open curves of a sketch and the solid. 18 properties:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `22947391` patch | the closed outline Inventor makes of the curves: their open ends run on, closed by a frame about the solid |
+| 1 | `22947391` patch | the drawn open curves; its bound is a `d61732c1` |
+| 2 | `90874d26` | the wall grows against the direction of property 7 (kinds 1 and 4) |
+| 3 | `90874d28` | thickness of a wall in the sketch's plane |
+| 4 | `92637d29` | 1: on one side of the sketch (27), 2: half on each side (40), 4: along the sketch's normal (20) |
+| 5 | `90874d26` | grown along the sketch's normal: true in every kind 4, false in the others |
+| 6 | `90874d28` | thickness with property 5, half on each side of the curves; otherwise not used |
+| 7 | `ce52df40` direction | the sketch's normal |
+| 8, 9 | | bodies, notes, as Size |
+| 10 | `90874d26` | the open ends run on to the solid (77 of 87) |
+| 11 | `90874d28` | draft, radians: the thickness holds at the sketch, the wall widens away from it (8 features, all kind 4) |
+| 12 | `90874d26` | false in all |
+| 13 to 15 | `90874d28` | 0 or the default length, not used; not worked out |
+| 16, 17 | | 0; a transform |
+
+- **Bound of open curves** `d61732c1`: header, three reference lists, 8 bytes, reference sketch, the
+  drawn patch, the closed patch. The first list holds one loop for each separate line of curves
+  (`M178-3502.ipt` 1, `Hard Drive.ipt` 6).
+- **Sides**, by the planes new after the step: `Cartridge Cover.ipt` `Rib5` (kind 1, property 2) sketch
+  at x = 7.5, planes 6.5 and 7.5; `Paper Holder.ipt` `Rib9` (kind 1, no property 2) grows along.
+- **Proof.** Built alone on the solid stored before it, SolidCraft's rib adds the stored volume to
+  0.05 mm³ in 38 of 68 ribs (`INV_nist_ftc_06` 104877.21 mm³, `M178-3502` 2170.96, one-sided
+  `Paper Holder.ipt` `Rib2` 150.25). In the others SolidCraft refuses the step or fills otherwise
+  (MAPPING.md "Rib").
 
 **Combine** (`336723c0`; 2026-12-25, the 94 features of the 54 differently named parts that have
 one, 2012 to 2027): one body joined with others, cut by them or intersected with them. Four
@@ -1417,6 +1900,11 @@ for the viewer). The two have the same four properties:
   `474-3705-1.ipt` 4 → 3. The setting could stand for a void as well; no sample takes one.
 - With heal 0 and pieces 0, naming every face of a lump takes that lump too and leaves a solid:
   `Fan Cover Mold` (35 of 35 and 42 of 42 faces), `Foam next to elevator.ipt` `Delete Face3`.
+- With heal 0 on a body of two lumps the first feature can name all faces of a lump but one, and
+  the next feature the one left: `elevator rib.ipt` `Delete Face3` (4 of 5) and `Delete Face4`,
+  `Foam next to elevator.ipt` `Delete Face1` (3 of 4) and `Delete Face2`. The id of the last face
+  is not on the lump before the first feature (its link is written later); its name (maker,
+  entity, kind: the cut that parted the body) is that of the lump's one face without an id.
 - **Where the faces are.** The feature's step in the stored history names no face, so its index
   does not lead to them. The ids are on the faces (`INV_NMX_MATCHED_ATTRIB`, one face for each
   id) until one step takes these links away: the bodies just before the newest step that
@@ -1442,6 +1930,30 @@ Open: two fillets round an edge with the arc's centre on the edge itself, so the
 0.6 mm on a rim of radius 12.5 between a cylinder and a plane, makes a torus face of radii
 12.5 and 0.6 and takes 21.75 mm³ (6.00). What in the feature tells them from an ordinary
 round was not looked for; the booleans above and the long sets are the first places.
+
+**Face fillet** (`Face Fillet`, class `07939640`): a feature with 17 properties (the 63 read, in 19
+parts, all have the same form). By position: 0 and 1 empty; 2 to 5 booleans, true in all; 7
+`d83ef271`; 8 a boolean, false in all; 10 the two sides `d524c30a`; 11 the setting `78f28827`, 1 in
+all; 12 the radius parameter; 13 a boolean, false in 7 (`Zaokrąglenie powierzchni4` of
+`obudowa_wirnika-silnik.ipt` is one; no difference in what the step rounds was found); 14 empty in
+59, a reference in the 4 of `TITULEASA IOANA-ALEXANDRA_T3.ipt`, which run between surfaces; 15
+`0e6870ae`, the body, empty in those 4.
+
+- `d524c30a`: header; reference to side one; an empty reference; reference to side two.
+- `04d026d2`, a side: header; list (kind 2) of references to its faces, one in all 126; u8, 1 only
+  in 3 fillets between surfaces (which way the surface looks?); u32, 0 for side one and 2 for side
+  two.
+- `2801d6c6`, a face of a side: header; reference to the face item `509fb5cc`; list (kind 2) of one
+  reference to `831ebce9`, which holds a picked point on the face (`ce52df3e`), its two surface
+  parameters (`ccd87cba`) and the face item again.
+
+The step rounds every edge that a face of side one shares with a face of side two in the body before
+it, and goes on along edges that run on tangent, like an ordinary fillet. `obudowa_wirnika-silnik.ipt`
+`Zaokrąglenie powierzchni2` names one edge and rounds five (+980.73 mm³); the edge beside the last,
+which does not run on smoothly in the stored body, stays for `Zaokrąglenie powierzchni4` (+12.60 mm³).
+The round faces have no name of the kind an ordinary fillet gives (feature and edge key, "Names on
+faces"), only names with the feature as maker, by which its step is found. The round may take whole
+faces away: `Cubierta lateral.ipt` `Empalme de cara1`, 102.47 mm³ off 776.02.
 
 **Chamfer**: a feature with 12 or 13 properties whose property 0 is an edge collection
 (`90874d51`, as inside a fillet set) and property 4 a chamfer kind (`7daa0032`). By position:
@@ -1737,7 +2249,7 @@ the enumeration has in the release that made the feature (operation 5 with value
 
 | Type | Layout |
 |---|---|
-| `a477243b` path | header B; reference to a `cc0f7521` (23 bytes, not decoded); u8 0. Its first attribute is a `54829655` (not decoded). 27 bytes up to 2018, 31 in 2019, 35 from 2021, 39 from 2024 |
+| `a477243b` path | header B; reference to a `cc0f7521`, a body of curves (*Profiles closed at the solid*); u8 0. Its first attribute is a `54829655` (not decoded). 27 bytes up to 2018, 31 in 2019, 35 from 2021, 39 from 2024 |
 | `424eb7d7` path bound | laid out as a profile's bound `f9884c43`: header AS; list of references `loops`; from the end: reference `sketch` at −8 (not in 2011, "Release-dependent sizes"), reference `path` at −4. Exactly one refers to each path (505 of 505), and it has one loop |
 
 - **The path is always drawn in a 2D sketch**: the `sketch` of the path bound is a
@@ -1795,7 +2307,7 @@ the 464 lofts of 263 corpus files (185 distinct file names), releases 2013 to 20
 | Type | Layout |
 |---|---|
 | `312f9e50` list of sections | header B; a list of kind 2 of references to sections `4b3150e8`; nothing after it |
-| `4b3150e8` section (also a rail, a centre line) | header B; reference to a `cc0f7521`; u8 0; reference `condition` (`3c6c1c6c`); reference `weight` (a parameter); reference `angle` (a parameter, π/2 in all but one); u32 0; a list of kind 7, empty in all 738 sections of solid lofts; u32, 1 on every section drawn in a sketch and on a point, another number on the others; reference to a boolean (false in all; null on rails). 37 bytes after header B in every release. Its first attribute is a `54829655` |
+| `4b3150e8` section (also a rail, a centre line) | header B; reference to a `cc0f7521`, the outline (below); u8 0; reference `condition` (`3c6c1c6c`); reference `weight` (a parameter); reference `angle` (a parameter, π/2 in all but one); u32 0; a list of kind 7, empty in all 738 sections of solid lofts; u32, 1 on every section drawn in a sketch and on a point, another number on the others; reference to a boolean (false in all; null on rails). 37 bytes after header B in every release. Its first attribute is a `54829655` |
 | `3c6c1c6c` condition | header B; s16 2; u16 value: 0 free (642 of the 738 sections of solid lofts), 1 (90) or 2 (6): the faces leave the section in a given direction, with the `weight` (0.25 to 2; 0 in 67 of the 96). Which condition 1 and 2 are was not worked out. A free section has the weight 0 in 614 and another weight, presumably without effect, in 28 |
 | `4fd0dc2a` | header A; u32 0xFFFFFFFF; reference to a section; reference to the patch `22947391` that holds its profile |
 | `0c12cbf2` | header A; u32 0xFFFFFFFF; references to a section, its weight and its angle; u32 0. One for every section |
@@ -1807,10 +2319,29 @@ the 464 lofts of 263 corpus files (185 distinct file names), releases 2013 to 20
 - **A section taken from the model** (121 sections; 54 rails): the patch's list holds a
   `fc203f47` and the patch has no bound. The label of the loft then has an edge item
   `375c6982`, a `b382a87c` or a 3D sketch `3ae9d8da` among its children where a 2D sketch
-  stands otherwise: edges of the body, a face of it, curves of a 3D sketch. Not decoded.
+  stands otherwise: edges of the body, a face of it, curves of a 3D sketch. The pick itself
+  is not decoded, its result is: **the section's own `cc0f7521` names a body of curves** in
+  the store of sketch curves (the identifier at the place of every body descriptor, as for
+  *Profiles closed at the solid*), whose wire is the outline in the part's coordinates.
+  Read so on 71 of 76 such sections of 32 parts, each one closed wire; the study tool
+  did not find the body of the other 5 (`POWER_EXTERNAL_WIND_NACELLE.ipt`, `FrontFairing.ipt`,
+  `472-3311.ipt`), not looked at. `motor.ipt` `Loft1` is one circle, `PROBLEMA1.ipt` `Solevación3` a
+  rectangle with rounded corners, `Lenkteil_zum_Rad.ipt` `Erhebung1` a face with an edge in
+  two pieces. Drawn so, the lofts of eleven parts give their stored solids exactly
+  (`mk1.ipt`, `mk4whole.ipt`, `NeedleValveServoMount.ipt`, `Tower.ipt`, `belt tensioner
+  base.ipt`, `Lenkteil_zum_Rad.ipt`, `IsometricOne.ipt`, `screenLeft.ipt`, `screenRight.ipt`,
+  `2Wednsday02-09-2026.ipt`, `Servo.ipt`).
 - **A section that is a point** (17) has no `4fd0dc2a`.
 - The children of the loft's label are the sketches (and the entries above) of its sections,
   rails and centre line.
+- **Condition 1 with the weight 1, in the stored wall** of `motor.ipt` `Loft1` (circle r 30 at
+  z 100, condition 1, to circle r 15 at z 107, free): cubic across, poles (r, z) at the seam
+  (30, 100), (30, 105.5176), (25, 104.6667), (15, 107). So the wall leaves the first section
+  square to its plane, and its derivative there is as long as the straight line between the
+  two outlines, √(15² + 7²) = 16.5529 (one weight only looked at: whether the length is the
+  weight times it is open). At the free end the derivative is (−30, 7) at the seam and
+  another one elsewhere: the third pole's r is 25, 24.632 and 24.359 at the first three knots
+  around, the other three poles go round in circles. Its rule was not found.
 - Of the 336 solid lofts 135 have every section drawn in a 2D sketch, all conditions free,
   no rails, no centre line, no mapped points and no closed loop (49 new body, 33 cut, 53
   join; 2 more are switched off); 19 more have that and a condition.
@@ -1862,10 +2393,14 @@ in every release, the first a `b8e19019`. Studied on the 634 Splits of 417 corpu
   the names in the `Solid Bodies` folder (`Solid2`, `Solid3`; `core`, `top` in `Arm -
   mounting v2.ipt`); the body at 7 (`Solid1`) is gone after the Split. A later Split names
   one of the pieces at 7 (`5P.00.01.01-IB-VTP-Body.ipt`: `Split2` to `Split8` in a chain).
+  Rebuilt so, `04-RaspberryPiZeroW.ipt` equals its stored solid.
 - Tool 1 (curves of a sketch) trims (15: `Shell.ipt`, `Upper - Front.ipt`, `3inch
   OmniWheel.ipt`, `Servo mount top v2.ipt`, `Nut Thin Nylock.ipt`; side 1 in 14) and divides
-  into two bodies (4). The curves are extended along the sketch's normal into the tool.
-  Which side the side byte names is not worked out (14 of 15 have the same value).
+  into two bodies (4). The curves are extended along the sketch's normal into the tool, and
+  an open chain goes on along its end tangents (`FAB-OX0018-Base.ipt`, `Servo mount top
+  v2.ipt`: rebuilt so they equal their stored solids).
+  Which side the side byte names is not worked out (14 of 15 have the same value); the
+  stored history's solids before and after the step say which piece stays.
 - Tool 3 (a surface body) trims in 39 Splits (`Rim.ipt`, `MyBoxEdgeWB.ipt`, mould parts)
   and divides into two bodies in 1; the side was not worked out.
 
@@ -1891,7 +2426,12 @@ nothing but a Sculpt and its Surface (39 file names; releases 2016 to 2026), 202
   normal): what is behind the faces is removed. Rebuilt so, 32 of the 39 file names equal
   their stored solid.
 - The history kept with the stored solid has no step of these Sculpts.
-- `Layer1.ipt` to `Layer5.ipt`: one open spline face as the tool.
+- `Layer1.ipt` to `Layer5.ipt`: one open spline face as the tool; the side has the same
+  meaning (the way a spline face looks is its derivatives' cross product, turned when the face
+  is not forward). Divided so, the solid after the next feature, a fillet, has the volume the
+  file stores for that state: `Layer1` 7271554.54 mm³ to 7271554.39, `Layer2` 8770214.11 to
+  8770212.94. The five still get their exact solid: SolidCraft refuses their fillets, in
+  `Layer1` over a wall the surface leaves 0.37 mm high.
 - `CE-7.1.1_MB_SA-S-AP.ipt`: four Sculpts with closed surfaces on one body in three
   pieces, two of them webs 0.004 mm thick between its pockets; the bolt of Sculpt7 cuts
   through all three.
@@ -2239,7 +2779,7 @@ stream of releases 2008 to 2013"):
 |---|---|
 | 0 | u32 (0 in nearly all), u16 |
 | 6 | u32: the `index` (header A) of the body's node `90874d47` in `PmDCSegment`; 2 on the solid of a single-solid part |
-| 10 | u8 **kind**: 0 or 3 |
+| 10 | u8 **kind**: 0 or 3 (4 in the features' segment: curves alone, "Profiles closed at the solid") |
 | 11 | reference to the node holding the solid (0 when the part has no body) |
 | 15 | s32: the body's **identifier** = the s32 among the common fields of its `body` record (−1 when the part has no body) |
 | 19 | u32 (40 to 44, rising with the release) |
@@ -2600,6 +3140,10 @@ built), 189 are in streams that are not read.
 - **Extent 7 without a readable plane** (surface that is no plane, 89; nothing at 11, 12
   and 18, 14; face item, 44): of the 89 with a non-planar surface the walls end on one cylinder (41), one cone (10),
   one torus (3) or one sphere (1) of the body, and on several faces in 34.
+  An edge does not say by itself which end it is: walls also *begin* on curved faces, told by the
+  side of the edge the wall lies on (23 corpus names had "several faces" counted with both ends;
+  17 of them end on one). A cone or slanted face is carried on past its rim when the profile is
+  wider: the hexagon of `JIS 1176 M12x40.ipt` over a drilled hole's bottom cone.
   The face is the one the extrude was told to end at, or, for a cut, the face where the
   material ends before it.
 - **Extents 4 and 12**: see *Extrude* in section 4.
@@ -3072,6 +3616,11 @@ and an equal rebuild; 108 file names, 1364 steps). Used by `brep::effects_on_sol
   that a lost entry answers for (988 entries), reading the bodies before and after it gives
   the same points, curves, edges, surfaces and faces. 750 of the 1364 steps make no name
   and change no solid of the part (sketches that project edges, the `TaggingFeature`).
+- A step that joins two bodies keeps one `body` record or makes a new one and removes the
+  other: the change list holds (old, none) for the removed `body` in the step that changes
+  the kept one. The removed body is in no descriptor at the end (`Swing Arm - Left.ipt`: the
+  bodies of `Plate1` and `Plate2`, 228.46 mm³ the first, one after `Bend1`; `M178-4003.ipt`:
+  four plates and three Bends).
 - A feature is named as a maker (at any place of a name's list) for the first time in its
   own step. Of the steps that make names, 609 are some feature's first and 3 are not (a
   later step of a feature that already has one; they changed the solid).

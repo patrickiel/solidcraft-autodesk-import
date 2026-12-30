@@ -454,7 +454,17 @@ fn parse(args: &[String]) -> Result<Args, String> {
     Ok(out)
 }
 
+/// The text of a file: of a script with its sketches by number where SolidCraft asks for that.
 fn pretty(v: &Value) -> Vec<u8> {
+    let mut numbered = None;
+    if let Some(commands) = v.as_array() {
+        if commands.iter().any(|c| c["command"] == "solid.split_body") {
+            let mut commands = commands.clone();
+            inventor_core::script::number_sketches(&mut commands);
+            numbered = Some(Value::Array(commands));
+        }
+    }
+    let v = numbered.as_ref().unwrap_or(v);
     let mut out = Vec::new();
     let mut ser = serde_json::Serializer::with_formatter(
         &mut out,
@@ -786,6 +796,36 @@ fn eval_rolled_once(folder: &Path, file: &str, after: u64) -> (Result<String, St
     }
 }
 
+/// `model.faces` of each of `bodies` in the design `file` with its timeline rolled to just
+/// after the feature `after`, or why there is no answer; and whether the program ran to its end.
+fn faces_once(folder: &Path, file: &str, after: u64, bodies: &[String]) -> (Value, bool) {
+    let (script, out) = (format!("{file}.faces.json"), format!("{file}.faces.out.json"));
+    let mut commands = vec![json!({ "command": "timeline.roll_to", "params": { "feature": after } })];
+    commands.extend(bodies.iter().map(|b| json!({ "command": "model.faces", "params": { "body": b } })));
+    if let Err(e) = std::fs::write(folder.join(&script), Value::from(commands).to_string()) {
+        return (json!({ "error": format!("{script}: {e}") }), false);
+    }
+    let _ = std::fs::remove_file(folder.join(&out));
+    let run = output(Command::new(CLI).current_dir(folder).args([
+        "run", &script, "--in", file, "--results", "--json-out", &out, "--quiet", "--allow-errors",
+    ]));
+    let replies = std::fs::read(folder.join(&out))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok());
+    let _ = std::fs::remove_file(folder.join(&script));
+    let _ = std::fs::remove_file(folder.join(&out));
+    match (run, replies) {
+        (Err(e), _) => (json!({ "error": format!("{CLI}: {e}") }), false),
+        (Ok(run), Some(replies)) if replies.len() == bodies.len() + 1 => {
+            (json!({ "faces": replies[1..] }), run.status.code().is_some())
+        }
+        (Ok(run), _) => (
+            json!({ "error": failure(&run.stderr, &run.stdout) }),
+            run.status.code().is_some(),
+        ),
+    }
+}
+
 /// `solidcraft-cli` as the plugin's host (`selfcheck::Host`): the plugin stages a document
 /// through `evaluate` and asks `inspect.measure` and `document.inspect`; here `solidcraft-cli
 /// eval` opens the same document and gives the same bodies and timeline in one reply (a
@@ -847,6 +887,31 @@ impl inventor_core::selfcheck::Host for CliHost<'_> {
         })
     }
 
+    fn faces(&mut self, after: u64) -> Result<Vec<(String, Vec<Value>)>, String> {
+        let rolled = self.look(Some(after))?;
+        let bodies: Vec<String> = rolled["bodies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|b| b["name"].as_str().map(str::to_string))
+            .collect();
+        let (folder, input) = (self.folder, self.input);
+        let mut answer = asked(self.cache, folder, &format!("faces after {after}"), &self.content, || {
+            faces_once(folder, input, after, &bodies)
+        });
+        match answer["faces"].take() {
+            Value::Array(each) => Ok(bodies
+                .into_iter()
+                .zip(each)
+                .filter_map(|(name, mut reply)| match reply["faces"].take() {
+                    Value::Array(faces) => Some((name, faces)),
+                    _ => None,
+                })
+                .collect()),
+            _ => Err(answer["error"].as_str().unwrap_or("no answer").to_string()),
+        }
+    }
+
     fn solid(&mut self, step: &str, stored: bool) -> Result<Value, String> {
         if stored {
             return Self::read(evaluated(
@@ -895,7 +960,7 @@ fn as_plugin(
     let mut after = |feature: u32| source.body_after(feature, name);
     let document = inventor_core::document::write(&part, name);
     let checked = match args.exact_only {
-        true => selfcheck::unchecked(part, document, reference),
+        true => selfcheck::unchecked(part, document, name, reference),
         false => selfcheck::check(part, document, name, reference, &mut host, &mut after),
     };
     let _ = std::fs::write(args.outdir.join(input), pretty(&checked.document));
@@ -1182,9 +1247,13 @@ fn import_only(output: &Value, emit: Emit) -> bool {
         })
 }
 
-/// Whether a command makes a feature that shapes the body.
+/// Whether a command makes a feature that shapes the body. A sheet metal rule makes none.
 fn feature_command(command: &str) -> bool {
-    command.starts_with("solid.") || command == "face.delete"
+    ["solid.", "sheet.", "surface."]
+        .iter()
+        .any(|kind| command.starts_with(kind))
+        && command != "sheet.manage_rules"
+        || command == "face.delete"
 }
 
 /// The most commands left out of one script because SolidCraft refused them.
@@ -1264,7 +1333,17 @@ fn refused(script: &Value, r: &Rebuilt) -> Option<(std::ops::Range<usize>, Value
             );
         (at..at + 1 + more, name, message, "feature-refused")
     } else if feature_command(command) {
-        let name = commands[at]["params"]["name"]
+        // the faces copied for a thickening go with it, whichever of the two is refused
+        let thickens = |i: usize| {
+            let (copy, thicken) = (&commands[i], commands.get(i + 1)?);
+            (is(copy, "surface.offset")
+                && is(thicken, "surface.thicken")
+                && thicken["params"]["bodies"][0] == copy["params"]["body_name"])
+                .then_some(i)
+        };
+        let pair = thickens(at).or_else(|| thickens(at.checked_sub(1)?));
+        let named = pair.map_or(at, |i| i + 1);
+        let name = commands[named]["params"]["name"]
             .as_str()
             .unwrap_or("")
             .to_string();
@@ -1281,7 +1360,8 @@ fn refused(script: &Value, r: &Rebuilt) -> Option<(std::ops::Range<usize>, Value
         };
         let message =
             format!("feature {name} is left out: SolidCraft could not build it ({reason})");
-        (at..at + 1 + more, name, message, "feature-refused")
+        let range = pair.map_or(at..at + 1 + more, |i| i..i + 2);
+        (range, name, message, "feature-refused")
     } else if command.starts_with("construct.") || command == "browser.visibility" {
         // a work plane, axis or point of the part, or the command that hides them
         let name = match command {
@@ -2918,7 +2998,9 @@ fn run(args: &Args) -> Result<u8, String> {
                     .into_iter()
                     .collect::<Vec<_>>(),
             ));
-            Value::Array(inventor_core::script::write(&part, &name))
+            let mut commands = inventor_core::script::write(&part, &name);
+            inventor_core::script::number_sketches(&mut commands);
+            Value::Array(commands)
         }
         Emit::Document => {
             let document = inventor_core::document::write(&part, &name);
@@ -3057,6 +3139,13 @@ fn run(args: &Args) -> Result<u8, String> {
         let mut asked: Vec<String> = Vec::new();
         let mut probed = false;
         let mut untried = false;
+        // the sketches whose projected edges are drawn, asked for by the extrudes in `asked`
+        let mut drawn: Vec<String> = Vec::new();
+        let redrawn = |part: Part, drawn: &[String]| {
+            drawn.iter().fold(part, |part, sketch| {
+                inventor_core::drawn::in_sketch(&part, sketch).unwrap_or(part)
+            })
+        };
         for _ in 0..MAX_REFUSED + MAX_AVOIDED + MAX_WAYS {
             let mut left = refused(&output, &r);
             // The first feature it refuses may only be the first to meet a body that an
@@ -3125,7 +3214,7 @@ fn run(args: &Args) -> Result<u8, String> {
             let other = match other {
                 Some((fillet, way, converted)) => {
                     ways.push((fillet, way));
-                    part = converted;
+                    part = redrawn(converted, &drawn);
                     loss = inventor_core::loss_items(&part.losses);
                     let mut commands = inventor_core::script::write(&part, &name);
                     free_again(&mut commands, &part, &freed, &mut loss);
@@ -3138,6 +3227,39 @@ fn run(args: &Args) -> Result<u8, String> {
                 }
                 None => false,
             };
+            // An extrude in whose sketch SolidCraft finds no profile: the edges the sketch
+            // projects are drawn as the file has them, once
+            let profile = output[range.start]["params"]["name"]
+                .as_str()
+                .filter(|&n| {
+                    !other
+                        && args.emit == Emit::Script
+                        && item["message"].as_str().is_some_and(inventor_core::drawn::no_profile)
+                        && !asked.iter().any(|a| a == n)
+                })
+                .map(str::to_string);
+            let other = other
+                || profile.is_some_and(|feature| {
+                    asked.push(feature.clone());
+                    let Some((converted, sketch)) =
+                        inventor_core::drawn::for_feature(&part, &feature)
+                    else {
+                        return false;
+                    };
+                    part = converted;
+                    loss = inventor_core::loss_items(&part.losses);
+                    let mut commands = inventor_core::script::write(&part, &name);
+                    // what was refused of the sketch is another thing now
+                    left_out.retain(|l| l.sketch.as_ref() != Some(&sketch));
+                    drawn.push(sketch);
+                    free_again(&mut commands, &part, &freed, &mut loss);
+                    left_out = leave_out_again(&mut commands, left_out.split_off(0), &mut loss);
+                    output = Value::Array(commands);
+                    let reference = report["reference"].take();
+                    report = inventor_core::summary(&part);
+                    report["reference"] = reference;
+                    true
+                });
             // A sketch whose face SolidCraft does not find at the point given (a later hole
             // or cut took the place, two faces meet there, the face is round) goes on its own
             // plane, where a design document's sketch on a face lies in that case
@@ -3159,6 +3281,7 @@ fn run(args: &Args) -> Result<u8, String> {
                     part = source
                         .import_with(&avoid, &ways)
                         .map_err(|e| unreadable(e.to_string()))?;
+                    part = redrawn(part, &drawn);
                     loss = inventor_core::loss_items(&part.losses);
                     let mut commands = inventor_core::script::write(&part, &name);
                     // what was refused before this sketch is refused again: leave it out now
@@ -3945,6 +4068,30 @@ mod tests {
             (range, item["subject"].as_str(), item["code"].as_str()),
             (1..2, Some("Delete Face1"), Some("feature-refused"))
         );
+    }
+
+    /// A sheet metal step SolidCraft refuses is left out alone; a thickening goes with the
+    /// faces copied for it, whichever of the two is refused, under the thickening's name.
+    #[test]
+    fn a_refused_sheet_or_surface_step_is_left_out() {
+        let script = json!([
+            { "command": "sheet.flange", "params": { "name": "Flange1" } },
+            { "command": "surface.offset", "params": { "body_name": "Thicken1_faces", "name": "Thicken1_faces" } },
+            { "command": "surface.thicken", "params": { "bodies": ["Thicken1_faces"], "name": "Thicken1" } },
+            { "command": "sheet.manage_rules", "params": { "name": "Rule" } },
+        ]);
+        for (at, command, range, name) in [
+            (0, "sheet.flange", 0..1, "Flange1"),
+            (1, "surface.offset", 1..3, "Thicken1"),
+            (2, "surface.thicken", 1..3, "Thicken1"),
+        ] {
+            let (left, item) = refused(&script, &stopped(at, command, "no")).unwrap();
+            assert_eq!(
+                (left, item["subject"].as_str(), item["code"].as_str()),
+                (range, Some(name), Some("feature-refused"))
+            );
+        }
+        assert!(refused(&script, &stopped(3, "sheet.manage_rules", "no")).is_none());
     }
 
     /// A sketch on a face pick SolidCraft refuses is put on the frame the document keeps
