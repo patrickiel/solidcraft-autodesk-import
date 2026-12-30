@@ -102,9 +102,9 @@ only after minutes). It is a TIMEOUT in a full run.
 **Order of the history work, by whole files** (owner: a file should open with its whole
 history). Measured on run 17 with the reading of today
 (`tools/fusion_blockers.py --whole`): 548 files hold a history, in 4030 components that can have one;
-**250 files are whole**, 2646 components hold their history. The others are held by the check
-alone 160, the reading alone 35, both 35, bodies with no chain, alone or beside others, 54.
-**At most 299 files are whole once the reading is complete, 494 were SolidCraft to
+**250 files are whole** in run 17, 2646 components hold their history (22 files more are read since, and not
+checked). The others are held by the check alone 161, the reading alone 28, both 34, bodies with no chain, alone
+or beside others, 53. **At most 300 files are whole once the reading is complete, 495 were SolidCraft to
 keep every history read**: the check comes first, the reading second, and a newer SolidCraft
 is the next chance for the check.
 
