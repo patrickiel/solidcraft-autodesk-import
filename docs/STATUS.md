@@ -25,8 +25,7 @@ Answered (owner, 2026-12-29), in force:
 - No features the designer never made (extra chamfers across a corner, a second pattern): the six
   Alu C channels (VEX) stay exact solids; the three `Soft Jaw` files have SolidCraft's own flat corner now.
 - One Inventor feature may be written as the steps SolidCraft needs for it: "Cut Across Bend" as unfold, cut,
-  refold, with a loss item that names it. By hand on `Alu Angle 1x1x5` (VEX) that gives the stored volume after
-  the step, 2152.09 mm³; 43 of 296 sheet metal parts looked at hold one. To build, after 0.6.1.
+  refold, with the loss item `cut-across-bends`. Built (`docs/inventor/MAPPING.md` "Cut across the bends").
 - The two stored solids SolidCraft no longer measures are reported, each as its one failing face: #43650
   (`472-1111.ipt`, THOR) and #43651 (`2.75 Omni.ipt`, VEX). Until they are fixed five assemblies count as no longer exact.
 
@@ -43,7 +42,8 @@ Taken, and can be undone:
   (`delete-face-more`), a pattern of faces takes the faces that close them (`pattern-faces-more`), an extrude
   whose sketch has a curve twice takes its regions' outline as plain curves that no longer follow the sketch (`doubled-outlines`), an emboss round a cylinder has its profile in a
   copy of the sketch that touches the wall (`emboss-wrapped`), a loft between a circle and an outline of
-  several pieces has connectors that pair the two as the file does (`loft-pairing`). A step that changed nothing is left
+  several pieces has connectors that pair the two as the file does (`loft-pairing`), a fillet or chamfer does not
+  name a picked edge that Fusion left sharp (`picked-edges-left-sharp`). A step that changed nothing is left
   out (`cut-of-nothing`, `split-face-nothing`).
 
 ## Where it stands
