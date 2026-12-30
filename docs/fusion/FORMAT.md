@@ -3099,14 +3099,18 @@ ball screws of `CNC-Router v34.f3z` 3962, `Halo Controller v137.f3d` 306649 (rea
 - **position** of the section from the diameter: 1 inside (graver, body), 2 its middle on it
   (ThorHammer), 3 outside (EnderWire).
 - **section**: 1 a circle, SectionSize its diameter; 3 an equilateral triangle that points away from
-  the axis (`body.f3z`), 4 one that points at it, **SectionSize its height**, not its side
+  the axis (`body.f3z` 6461), 4 one that points at it, **SectionSize its height**, not its side
   (`screw_handle.f3d` 374: 1.5 mm, the stored corners at radius 5 and 6.5 mm, ±0.866 mm along the axis).
+  With the position inside, the outward one has its apex on the diameter and its base SectionSize
+  nearer the axis: drawn so, 6461 is the 591.432 mm³ of the file's step (41.24); outward with
+  another position is not in the corpus.
   2 is not seen (a square by the look).
 - All of it is told by the stored solids' helix records (`helix_int_cur`, `helix_spl_circ`,
   `helix_spl_line`: range, centre, the two radii, pitch vector). The section lies in a plane through
   the axis; the ends are such planes; the height is the middle line's. It starts on the x axis
   of the frame X·P·M and winds about its z; a negative height (ThorHammer, -50) or pitch
-  (graver, -8) runs against z, right-handed too.
+  (graver, -8) runs against z, right-handed too. Told by height and pitch (measure 3), both are
+  negative together (`body.f3z` 6461): against z, right-handed.
 - A taper other than 0 is not seen.
 - The stored solids of the three ball screws are not carried over by the reader, so nothing
   confirms those.
@@ -3119,6 +3123,21 @@ Samples walked: object 493 of `safety pin v2.f3d` (`github/MDMUZAMMIL-19__Fusion
 Fusion360/safety pin/`), 28853 of design `93c1e042…` of `Teaching+Wall+IND (1).f3z`, 133789
 and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
 
+- **A guide rail** (kind 3). The profile is carried so that it keeps its place to path and rail
+  both. In `screw_handle.f3d` 504 and `Adjust_screw.f3d` 714 path and rail are edges of the thread
+  the Coil before cut, each a chain of helix edges about one axis with one pitch: what keeps its
+  place to both is a rigid screw motion. The profile carried so gives the stored solid of
+  `screw_handle.f3d` within the 0.0054 mm its spline faces are kept to. All rail distances
+  (AgainstRailDistance, AlongRailDistance) are 1 there; AgainstDistance is 1 and AlongDistance 1
+  where the profile stands inside its path, AgainstDistance 0 where it stands at the end. The rails of
+  `prop_v1.f3d` 48963 and the six of `MGB_3.f3z` are sketch curves and are not screws: how the
+  profile is scaled or turned between two such curves is open.
+- **A guide surface** (kind 5, `body.f3z` 5926; a1 = 1). The holder names one face of a body, here
+  the flank the Coil before made: a spline surface of degree 1 across and 7 along, whose two borders
+  and middle line are helices of one axis and pitch, the path being one border. The surface is
+  carried along itself by the path's screw, so the profile's place to it stays the same under that
+  screw alone: carried so the sweep adds 6183.066 mm³, the file's step 6183.0708. A guide surface that is no
+  such one is not in the corpus.
 - **Header, a fixed sequence of fields** from offset 19 (all 98 parse so, to the end of
   the lists of bodies):
   1. `00`; a byte F; when F = 1 a u32, the number of named values ("The named values" of
@@ -3134,7 +3153,8 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
        49075. **The profile is carried as with 1**: in component `locker-test` of the first file
        both sweeps, a cut and a join square to an arc of 13 mm, give the file's own steps
        (3980.24004 and 3994.15092 mm³). What it says besides is not known.
-     - a1 = 1 only in design `97e49969…` of `body.f3z` 5926, the one with a guide surface.
+     - a1 = 1 only in design `97e49969…` of `body.f3z` 5926, the one with a guide surface
+       ("A guide surface" below).
      - K is 0 (7), 1 (1), 2 (11) or 3 (16), one value in each file but `prop_v1.f3d`: a
        mark of the release that wrote the object by the look; nothing of the body follows
        it.
