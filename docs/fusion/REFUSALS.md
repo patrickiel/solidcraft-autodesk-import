@@ -478,9 +478,14 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `BKHM12_BF12_Risers.f3d`: `BF12` DeleteFace1 ("the gap left by face 11 cannot close"; the file's step has
   34946.851 mm³), MoveFace1 of `HM12-57` and MoveFace3 of `BKHM12 Riser` ("the face can't be moved by this
   amount"; the second changes nothing in the file's step).
-- `DecorativeVase.f3d`, Thicken1 (1.2 mm): SolidCraft's patch of the Form's rim and its stitch give the
-  file's open body (21457.180354 mm²), and the Thicken fails on that body and on the stored one, to
-  either side ("wall is thicker than the face curves", at most 0.6 and 0.28 mm).
+- `DecorativeVase.f3d` (`PracticeSession1`), Thicken1 (+1.2 mm): SolidCraft's patch of the Form's rim and its
+  stitch (23 ms) give the file's open body (21457.180354 mm²), and the Thicken fails on that body and on
+  the stored one, to either side, in 0.03 s: "the wall is thicker than the face curves at (21.083311,
+  -11.162213, 99.117398), so the face's offset would fold there; on that side the wall must be thinner
+  than 0.6 mm" (-1.2 mm: 0.28 mm). The Form's face alone is refused in the same words, the patch alone with
+  "SMLib's result is not a closed solid". Thinner walls build in 4 to 9 s, the limit confirmed (0.59 mm
+  builds, 0.6 does not), and end otherwise than Fusion's at the open rim: the top is at z = 100.31 with
+  0.5 mm, the file's solid (25065.823 mm³, 5 faces) ends at z = 100.00 with 1.2 mm.
 - `2-17 Surface Modeling Example File.f3d` SurfacePatch and `BiomecanichalLegProsthesisPrototype.f3d` 398: a patch
   through curves inside its outline. `surface.patch` takes `points` and no curves. Not tried:
   `surface.boundary`; the point inside of 398.

@@ -1049,7 +1049,8 @@ component stays its solids):
     several bodies` or `not read`; `patch-continuity` (another value, or not the same at each edge);
     `patch-used` (a feature other than a Stitch takes the surface). Stitch: `stitch-header`,
     `stitch-bodies`, `stitch-tolerance`, and `stitch-open`: the result does not close, and of a
-    surface body the self-check sees the number and the faces only.
+    surface body the self-check sees the number and the faces only. No file would gain by reading it:
+    `DecorativeVase.f3d`, held by it alone, stops at the Thicken behind it (REFUSALS.md).
   - Histories by it, on both routes: `2-17 Surface Modeling Example File.f3d` exactly (its Patch
     unused); `7-7 Example File.f3d` and `7-7 End File.f3d` within the tolerance (`tolerance_mm` 0.01935,
     from their Thicken).
