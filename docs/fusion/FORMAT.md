@@ -6238,6 +6238,72 @@ body, a solid when they close. 18 objects, copies of a design counted, in `7-7 E
   9694.920209 mm³ and 7858.384856 mm² (14978).
 - **Open**: `2E3AC990` and `1B3B4C67`; a Stitch into anything but a new body.
 
+#### SurfaceTrim
+
+A feature `FF1741AE` (name text `SurfaceTrim`): a surface body cut along another body or a
+plane, pieces of it removed. Class version 0 in the three looked at: `Prusawire.2026.R1_Modeled_Belts.f3z`
+design 9 (`M3 hex nut T-Nut 3030 v3`) 1685, `Motorcycle Suspension Linkage.f3d` 10041 and 11875.
+
+- **The record** (from offset 19): `00`; a u8 and, when it is 1, a u32 0 (0 in 11875); a u32
+  count (1) and a reference to **the pieces** `DA2BF3FE`; a reference to the holder `2CA5A1CD`
+  of **the tool**; zero bytes, 12 in the T-Nut and 8 in the Motorcycle file (not understood);
+  a u32 count (1) and a reference to the holder of **the body cut**; an s16 GUID (zeros);
+  `00 00 00`; the list of its parts (the two holders and their selections); the name text and
+  the common end.
+- **The tool's holder** has one selection: of a body `9716F783` (with its body record and a
+  face copy) in 1685 and 10041, of a plane in 11875. **The cut body's holder** has one
+  selection `9716F783` with the body record.
+- **The pieces `DA2BF3FE`** list recipe objects, 3 in the T-Nut and 5 in both of the Motorcycle
+  file, each with tags and the text `bounded_face_recipe_data`: the pieces of the cut body the
+  designer picked. Whether a picked piece is kept or removed is not decoded, nor which piece a
+  recipe names.
+- **What it kept is read from the feature behind it**: the Thicken 1713 of the T-Nut picks five
+  face selections whose copies are records 37 to 41 of the blob, tags (`10`, `11` or `12`,
+  [306]) and (the same, [307]): the five faces the trim's step keeps of the eleven the two
+  surfaces had. The tool's body stays (step 6 of the T-Nut's blob holds it unchanged).
+- **Checked by the steps**: SolidCraft's trim of the T-Nut's extruded surface (124.5563 mm²,
+  3 faces) along the other (239.647 mm², 3 faces), keeping the pieces at a point of each of
+  those faces, gives the file's step: 66.1832 mm², 5 faces. The Thicken behind it then gives
+  763.9294 mm³ against the file's 763.9276.
+- **Open**: the pieces object; a trim along a plane; a trim with no Thicken of faces behind it.
+
+#### SurfaceOffset, SurfaceExtend, SurfaceRuled and SurfaceDeleteFace
+
+Looked at in `Motorcycle Suspension Linkage.f3d` (component `Linkage LH`; the three files of that
+name are one file) and `Powersports Water Pump.f3d` (`Base Plate`). Each record is `00`, a u8
+with a u32 0 when it is 1, and then:
+
+- **SurfaceOffset `1589BC73`** (class version 0; 9060): `00`; a reference to the parameter item
+  of **the distance** (0 in 9060 and in `Base Plate` 5294: a copy of the faces); a u32 count (1)
+  and the body record **made**; a u32 0; a u32 count (1) and the holder, whose selections
+  `5662F619` name **the faces** (five of the solid in 9060); the GUID of zeros, the parts, the
+  name. In the blob the feature takes two steps, the second without a change. Its step is
+  the faces as they are: SolidCraft's `surface.offset` at 0 of the five faces gives 1637.4301 mm²
+  in 5 faces, the file's. In `Base Plate` the face offset is a cylinder of radius 755.142 mm
+  that is no face of the component's own bodies.
+- **SurfaceExtend `D2BCAE08`** (class version 1; 9270): a u32 0; a u32 1 (not understood: the
+  kind of the extension, presumably); the parameter item of **the distance** (8.89 mm); two
+  u32 0; a u32 count (1) and the holder, whose selections name **the edges** (15 in 9270, their
+  copies straight and circular edges of the offset's body record); the GUID, the parts, the
+  name. Its step: the same five faces grown to 4109.7216 mm². Fusion ends the extension of an
+  edge square to the edge; the corner between two extended edges is filled.
+- **SurfaceRuled `BB4EDD5D`** (class version 1; 9660, 9746): `00`, `00`, `01`; two parameter
+  items, **an angle** (-25.2117 in 9660, its item with a u32 1 where the other has 0) and **the
+  distance** (15.24 mm, 17.78 mm); a u32 1; a u32 count (1) and a holder with one selection
+  (the edges ruled from); a u32 count (1) and the body record **made**; a u32 0; a u32 count
+  (1) and a second holder with one selection (not understood); the GUID, the parts, the name.
+- **SurfaceDeleteFace `2C122D9F`** (class version 0; 11 in `Linkage LH`, 9587 the first): the u8
+  is 0; seven zero bytes; a u32 count (1) and the holder with **the faces** (one selection each
+  in the two looked at); the GUID, the parts, the name. It is not DeleteFace's layout. Each
+  takes faces off a surface body and leaves the rest open.
+- **The Stitch 9907 behind them** joins three surface bodies into one that stays open
+  (1062.9392 mm², the sum of the three), which a Thicken (12008) makes the solid.
+- **Two bodies of step 13 and later of `Linkage LH`'s blob are not read**, also as open bodies:
+  "malformed coedge (partners run the same way)", "edge shared by more than two faces".
+- **Open**: all four as far as "not understood" says; none is read by the importer, since
+  SolidCraft does not build the first SurfaceExtend of either file (REFUSALS.md "Surfaces
+  extended").
+
 #### Split
 
 A feature `65CA3206` (class version 0; named `Split` in 462, `Teilen` 34, `Dividir` 2) cuts
@@ -6445,8 +6511,8 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   the GUID of zeros. **Confirmed** as a DeleteFace: SolidCraft builds exactly the stored solid of
   `PinHeader_2x07_P2.54mm_Horizontal`. How it differs in Fusion is not known.
 - **No option stands in it**: nothing about healing, nothing about tangent faces. A second
-  class with the same layout, `2C122D9F` SurfaceDeleteFace (80 in 7 designs), is presumably the
-  one that leaves the gap open (inferred from its name; not looked at).
+  class, `2C122D9F` SurfaceDeleteFace (80 in 7 designs), takes faces off a surface body and
+  leaves the gap open ("SurfaceOffset, SurfaceExtend, SurfaceRuled and SurfaceDeleteFace").
 - **The holder names the faces** as for OffsetFaces: selections `5662F619` (class version 2 in
   4437, 3 in 1278), one for each face: one in 1722 features, two in 200, three in 81, four in 66,
   more in the rest. Two selections have no recipe (`Z_Axis_Stepper_Mounts.f3d`, 17685), two an
