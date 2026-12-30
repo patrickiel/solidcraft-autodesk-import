@@ -601,7 +601,9 @@ component stays its solids):
   timeline groups, an Unfold's among them (`timeline-groups`: their members are read in the list's order as if
   not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
   plane stands on the plane of its own placement), canvases (`canvases`), joint origins
-  (`joint-origins`: a place for a joint, no body), what brings a mesh in or changes one
+  (`joint-origins`: a place for a joint, no body), an electronics package's generator
+  (`package-generators`: the features it holds together are read, their sizes no longer come
+  from the package's form), what brings a mesh in or changes one
   (`meshes`; the mesh bodies are the design's loss `body-mesh`; a Convert Mesh makes a solid
   and is imported, below) and the Derive features ExternalDerived
   and DerivedContext (`derive-links`: their bodies are those of their derived base
@@ -1768,10 +1770,17 @@ component stays its solids):
     the two; none or several that fit: the edge is not told.
   - SolidCraft takes as first the face with the larger z of its outward normal
     (`docs/WORKING-NOTES.md`): that one → no `flip`, the other → `flip: true`. With equal z its first
-    is the face whose boundary runs downwards along the edge; the other gets the sizes in each
+    is the face whose boundary runs against SolidCraft's own edge, taken to run upwards: the face whose
+    boundary runs downwards; the other gets the sizes in each
     other's place (`distance` and `distance2` swapped; an angle a, only between faces at right
     angles, `distance` = d * tan(a), `distance2` = d). A level edge between such faces, or an angle
     between others: refused, `faces of equal height`.
+  - **Which face SolidCraft takes first** at an upright edge the file does not tell: an edge that
+    goes round the end cap of a level extrude or sweep runs down on one side. When a history with
+    such a chamfer gives another solid, or SolidCraft refuses that chamfer, `model.edges` is asked for the body in
+    front of it, the edges that run downwards take the sizes in each other's place (some of a
+    chamfer's edges: a second feature `NAME edge 2`), and the history is asked for once more
+    (`selfcheck::first_faces_as_built`). Nothing is asked where no edge runs down.
   - A set whose edges need different ones is several chamfers, one for each way, with the same
     parameters (`Chamfer1`, `Chamfer1_2`).
   - **The corner of three chamfers.** `corner: "chamfer"`, the flat face, is written for a chamfer of
@@ -1953,8 +1962,8 @@ component stays its solids):
   holes and Combines, and a Mirror or pattern of features, which stands for its
   copies alone (FORMAT.md "Mirror"). Refused: `mirror-feature` with `feature not
   found`, `of another component` (a feature that is not one before it in its component),
-  `copies of whole bodies` (a Mirror or pattern of bodies: what its copies are is not
-  proved) or the kind of another feature (a modelled Thread, Shell, SnapFit, ...). The
+  `copies of whole bodies` (a Mirror or pattern of bodies, beside other features or in anything but a
+  rectangular pattern: what its copies are is not proved) or the kind of another feature (a modelled Thread, Shell, SnapFit, ...). The
   body its copy of a new-body step is has a name (`body_names`) when the features it selects
   made one body between them, as a new body, and the Mirror lists one record
   (`Repeated::one_body_each`; a pattern the same, one record for each copy). Otherwise which
@@ -1979,7 +1988,8 @@ component stays its solids):
 - **RectangularPattern** of whole bodies or of features → `pattern` (FORMAT.md "RectangularPattern"),
   in its place, as SolidCraft saves `solid.pattern {bodies}`: `features` those
   written for the features it selects, their sketches left aside (as a circular pattern's), or `bodies`
-  the names of the bodies its selections' records name (named as for a Move),
+  the names of the bodies its selections' records name (named as for a Move; where it selects
+  Mirrors or patterns of whole bodies alone, the bodies those made),
   `body_names` one for each body record the pattern lists, and `pattern`: `{"type":
   "rectangular", "dir1", "count1", "spacing1"}` with, when the second count is above 1,
   `dir2`, `count2`, `spacing2`. `dir1` is the unit vector of the first direction's

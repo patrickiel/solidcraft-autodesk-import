@@ -458,9 +458,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     the crossing computes to 29.9°). Where the edge is picked makes no difference.
   - No tolerance: a box turned by 1e-8° (z differs by 2e-10) is decided by that difference.
   - Equal z (two upright faces): the same face is first with and without `flip`; the other is
-    asked for with the two sizes swapped. It is the face whose boundary runs downwards along the
-    edge: measured on the four upright edges of `solid.box` and of a rectangle extruded up and
-    down. `distance` takes an expression such as `2 mm * tan(60 deg)`.
+    asked for with the two sizes swapped. It is the face whose boundary (seen from outside, the
+    face on its left) runs against SolidCraft's own edge, from `start` to `end` as `model.edges`
+    lists it: all upright edges of extrudes on XY, XZ and YZ both ways, of bent sweeps and of a
+    joined box (0.72.1). Mostly the edge runs up and the face's boundary down; the upright edges at
+    the end cap of a level extrude or sweep run round the cap, so one of the two runs down. `distance` takes an expression such as `2 mm * tan(60 deg)`.
   - Equal z at a level edge (a box turned by 45° about a level axis; 0.72.1): `flip` does change the
     face, but which one is first follows no direction: turned further about z by 0, 30, 90 to 270
     and 330° it is one face of the ridge up to 270° and the other at 330°, at the upper and at the

@@ -1422,6 +1422,35 @@ fn bordered_as_built(name: &str, h: &History, host: &mut dyn Host) -> Option<His
     (out != *h).then_some(out)
 }
 
+/// The history `h` with the two sizes of its chamfers in each other's place on the edges between
+/// faces of equal height that run downwards in the body as built: SolidCraft takes the other face
+/// first there (docs/fusion/MAPPING.md "Which face SolidCraft takes first"). `None`: there is none.
+fn first_faces_as_built(name: &str, h: &History, host: &mut dyn Host) -> Option<History> {
+    let vector = |v: &Value| serde_json::from_value::<[f64; 3]>(v.clone()).ok();
+    let mut out = h.clone();
+    for f in &h.features {
+        let Feature::Chamfer { name: chamfer, body, .. } = f else { continue };
+        let Some(level) = h.level_faces.get(chamfer) else { continue };
+        let mut before = up_to_a_blend(name, &out, chamfer, false);
+        if let Some(features) = before["features"].as_array_mut() {
+            features.pop();
+        }
+        let Ok(edges) = host.edges(&mut |out: &mut dyn Write| serde_json::to_writer(out, &before).map_err(std::io::Error::other)) else { continue };
+        let of = |b: &&(String, Vec<Value>)| body.as_ref().is_none_or(|n| *n == b.0);
+        let down = |at: &&[f64; 3]| {
+            let mut there = edges.iter().filter(of).flat_map(|b| &b.1).filter(|e| vector(&e["mid"]).is_some_and(|m| (0..3).all(|k| (m[k] - at[k]).abs() < 1e-3)));
+            let ends = there.next().filter(|_| there.next().is_none()).and_then(|e| Some((vector(&e["start"])?, vector(&e["end"])?)));
+            ends.is_some_and(|(start, end)| end[2] < start[2] - 1e-6)
+        };
+        let down: Vec<[f64; 3]> = level.iter().filter(down).copied().collect();
+        if !down.is_empty() {
+            out = out.with_sizes_exchanged(chamfer, &down);
+        }
+    }
+    out.level_faces.clear();
+    (out.features != h.features || out.exchanged != h.exchanged).then_some(out)
+}
+
 /// The history `h` with each fillet, chamfer and DeleteFace SolidCraft refuses (`why`) asked for
 /// another way, and SolidCraft's answer to it: for each in turn the first way it builds, asked up to that
 /// feature. A SplitFace that divides nothing is left out ([`split_of_nothing`]), a DeleteFace is
@@ -1737,6 +1766,10 @@ impl Decided {
 /// that gives other solids is asked with the new pieces of its Splits named in another order
 /// ([`History::pieces_renamed`]).
 ///
+/// Before all of them, one that gives other solids, or a refused chamfer, is asked with the sizes
+/// of its chamfers on the faces SolidCraft takes first in the body as built
+/// ([`first_faces_as_built`]), and goes on as that history.
+///
 /// One that fails in all these ways goes through them again with its chamfers' other corner
 /// ([`History::corners_mitred`], [`History::corners_cut`]), when SolidCraft's answer to it is
 /// another so.
@@ -1802,7 +1835,18 @@ fn decide_with_its_corners(candidate: import::Candidate, solids: &Value, host: &
     let paired = candidate.history.as_ref().ok().and_then(History::lofts_paired).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let turnable = candidate.history.as_ref().is_ok_and(History::has_one_way_cut).then(|| candidate.clone());
     let raised = candidate.history.as_ref().ok().and_then(History::with_raised_bases).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
+    let levelled = candidate.history.as_ref().is_ok_and(|h| !h.level_faces.is_empty()).then(|| candidate.clone());
     let out = decide_as_read(candidate, solids, host, keep);
+    if let Some(levelled) = levelled {
+        let refused = |h: &History| out.about["reason"] == "history-rebuild" && h.level_faces.keys().any(|n| out.about["message"].as_str().is_some_and(|m| m.contains(&format!("({n}: "))));
+        let now = match (&levelled.history, host.as_deref_mut()) {
+            (Ok(h), Some(host)) if out.about["reason"] == "history-differs" || refused(h) => first_faces_as_built(&levelled.name, h, host),
+            _ => None,
+        };
+        if let Some(h) = now {
+            return decide_with_its_corners(import::Candidate { history: Ok(h), ..levelled }, solids, host, keep);
+        }
+    }
     // SolidCraft reads the solid a feature changes with gaps it does not cut or join
     if let Some(raised) = raised.filter(|_| out.about["message"].as_str().is_some_and(|m| m.contains(FAILS_ALREADY))) {
         let second = decide_with_its_corners(raised, solids, host, false);
@@ -4282,6 +4326,54 @@ mod tests {
         assert_eq!(decided(true, &[1.0, 4.0]), json!("history-differs"));
         // edges picked one by one stay as they are
         assert_eq!(decided(false, &[1.0, 4.0, 6.0]), json!("history-differs"));
+    }
+
+    #[test]
+    fn a_chamfer_between_faces_of_equal_height_goes_by_the_way_its_edge_runs() {
+        /// Holds an edge that runs up and one that runs down; gives the stored body when the
+        /// chamfer has the sizes `wants` by the x of its edges.
+        struct Runs {
+            wants: Vec<(f64, &'static str)>,
+            listed: usize,
+        }
+        impl Host for Runs {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let chamfers = design["features"].as_array().unwrap().iter().filter(|f| f["type"] == "chamfer");
+                let got: Vec<(f64, String)> = chamfers.flat_map(|f| f["edges"].as_array().unwrap().iter().map(|e| (e[0].as_f64().unwrap(), f["distance"].as_str().unwrap().to_string()))).collect();
+                let same = got.len() == self.wants.len() && got.iter().zip(&self.wants).all(|(a, b)| a.0 == b.0 && a.1 == b.1);
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(if same { 8.0 } else { 7.0 }, [1.0; 3])] }))
+            }
+            fn edges(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                assert!(!String::from_utf8_lossy(&bytes).contains("chamfer"), "the body before it");
+                self.listed += 1;
+                let edge = |x: f64, up: f64| json!({ "start": [x, 0.0, -up], "mid": [x, 0.0, 0.0], "end": [x, 0.0, up], "length": 2.0 });
+                Ok(vec![("Body 1".into(), vec![edge(1.0, 1.0), edge(2.0, -1.0)])])
+            }
+        }
+        let decided = |at: &[f64], level: bool, wants: &[(f64, &'static str)]| {
+            let mut h = a_history();
+            let edges: Vec<[f64; 3]> = at.iter().map(|x| [*x, 0.0, 0.0]).collect();
+            if level {
+                h.level_faces.insert("Chamfer1".into(), edges.clone());
+            }
+            h.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges, distance: "1 mm".into(), second: Some(("distance2", "3 mm".into())), flip: false, body: None });
+            let mut host = Runs { wants: wants.to_vec(), listed: 0 };
+            let got = decide(candidate(1, "Part", Ok(h)), &Value::Null, &mut Some(&mut host as &mut dyn Host), false);
+            (got.about["reason"].clone(), host.listed)
+        };
+        // as read, and nothing more is asked
+        assert_eq!(decided(&[1.0, 2.0], true, &[(1.0, "1 mm"), (2.0, "1 mm")]), (Value::Null, 0));
+        // the edge that runs down takes the sizes in each other's place, alone or beside another
+        assert_eq!(decided(&[2.0], true, &[(2.0, "3 mm")]), (Value::Null, 1));
+        assert_eq!(decided(&[1.0, 2.0], true, &[(1.0, "1 mm"), (2.0, "3 mm")]), (Value::Null, 1));
+        // the one that runs up stays; faces of other heights are not looked at
+        assert_eq!(decided(&[1.0], true, &[(1.0, "3 mm")]), (json!("history-differs"), 1));
+        assert_eq!(decided(&[2.0], false, &[(2.0, "3 mm")]), (json!("history-differs"), 0));
     }
 
     #[test]
