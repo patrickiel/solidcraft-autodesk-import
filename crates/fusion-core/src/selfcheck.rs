@@ -2742,6 +2742,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "circular-pattern-fixed" => ("Circular pattern about a fixed axis", "pattern", "degraded"),
         "thread-fixed" => ("Cosmetic thread without its hand and link", "thread", "degraded"),
         "threads-left-out" => ("Cosmetic thread left out", "thread", "dropped"),
+        "arrangements" => ("Arrange not imported", "feature", "degraded"),
         "derived-base-features" => ("Derived base feature as its stored body", "feature", "degraded"),
         "base-needs-repair" => ("Solid of a base feature needs repair before it can be modelled", "feature", "degraded"),
         "base-feature-empty" => ("Base feature without a body left out", "feature", "dropped"),

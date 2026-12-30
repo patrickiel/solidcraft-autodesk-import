@@ -612,8 +612,8 @@ component stays its solids):
   `left_out` names them by kind. An entry belongs to the component whose item list it ends
   with, not to those whose occurrences it selects: a joint of the root between two parts
   stands in the root's history only. Not passed over, because they change or move bodies:
-  Align, ComponentFromBodies and PasteBodies, which are read; and Arrange and PCB, which are not
-  decided. That the entries passed over change no solid is the self-check's to
+  Align, ComponentFromBodies and PasteBodies, which are read; and PCB, which is not
+  decided. Arrange is passed over (`arrangements`): the occurrences it laid out are placed where the file has them. That the entries passed over change no solid is the self-check's to
   confirm, component by component: a history that needed one does not give the stored
   solids.
 - The user parameters a component's history is given are those its features' parameters

@@ -1103,8 +1103,11 @@ extrudes, fillets and chamfers).
   `Prusawire.2026.R1_Modeled_Belts` 7806.
 - **Align** `359F7902` (63/20) changes bodies: it derives from Move and reaches a body selection
   `9716F783` and body records in 63 of 63 ("Align"). It is not one of these entries. **Arrange**
-  `8ADB24F3` (17/11) is by its class one that moves occurrences; what it selects was not looked
-  at, and it is not passed over. In `3D Label.f3d` it is the last step (18), and the eight bodies the file
+  `8ADB24F3` (19 files) changes no body: it lays occurrences out on a sheet (its text names
+  `MSFNestArrangeAlgorithm`). Its holders each keep a selection `5662F619` with two occurrence paths
+  `2E3AC990`, one more a plane `5A1BF548`; none keeps a body selection `9716F783`, and no body
+  record of the 19 files names an Arrange. The components it makes ("Arrange1", "Envelope1(Qty: 1)") hold no
+  body. In `3D Label.f3d` it is the last step (18), and the eight bodies the file
   keeps of its component are those of step 17, in the same place.
 - No entry of the feature lists is named "Rigid Group": the class of one is not known.
 - **Confirmed on stored solids**: components that list such an entry beside features that are
@@ -7562,7 +7565,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    name and for a component's name where the backward search fails (447); the occurrences
    of another design in stream versions 2 to 4 (797 occurrences not read); a `BulkStream.dat` above 512 MiB (one design:
    the archive reader's limit). What a joint holds (its kind, limits, offsets) is not decoded ("Entries that make no geometry"),
-   nor what Arrange `8ADB24F3` moves and what the PCB feature `B0EEF272` does in its component.
+   nor what the PCB feature `B0EEF272` does in its component.
 4. The history ("The history": the feature list, the parameters, a sketch's placement,
    points, lines, circles, arcs, splines and ellipses, an extrude's operation (new body, join, cut), sides,
    direction, start, extents, distance with its sign, the symmetric measure, a revolve's operation,

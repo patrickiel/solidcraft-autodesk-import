@@ -197,7 +197,7 @@ const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 39] = [
+const NEUTRAL: [(&str, &str); 40] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
@@ -222,6 +222,8 @@ const NEUTRAL: [(&str, &str); 39] = [
     ("85B1FC69", "component-copies"),
     ("EBCDE6CC", "component-copies"),
     ("71BBEDD5", "component-copies"),
+    // Arrange: lays occurrences out on a sheet
+    ("8ADB24F3", "arrangements"),
     // what holds occurrences to each other: counted for the design ([`joints`])
     (JOINTS[0], ""),
     (JOINTS[1], ""),
@@ -19985,6 +19987,7 @@ pub(crate) fn joined(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
 
 /// [`joined`] of the features `list`.
 fn taken_whole(design: &Design, list: &[u64]) -> BTreeSet<u64> {
+            "arrangements" => "the timeline's Arrange features are not imported: each occurrence they laid out is placed where the file has it, and is not laid out again",
     // a loft's join is not counted: none has been compared with its stored solids
     let used = list.iter().filter(|f| design.group(**f) != LOFT).filter_map(|&f| match sweep(design, f) {
         Some((1, Some(acts))) => Some(acts.used),
@@ -20339,8 +20342,8 @@ mod tests {
 
     #[test]
     fn what_changes_bodies_or_is_not_decided_is_not_passed_over() {
-        // Align, ComponentFromBodies, PasteBodies, RemoveBody, Move, Convert Mesh; Arrange, PCB
-        for group in ["359F7902", MOVER, "BA3059E4", "4A782808", "64E40C8E", "62B85DC3", "8ADB24F3", "B0EEF272"] {
+        // Align, ComponentFromBodies, PasteBodies, RemoveBody, Move, Convert Mesh; PCB
+        for group in ["359F7902", MOVER, "BA3059E4", "4A782808", "64E40C8E", "62B85DC3", "B0EEF272"] {
             assert!(NEUTRAL.iter().all(|n| n.0 != group), "{group}");
         }
         // every entry is there once and has a name
