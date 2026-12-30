@@ -958,7 +958,8 @@ The points are then converted into the frame of the SolidCraft sketch. No region
     the walls' ends and that plane lies material (a join) or air (a cut), so the body is the
     same: `DDR Connector.ipt` `Extrusion11`, `Hexagonal_Shell.ipt`, `Generator.ipt`,
     `Carburetor Housing.ipt`. Of 89 parts with a stand-in (215 with their copies) 6 (11) more are EXACT and one within
-    the tolerance, none is lost. Not the same where regions of one profile end at heights with
+    the tolerance, none is lost. `body.ipt` (dodo099 Transit-Mk1-3D) takes SolidCraft
+    more than 300 s with it (TIMEOUT); its history differed before and does alone. Not the same where regions of one profile end at heights with
     something else between (`Fabrication Control Panel Support.ipt` `Extrusion3`: one extrude
     for each region would do);
   - else (the walls are not read) through all plus loss `extrude-extent` (degraded), "NAME
