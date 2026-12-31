@@ -116,7 +116,8 @@ What the check holds, by the first message of a file (counted on run 16: 224 fil
    sampled on 0.72.1, nearly all SolidCraft's (`docs/fusion/REFUSALS.md`); the sets of a refused fillet
    are asked for as one feature now, one more whole file. The hollow edges first and the chains off, asked
    of the refused blends of 71 files, free no component; the words "wall" and "other" are SolidCraft's too.
-   Not looked at: full round and face fillets as substitutes.
+   Nor does the same blend given by its faces, as a full round or as a variable fillet of one radius (49 fillets of
+   48 files, `tools/fusion_blend_forms.py`): nothing left to try here before a newer SolidCraft.
 2. A base solid that "needs repair": read since run 16 (10 of the 25 files looked at are whole
    histories now, 9 fully imported). Up to 81 more files may hold such a refusal behind another
    component's message; the next full run shows them. Left: a later feature SolidCraft refuses because

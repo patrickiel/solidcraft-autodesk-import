@@ -76,6 +76,34 @@ of `Air_Quality_Sensor_Assembly.f3z`; the step may not be that fillet's alone).
 Two picks of `CableTunnel` in `TinyEngineerBellButton.f3d` Fillet1 and one of `Chair` in `TinyEngineer.f3d`
 Fillet3 lie on no edge of our body (not explained; neither file keeps the step).
 
+**Asked for by its faces** (0.72.1, `tools/fusion_blend_forms.py`): the same blend of the same radius in
+SolidCraft's other forms, on our body before it. 49 fillets of 48 files, each refused as read. **None
+builds the file's solid in a form the importer does not ask for already.**
+
+| Form | Builds, of 49 | |
+|---|---|---|
+| `between_faces`, the two faces beside each pick, one after the other | 1 | `side_skirt_a_300_x2.f3d` Fillet1, which its chain off builds too; 1 not asked (a face without a name) |
+| `faces`, where the picks are the whole border of faces | 0 of 7 | the other 42 have no such face |
+| `type: full_round` | none to ask | it needs a flat face 2 r wide between two parallel picks: 26 have no parallel picks on a flat face, in 23 the face is of another width (nearest: 12 mm against 11.98, `OpenEarable ExG Earplugs.f3d` Fillet11) |
+| `variable` with the radius at both ends, chain on and off; `spline` | 0 | |
+
+- Why: `between_faces` and `faces` only choose edges. `between_faces` is saved as `edges` with
+  `tangent_chain: false`, the same feature. Each of the 287 pairs of faces alone, on the body before the fillet:
+  164 build by their edges and 165 by their faces, the same volumes; the one more is a pick 0.53 mm off its edge
+  (`LeMond Promaster.f3d` Fillet2, whose whole fillet is refused all the same). In 43 of the 49 at least one pair is refused alone already, before any other changes the body.
+- The one form that rolls a ball between two faces that need not meet is `surface.fillet`. It takes a
+  surface and a solid's face, leaves the solid as it was and the round as a body of its own: features
+  and bodies the designer never made, so not a way for the importer. Tried on the pairs of four of the fillets
+  with a copy of one face: on `pin.f3d` and `finger shim v4.f3d` every pair is refused too; on
+  `[a]_belt_clamp_x2.f3d` and `handle_a_x2.f3d` some give a round, others are refused.
+- Not asked, 20 of the 68 files with such a message (one file for each set of copies): 15 have an earlier
+  feature SolidCraft refuses; `door_hinge_x4.f3d` and `TinyEngineerHalloween.f3d` no longer get the message; in
+  `Four Button Module.f3d` a pattern repeats the fillet; `Splad v25.f3z` Fillet1 is of two bodies (its refused pair by hand:
+  the same by the faces); in `TinyEngineer.f3d` a pick lies 4 mm off. In a file with several refused components one was asked.
+- On a new SolidCraft: `python3 tools/fusion_blend_forms.py FILE` on `pin.f3d`, `finger shim v4.f3d`,
+  `chain_anchor_igus.f3d`, `prop plate.f3d` and `handle_a_x2.f3d`; "THE FILE'S SOLID" on a line other than the edges'
+  is a new way.
+
 ## To see a case again
 
     solidcraft-cli eval docs/fusion/refusals/NAME.json --quiet

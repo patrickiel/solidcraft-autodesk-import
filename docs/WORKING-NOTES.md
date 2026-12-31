@@ -332,8 +332,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - A new `solid.fillet` without `turn` is `turn: "auto"` (the command list still says mitre); a
     document's fillet without `turn` is built mitred. The script writes `turn: "mitre"` (MAPPING
     "Fillet").
-  - SolidCraft has no full round, but a fillet of both edges of a flat face with the radius that
-    touches the sides too is one: accepted as one fillet and as two, one cylinder, the face gone
+  - A fillet of both edges of a flat face with the radius that
+    touches the sides too is a full round: accepted as one fillet and as two, one cylinder, the face gone
     (own bars, volumes as calculated: sides at right angles, 135° both, one of each). The flat
     end of a wall between two cylinders of one axis takes it as well (two half rings).
   - **The other kinds of a fillet** stand in a document's `style`, beside `radius`: `{"type":
@@ -344,7 +344,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     There is no tangency weight: on an edge of 90°, 10 mm, `constant`, `curvature` and `two_distance`
     10/10 all take off 0.2146018 · R², the circle's (the same on 0.72.1).
   - `type: full_round` (0.72.1) takes three flat faces in order, the outer two parallel; no
-    cylinder and no slanted side.
+    cylinder and no slanted side. It has no radius of its own and is saved with its three `faces`.
+  - `between_faces` and `faces` of `solid.fillet` (0.72.1) only choose edges: the ones two adjacent
+    faces share, saved as `edges` with `tangent_chain: false`, or the border of each face, saved as
+    `faces`. They build and refuse what the edges do (docs/fusion/REFUSALS.md "Asked for by its faces").
   - A `variable` fillet of all edges of a closed tangent loop fails. The straight edges of a slot's outline
     first (constant, `tangent_chain: false`) and then one `variable` fillet for each arc
     builds; the arcs first and then the lines fails (`trim_leaks`).
