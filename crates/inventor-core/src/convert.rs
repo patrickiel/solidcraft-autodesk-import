@@ -612,6 +612,9 @@ pub(crate) struct Converter<'a> {
     seams: Vec<[V3; 2]>,
     /// Every name given to a body so far.
     body_names_used: HashSet<String>,
+    /// The names of the bodies here that are together one body of the part, which a step made
+    /// in several pieces.
+    body_pieces: HashMap<u32, Vec<String>>,
     /// The body nodes that the features so far (carried over or not) name or bring in.
     bodies_seen: HashSet<u32>,
     /// The body nodes that a step has made under a name (in `body_names` or not).
@@ -1428,6 +1431,7 @@ impl<'a> Converter<'a> {
             body_names: HashMap::new(),
             seams: Vec::new(),
             body_names_used: HashSet::new(),
+            body_pieces: HashMap::new(),
             flange_ties: HashMap::new(),
             sheets: HashMap::new(),
             inner_length: HashSet::new(),
@@ -7161,6 +7165,15 @@ impl<'a> Converter<'a> {
                     }
                     if one_piece {
                         self.body_names.insert(*body, given.clone());
+                    } else if let Some(pieces) = self.pieces_added(number).filter(|&n| n > 1) {
+                        // the names SolidCraft gives them
+                        let all: Vec<String> = std::iter::once(given.clone())
+                            .chain((2..=pieces).map(|k| format!("{given} ({k})")))
+                            .collect();
+                        if all[1..].iter().all(|n| !self.body_names_used.contains(n)) {
+                            self.body_names_used.extend(all[1..].iter().cloned());
+                            self.body_pieces.insert(*body, all);
+                        }
                     }
                     self.out.bodies.entry(step.clone()).or_default().makes = Some(given);
                 }
@@ -7179,6 +7192,14 @@ impl<'a> Converter<'a> {
         if copied && only && joins {
             self.worked_on.extend(named.iter().map(|&b| (b, number)));
             return;
+        }
+        if let [body] = named[..] {
+            if let Some(pieces) = self.pieces_of(body, number) {
+                for (step, _) in &steps {
+                    self.out.bodies.entry(step.clone()).or_default().works_on = pieces.clone();
+                }
+                return;
+            }
         }
         match self.names_known(&named) {
             Some(names) => {
@@ -7211,6 +7232,24 @@ impl<'a> Converter<'a> {
                 "feature-bodies",
             ),
         }
+    }
+
+    /// The names here of the pieces of `body`, which was made in several, for the feature at
+    /// `number` that works on it: known while the stored solid's history shows a body in that
+    /// many pieces before the feature's step. A step that changes how many there are ends it.
+    fn pieces_of(&mut self, body: u32, number: u32) -> Option<Vec<String>> {
+        let pieces = self.body_pieces.remove(&body)?;
+        let index = self.m.get(number)?.index?;
+        let around = (self.around)(index).ok()?;
+        let count = |solids: &[Solid]| solids.iter().filter(|s| s.solids.len() == pieces.len()).count();
+        let (before, after) = (count(&around.before), count(&around.after));
+        if before == 0 {
+            return None;
+        }
+        if after == before {
+            self.body_pieces.insert(body, pieces.clone());
+        }
+        Some(pieces)
     }
 
     /// The names of `bodies` here; none when one of them has none that stands for all of it.
