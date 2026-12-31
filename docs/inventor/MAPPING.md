@@ -1736,14 +1736,16 @@ starts*, below, says; a revolved cut never.
   `"counterbore"` too; a blind one has as `depth` the sum of its depth and the spotface's
   (`d2 + d6`), because Inventor counts it from the floor and SolidCraft from the start.
 - extent 5 → no `depth`; extent 1 → `depth` = the depth parameter's name; extent 7 with a plane
-  across the axis in front of the start → `to: [x, y, z]`, the point where the axis of the
+  across the axis → `to: [x, y, z]`, the point where the axis of the
   first centre meets that plane (SolidCraft ends every hole of the feature in the plane
   through that point across the axis), plus loss `hole-extent` (degraded: the plane is not
-  referred to, only a point of it). A plane that does not lie across the axis, any other
-  extent: `feature-error`. Extent 7 with a face in place of the plane:
+  referred to, only a point of it). The hole runs to the side the plane or face lies on,
+  whatever property 17 says; for one that does not lie across the axis, to the side where the
+  walls of its own step are, the side of property 17 asked first. Any other extent:
+  `feature-error`. Extent 7 with a face in place of the plane, or a slanted plane:
   - the face is flat and lies across the axis (found by its ids on the bodies the file had
     just before the hole) → `to` as for a plane.
-  - any other face (slanted, round, several planes, not found there): Inventor's cylinder ends
+  - any other face or plane (slanted, round, several planes, not found there): Inventor's cylinder ends
     on the face, a SolidCraft hole `to` a point on it is cut flat there or drilled on to the
     far side of the bore. The hole ends flat in the air behind the face instead, which is the
     same body: `wall` = the farthest edge point of the round walls of the bore's radius about

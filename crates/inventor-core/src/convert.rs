@@ -16596,7 +16596,7 @@ impl<'a> Converter<'a> {
 
         let (normal, centres, points, flats) = placed;
         let along = flag(17);
-        let direction = if along { normal } else { mul(normal, -1.0) };
+        let mut direction = if along { normal } else { mul(normal, -1.0) };
         if both && (kind != Some(0) || enum_value(9, n::EXTENT) != Some(5)) {
             return Err(
                 "it runs both ways from its plane, which is understood only for a plain hole \
@@ -16624,16 +16624,6 @@ impl<'a> Converter<'a> {
         };
         // it ends at a face that does not lie across it: behind that face, in the air
         let mut past = false;
-        // the point of the first axis in a plane across it
-        let level = |point: V3, across: V3, what: &str| {
-            let depth = dot(sub(point, start), direction);
-            if dot(across, direction).abs() < 1.0 - 1e-9 || depth < 1e-6 {
-                return Err(format!(
-                    "{what} it ends at does not lie across its axis in front of it"
-                ));
-            }
-            Ok(add(start, mul(direction, depth)))
-        };
         let (end, tip_angle) = match enum_value(9, n::EXTENT) {
             Some(5) => (HoleEnd::Through, None),
             Some(1) => {
@@ -16647,30 +16637,39 @@ impl<'a> Converter<'a> {
                 (HoleEnd::Depth(depth), blind(6).transpose()?)
             }
             Some(7) => {
-                let to = match self.prop(properties, 13, n::PLANE).map(|r| &r.body) {
+                let (point, across) = match self.prop(properties, 13, n::PLANE).map(|r| &r.body) {
                     Some(Body::Plane {
                         origin,
                         dir_u,
                         dir_v,
-                    }) => {
-                        let across = unit(cross(*dir_u, *dir_v))?;
-                        level(mul(*origin, 10.0), across, "the plane")?
-                    }
+                    }) => (mul(*origin, 10.0), Some(unit(cross(*dir_u, *dir_v))?)),
                     _ if m.type_of(at(14)) == Some(n::FACE_ITEM) => {
                         match self.hole_end_plane(number, at(14)) {
-                            Some((point, normal))
-                                if dot(normal, direction).abs() > 1.0 - 1e-9 =>
-                            {
-                                level(point, normal, "the face")?
-                            }
-                            _ => {
-                                past = true;
-                                let deep = self.hole_past(number, &centres, direction, bore)?;
-                                add(start, mul(direction, deep))
-                            }
+                            Some((point, normal)) => (point, Some(normal)),
+                            None => (start, None),
                         }
                     }
                     _ => return Err("the plane it ends at could not be read".into()),
+                };
+                let depth = dot(sub(point, start), direction);
+                let to = if across.is_some_and(|n| dot(n, direction).abs() > 1.0 - 1e-9)
+                    && depth.abs() > 1e-6
+                {
+                    // the hole runs to where it ends, whatever its flag says
+                    direction = mul(direction, depth.signum());
+                    add(start, mul(direction, depth.abs()))
+                } else {
+                    past = true;
+                    let deep = match self.hole_past(number, &centres, direction, bore) {
+                        Ok(deep) => deep,
+                        Err(why) => {
+                            let back = mul(direction, -1.0);
+                            let deep = self.hole_past(number, &centres, back, bore).map_err(|_| why)?;
+                            direction = back;
+                            deep
+                        }
+                    };
+                    add(start, mul(direction, deep))
                 };
                 let tip = if past { None } else { blind(6).transpose()? };
                 (HoleEnd::To(vec3(to)), tip)

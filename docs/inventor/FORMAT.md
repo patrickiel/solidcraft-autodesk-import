@@ -2151,7 +2151,7 @@ distances are close to the parameter but not equal (`screw.ipt`: 0.12695 and 0.1
 | 14 | with extent 7 in place of 13: a face item `509fb5cc` ("Faces that a feature refers to"), the face where the hole ends |
 | 15 | with extent 7: a `3d8924fd` (not decoded) |
 | 16 | direction `ce52df40`: equal to the normal of the transform (8) in all 1588 holes |
-| 17 | boolean *flip*: false = the hole runs **against** that normal, true = along it |
+| 17 | boolean *flip*: false = the hole runs **against** that normal, true = along it. With extent 7 the end decides: the hole runs towards the plane or face, also against this flag (`guide_attache.ipt` `Perçage1`, `FAB-P0029- Filter Cube Support-Upper.ipt` `M6CBore2`, `Lensagon1.2x-XT66P2M.ipt` `Hole2`) |
 | 19, 24 | `d83ef271`, `0e6870ae` as in other features |
 | 20 | parameter: depth of the thread, missing in 65 holes |
 | 21 | placement `7256922c`, when there are no centres (below) |
