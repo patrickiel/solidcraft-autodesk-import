@@ -914,7 +914,9 @@ The sketch driven pattern `a37b053c` has the same shape (*A copy at each point o
 
 Header AS; u32; list (kind 2, empty); u32 0; list (kind 2) of references `features`: the
 repeated entries (features, also mirrors, other patterns, work planes and work points; empty
-in a pattern of whole solids, below). Then six references `head`: transform
+in a pattern of whole solids, below). An entry may be one that only holds features (*Node order*
+above), as in a mirror: `Flange1` `c3dddc08` in `Mirror2` of `USB Module.ipt` stands for its Plate
+and its Bend. Then six references `head`: transform
 `90874d18`, `8d6ef0be`, `bb1dd5df`, a boolean (circular) or none (rectangular), `99684a5a`,
 `d83ef271`. Then one byte (0; 1 in one variant that stores no flags, not understood), then
 references to the end of the node, `tail`. Newer releases put six or more empty references
@@ -1549,11 +1551,24 @@ no note in property 6.
 - A plate that runs on past the bend's start loses everything up to its end (27.2 mm of `Plate1` for
   `Bend3` of `Sheet Metal Reference.ipt`), or up to the first cut across it (`Bend3` of `Channel -
   Cover.ipt`: 2.92 mm, up to `Cut1`).
+- **Two parallel plates** are joined by an S: arc, straight piece, arc, four cylinders in one step
+  (`Bend3` to `Bend6` of `Motherboard Support.ipt`, `Bend4` of `Bottom Bracket.ipt`). The note
+  `797737b1` then has the centre of **one** of the two arcs and, as its arc middle, a point always
+  0.5 rad round from the plate towards the other one: no measure of the bend. With the step from
+  one centre to the other, `dw` along the plate and `dn` along its outer side, both arcs turn
+  φ = atan2(dw, dn) − acos((2r + t) / |d|). `Motherboard Support` 35.37°, the stored cylinders 35.3;
+  `Bottom Bracket` 60°, |d| = 2r + t and no straight piece.
+- **Plates of two widths**: where their sides are square to the bend, it is as wide as what both
+  share and has no reliefs (`Motherboard Support` 8 and 6 mm; `Bend5` of `endcapOptionLeft.ipt`,
+  0.134 mm of difference). Where a plate's side is slanted, the bend's side is a spline surface
+  tangent to the sides of both plates, its shift along the bend about a cubic in the angle:
+  `Bend1` of `USB Module.ipt` (1.5136 to 1.4634 cm over 30°, the cubic within 1e-5), `Bend1` of
+  `Graphic Card Sheetmetal.ipt` (8 and 7 mm over 90°, off by up to 0.011).
 - Open: a narrow bend on a wide plate gets **reliefs** (`Bend3` of `Channel - Cover.ipt`: 11.06 mm³
-  for the 14.89 of the bend alone; `Bend2` to `Bend4` of `Case Top.ipt`); plates of two widths
-  (`Bend5` of `endcapOptionLeft.ipt`); **two parallel plates** joined by an S of two bends (`Bend3`
-  to `Bend6` of `Motherboard Support.ipt`, four cylinders in one step); `Bend3` and `Bend4` of
-  `Lower Mount.ipt` leave 2.1 mm³ more each and a face that is no plane or cylinder.
+  for the 14.89 of the bend alone; `Bend2` to `Bend4` of `Case Top.ipt`); `Bend3` and `Bend4` of
+  `Lower Mount.ipt` leave 2.1 mm³ more each and a face that is no plane or cylinder; `Bend3` of
+  `Drag Lever Spring Arm.ipt`, whose arc middle is not at 0.5 rad; `Bend3` to `Bend5` of
+  `endcapOptionLeft.ipt` (0.2 % too much volume in all).
 
 **Sheet metal fold** (class `e8ff374c`, `Fold`): a sheet bent at a drawn line, 15 properties, one
 layout in 2014 to 2026. Newer releases have one more word `ffffffff` in the nodes.

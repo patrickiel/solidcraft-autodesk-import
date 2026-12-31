@@ -1235,8 +1235,15 @@ start, then a join (`NAME`) of the ring between the two radii with what a plate 
   both sides. How far a plate runs past the start or ends before it is taken from the extrudes as
   built here: the end next to the bend's start on the side the plate covers, or the wall of a cut
   before it. Where no end is found, the corner between the two outer sides is cut.
-- Not carried over (`feature-error`): an earlier feature lost; ends not found (two parallel plates);
-  plates not equally wide at the bend. Reliefs are not made: the comparison refuses such a part.
+- Two parallel plates lying apart: one join of an S, arc, straight piece and arc, between the end
+  the note's centre belongs to and the nearest end of the other plate that faces the other way.
+- The bend is as wide as what both plates share. The slanted side of a bend between two widths is
+  a spline surface SolidCraft has no command for: it is left straight, and the comparison decides.
+- Not carried over (`feature-error`): an earlier feature lost; ends not found. Reliefs are not
+  made: the comparison refuses such a part.
+- `Motherboard Support.ipt` stops at `Cut2`, across the bends: SolidCraft does not unfold a sheet made
+  by `sheet.flange` that a plain extrude was joined to; with its first plate as an extrude too,
+  `sheet.recognize` refuses it ("a flange on a flange in a hole runs 1.015 mm past the hole's edge").
 
 **Sheet metal fold** (FORMAT.md "Sheet metal fold") → `sheet.fold` at the drawn line (`sketch` and
 `curve`; its two points where the line is projected), with the parameters of its angle and radius
@@ -2257,6 +2264,9 @@ mirror would need the names of both pieces): it stays a body of its own, which t
 SolidCraft can refuse a pattern whose copies now join the body (`feature-refused`, "no radial
 sector of the edge takes the new edge use": `2-2-2 Habonim Man BW-BW-BW.ipt`
 `Circular Pattern2`).
+
+*A source that only holds features* (a Flange: its plate and its bend) stands for those features,
+in a mirror and in a pattern.
 
 *A source that makes no geometry* (owner's decision, 2026-11-21). A source of a mirror or a
 pattern that is an entry the converter sets aside as leaving the body as it is (suppressed,

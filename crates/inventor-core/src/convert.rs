@@ -14689,11 +14689,36 @@ impl<'a> Converter<'a> {
         Ok(PatternSolids { bodies, join: !own })
     }
 
+    /// `features` with the features of an entry that only holds some (a Flange: its plate and
+    /// its bend) in its place, in their order.
+    fn members(&self, features: &[u32]) -> Vec<u32> {
+        let made = |h: u32| {
+            let body = self.m.get(h).map(|r| &r.body);
+            matches!(
+                body,
+                Some(Body::Feature { .. } | Body::Pattern { .. } | Body::Mirror { .. })
+            )
+        };
+        let mut out = Vec::new();
+        for &f in features {
+            let holder = self.m.type_of(f).is_some_and(|t| n::HOLDERS.contains(&t));
+            let held: Vec<u32> = match self.tree.get(&f) {
+                Some((_, held)) if holder => held.iter().copied().filter(|&h| made(h)).collect(),
+                _ => Vec::new(),
+            };
+            if held.is_empty() {
+                out.push(f);
+            }
+            out.extend(held);
+        }
+        out
+    }
+
     /// The steps a pattern repeats; a source that makes no geometry is named and left out.
     fn pattern_sources(&mut self, features: &[u32], name: &str) -> R<Vec<String>> {
         let mut sources = Vec::new();
         let mut aside = Vec::new();
-        for &f in features {
+        for f in self.members(features) {
             match self.made.get(&f) {
                 Some(names) if !names.is_empty() => sources.extend(names.iter().cloned()),
                 // a source that makes no geometry leaves nothing to repeat (MAPPING.md *Mirror*)
@@ -15878,7 +15903,7 @@ impl<'a> Converter<'a> {
             solids = Some(whole);
         }
         let mut sources = Vec::new();
-        for &f in features {
+        for f in self.members(features) {
             match self.built(f).map(|b| b.name.clone()) {
                 None => {
                     let other = self.name_of(f, "feature ");

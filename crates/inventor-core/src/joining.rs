@@ -41,9 +41,9 @@ pub struct Joint {
     pub corner_box: [V3; 2],
 }
 
-/// The ends of plates of the thickness `thick` that a bend of the inner radius `radius` about
-/// `centre` can start from.
-fn ends(before: &[Solid], centre: V3, radius: f64, thick: f64) -> Vec<End> {
+/// The ends of the plates of the thickness `thick` that run across the plane square to them
+/// through `centre`.
+fn ends(before: &[Solid], centre: V3, thick: f64) -> Vec<End> {
     let mut found: Vec<End> = Vec::new();
     for s in before {
         let straight: Vec<[V3; 2]> = s
@@ -76,15 +76,12 @@ fn ends(before: &[Solid], centre: V3, radius: f64, thick: f64) -> Vec<End> {
                     continue;
                 };
                 let out = mul(v, 1.0 / thick);
-                let end = End {
+                found.push(End {
                     out,
                     axis,
                     at: across(a),
                     span,
-                };
-                if (dot(end.at, out) - radius).abs() < NEAR {
-                    found.push(end);
-                }
+                });
             }
         }
     }
@@ -159,10 +156,15 @@ pub fn joint(
     thick: f64,
 ) -> Result<Joint, String> {
     let towards = unit(sub(middle, centre)).ok_or("its arc could not be read")?;
-    let ends = ends(before, centre, radius, thick);
+    let all = ends(before, centre, thick);
+    // a bend of this radius about this centre can start from these
+    let ends: Vec<&End> = all
+        .iter()
+        .filter(|e| (dot(e.at, e.out) - radius).abs() < NEAR)
+        .collect();
     let mut best: Option<(f64, End, End, [f64; 2])> = None;
     for (i, a) in ends.iter().enumerate() {
-        for b in &ends[i + 1..] {
+        for &b in &ends[i + 1..] {
             if dot(a.axis, b.axis).abs() < 1.0 - 1e-9 {
                 continue;
             }
@@ -177,11 +179,14 @@ pub fn joint(
             let past = [dot(a.at, way(a, b)), dot(b.at, way(b, a))];
             let size = past[0].abs() + past[1].abs();
             if best.as_ref().is_none_or(|b| size < b.0 - NEAR) {
-                best = Some((size, a.clone(), b.clone(), past));
+                best = Some((size, (*a).clone(), b.clone(), past));
             }
         }
     }
     let Some((_, a, b, past)) = best else {
+        if let Some(joint) = offset(drawn, &all, &ends, [centre, towards], radius, thick) {
+            return Ok(joint);
+        }
         return Err("the ends of the two plates it joins were not found".into());
     };
     let ends_at = [
@@ -203,20 +208,21 @@ pub fn joint(
     } else {
         [-b.span[1], -b.span[0]]
     };
-    if (a.span[0] - other[0]).abs() > NEAR || (a.span[1] - other[1]).abs() > NEAR {
-        return Err("the two plates it joins are not equally wide at the bend".into());
-    }
+    // the bend is as wide as what the plates share; each span holds the arc's own plane
+    let shared = common(a.span, other);
     // the profile's plane, with the bend running against the clock from the first plate
     let (a, b, past, span) = if dot(cross(a.out, b.out), a.axis) > 0.0 {
-        (a.clone(), b, past, a.span)
+        (a.clone(), b, past, shared)
     } else {
-        (b, a, [past[1], past[0]], other)
+        let axis_way = dot(a.axis, b.axis) > 0.0;
+        let shared = if axis_way { shared } else { [-shared[1], -shared[0]] };
+        (b, a, [past[1], past[0]], shared)
     };
     let normal = unit(cross(a.out, b.out)).ok_or("its two plates are parallel")?;
     let from = if dot(normal, a.axis) > 0.0 {
-        a.span[0]
+        span[0]
     } else {
-        -a.span[1]
+        -span[1]
     };
     let (x, y) = (a.out, cross(normal, a.out));
     let flat = |v: V3| [dot(v, x), dot(v, y)];
@@ -293,6 +299,142 @@ pub fn joint(
         corner: (corner_only && tip < 10.0 * outer).then(|| (polygon(&corners), inside)),
         corner_box,
     })
+}
+
+/// The joint of two parallel plates that lie apart: two bends the opposite way round, with the
+/// straight piece between them that touches both. The file gives the centre of one bend and the
+/// side of it the other plate is on. None when no such plates are there.
+fn offset(
+    drawn: &Drawn,
+    all: &[End],
+    ends: &[&End],
+    [centre, towards]: [V3; 2],
+    radius: f64,
+    thick: f64,
+) -> Option<Joint> {
+    let reach = 2.0 * radius + thick;
+    let mut best: Option<(f64, V3, &End, &End, V3)> = None;
+    for &b in ends {
+        // out of the plate at the known centre into the bend
+        let Some(way) = unit(sub(towards, mul(b.out, dot(b.out, towards)))) else {
+            continue;
+        };
+        if dot(b.at, way).abs() > NEAR || dot(b.axis, way).abs() > 1e-6 {
+            continue;
+        }
+        for a in all {
+            if dot(a.out, b.out) > -1.0 + 1e-9 || dot(a.axis, b.axis).abs() < 1.0 - 1e-9 {
+                continue;
+            }
+            let other = sub(a.at, mul(a.out, radius));
+            let far = dot(other, way);
+            if far > NEAR
+                && dot(other, other).sqrt() > reach - NEAR
+                && best.as_ref().is_none_or(|b| far < b.0 - NEAR)
+            {
+                best = Some((far, other, a, b, way));
+            }
+        }
+    }
+    let (far, other, a, b, way) = best?;
+    let span = if dot(a.axis, b.axis) > 0.0 {
+        b.span
+    } else {
+        [-b.span[1], -b.span[0]]
+    };
+    let span = common(a.span, span);
+    // seen from the other centre: x to its plate's outer side, y out of that plate
+    let (x, y) = (a.out, mul(way, -1.0));
+    let normal = cross(x, y);
+    let from = if dot(normal, a.axis) > 0.0 {
+        span[0]
+    } else {
+        -span[1]
+    };
+    let d = [-dot(other, x), far];
+    // the straight piece runs `radius` from one centre and `radius` + `thick` from the other
+    let turn = d[1].atan2(d[0]) - (reach / d[0].hypot(d[1])).min(1.0).acos();
+    if turn < 1e-6 {
+        return None;
+    }
+    let n = [turn.cos(), turn.sin()];
+    let outer = radius + thick;
+    let one = |n: V2, r: f64| mul2(n, r);
+    let two = |n: V2, r: f64| add2(d, mul2(n, -r));
+    let flat = [1.0, 0.0];
+    let mut items = Vec::new();
+    for (centre, at) in [([0.0, 0.0], &one as &dyn Fn(V2, f64) -> V2), (d, &two)] {
+        for r in [radius, outer] {
+            items.push(Item::Arc {
+                id: format!("a{}", items.len() + 1),
+                center: Place::At(centre),
+                start: Place::At(at(flat, r)),
+                end: Place::At(at(n, r)),
+                center_at: centre,
+                start_at: at(flat, r),
+                end_at: at(n, r),
+                clockwise: false,
+                construction: false,
+            });
+        }
+    }
+    let mut chain = |points: &[V2]| {
+        for w in points.windows(2) {
+            let id = format!("l{}", items.len() - 3);
+            items.push(line(&id, w[0], w[1]));
+        }
+    };
+    let gap = sub2(two(n, outer), one(n, radius));
+    if gap[0].hypot(gap[1]) > NEAR {
+        chain(&[one(n, radius), two(n, outer)]);
+        chain(&[one(n, outer), two(n, radius)]);
+    }
+    let mut past = Vec::new();
+    let plates = [
+        (add(centre, other), a, y, [one(flat, radius), one(flat, outer)], 1.0),
+        (centre, b, way, [two(flat, radius), two(flat, outer)], -1.0),
+    ];
+    for (centre, end, way, [inner, outer], sign) in plates {
+        let end = End {
+            at: mul(end.out, radius),
+            ..end.clone()
+        };
+        let by = drawn_past(drawn, centre, &end, way, thick).unwrap_or(0.0);
+        let on = |p: V2| add2(p, [0.0, sign * by]);
+        if by < -NEAR {
+            chain(&[inner, on(inner), on(outer), outer]);
+        } else {
+            chain(&[inner, outer]);
+        }
+        if by > NEAR {
+            let c = [inner, outer, on(outer), on(inner)];
+            past.push((polygon(&c), mul2(add2(c[0], c[2]), 0.5)));
+        }
+    }
+    let middle = turn / 2.0;
+    Some(Joint {
+        origin: add(add(centre, other), mul(normal, from)),
+        x,
+        y,
+        normal,
+        length: span[1] - span[0],
+        bend: (
+            items,
+            one([middle.cos(), middle.sin()], radius + thick / 2.0),
+        ),
+        past,
+        corner: None,
+        corner_box: [[0.0; 3]; 2],
+    })
+}
+
+/// What two stretches along one line share.
+fn common(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [a[0].max(b[0]), a[1].min(b[1])]
+}
+
+fn sub2(a: V2, b: V2) -> V2 {
+    [a[0] - b[0], a[1] - b[1]]
 }
 
 fn add2(a: V2, b: V2) -> V2 {
@@ -400,13 +542,40 @@ mod tests {
         assert_eq!(j.bend.0.len(), 8);
     }
 
+    /// `Bend3` of `Motherboard Support.ipt`: two plates of 0.5 mm, 3 mm apart, inner radius 0.5.
     #[test]
-    fn plates_of_two_widths_are_refused() {
+    fn two_parallel_plates_are_joined_by_two_bends_and_a_straight_piece() {
+        let stored = [
+            block([-190.0, -3.5, 87.8], [-163.0, -3.0, 93.8]),
+            block([-159.0, -6.0, 87.8], [-137.0, -5.5, 93.8]),
+        ];
+        let arc = [
+            [-159.0, -5.0, 90.8],
+            [-159.0 - 0.5 * 0.5f64.sin(), -5.0 - 0.5 * 0.5f64.cos(), 90.8],
+        ];
+        let j = joint(&stored, &drawn(&stored), arc, 0.5, 0.5).unwrap();
+        assert!((j.length - 6.0).abs() < 1e-9);
+        assert!(j.past.is_empty());
+        // four arcs, two lines between them, an end at each plate
+        assert_eq!(j.bend.0.len(), 8);
+        let Item::Arc { end_at, .. } = &j.bend.0[1] else {
+            panic!("no arc")
+        };
+        let end = add(j.origin, add(mul(j.x, end_at[0]), mul(j.y, end_at[1])));
+        // the file: -162.421, -3.185
+        assert!((end[0] + 162.421).abs() < 1e-3, "{end:?}");
+        assert!((end[1] + 3.185).abs() < 1e-3, "{end:?}");
+    }
+
+    #[test]
+    fn the_bend_is_as_wide_as_what_two_plates_share() {
         let stored = [
             block([4.8, -9.0, 0.0], [8.8, 2.0, 1.0]),
             block([4.0, 3.0, 2.0], [8.8, 4.0, 7.0]),
         ];
-        let why = joint(&stored, &Drawn::default(), ARC, 1.0, 1.0).unwrap_err();
-        assert!(why.contains("equally wide"), "{why}");
+        let j = joint(&stored, &Drawn::default(), ARC, 1.0, 1.0).unwrap();
+        assert!((j.length - 4.0).abs() < 1e-9);
+        let along = [j.origin[0], j.origin[0] + j.normal[0] * j.length];
+        assert!((along[0].min(along[1]) - 4.8).abs() < 1e-9);
     }
 }
