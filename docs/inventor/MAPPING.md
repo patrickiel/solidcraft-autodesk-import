@@ -759,7 +759,10 @@ done.
 outer loops and holes (FORMAT.md "Loops"). The area meant is: a point belongs to the profile
 when the smallest loop around it (by area) is an outer loop. So outer loops that overlap or
 nest count together, a hole takes away what lies in it, and an outer loop inside a hole is
-material again. A hole whose pieces of curve are also an outer loop of the profile is left
+material again. An outer loop
+inside another one is taken as a hole when every curve of it left a wall in the feature's step
+of the stored history and no other loop runs along those curves ("An outer loop that is a hole
+all the same" there). A hole whose pieces of curve are also an outer loop of the profile is left
 out first: the area in it is chosen too, and the two loops have the same area, so the order
 in the file would decide.
 

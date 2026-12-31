@@ -1082,6 +1082,50 @@ fn cuts_air(bodies: &Bodies, b: &Built, points: &[V2]) -> bool {
         })
 }
 
+/// The `kind` of the name of a face that a curve of the profile swept.
+const SWEPT: u32 = 20;
+
+/// The area inside a polygon.
+fn polygon_area(poly: &[V2]) -> f64 {
+    let next = poly.iter().cycle().skip(1);
+    let twice: f64 = poly.iter().zip(next).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum();
+    twice.abs() / 2.0
+}
+
+/// Which outer loops of a profile are holes: those whose nearest loop around them is an outline
+/// (an outer loop that is no hole itself), where `walled` says that they left walls.
+fn holes_among(outer: &[Vec<V2>], holes: &[Vec<V2>], walled: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..outer.len()).collect();
+    order.sort_by(|&a, &b| polygon_area(&outer[b]).total_cmp(&polygon_area(&outer[a])));
+    let mut found: Vec<usize> = Vec::new();
+    for (n, &i) in order.iter().enumerate() {
+        let within = |other: &[V2]| {
+            polygon_area(other) > polygon_area(&outer[i])
+                && outer[i].iter().all(|&p| in_polygon(other, p))
+        };
+        // the larger ones are decided already
+        let outlines = order[..n].iter().map(|&o| (&outer[o], !found.contains(&o)));
+        let nearest = outlines
+            .chain(holes.iter().map(|h| (h, false)))
+            .filter(|(o, _)| within(o))
+            .min_by(|a, b| polygon_area(a.0).total_cmp(&polygon_area(b.0)));
+        if nearest.is_some_and(|(_, outline)| outline) && walled(i) {
+            found.push(i);
+        }
+    }
+    found
+}
+
+/// Whether a point lies inside a polygon.
+fn in_polygon(poly: &[V2], p: V2) -> bool {
+    let next = poly.iter().cycle().skip(1);
+    let crossed = poly.iter().zip(next).filter(|(a, b)| {
+        (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+    });
+    crossed.count() % 2 == 1
+}
+
 /// A loop of a profile as a polygon, when its pieces join.
 fn polygon(pieces: &[Piece]) -> R<Vec<V2>> {
     let mut poly: Vec<V2> = Vec::new();
@@ -13552,6 +13596,8 @@ impl<'a> Converter<'a> {
             .filter_map(|l| Some((*l, regions::loop_area(st.outlines.get(l)?))))
             .collect();
         let way: f64 = outlines.values().sum();
+        // the outer loops drawn in the sketch: the place in `loops` and the curves of each
+        let mut outlines_of: Vec<(usize, Vec<u32>)> = Vec::new();
         let mut at = 0;
         for &(_, items) in bounds {
             for &l in items {
@@ -13585,6 +13631,7 @@ impl<'a> Converter<'a> {
                 }
                 let (pieces, poly) = self.profile_loop(st, items, &mut b.pieces, "profile")?;
                 if *outer {
+                    outlines_of.push((loops.len(), key.iter().map(|k| k.0).collect()));
                     b.outer.push(poly);
                 } else {
                     b.holes.push(poly);
@@ -13601,6 +13648,8 @@ impl<'a> Converter<'a> {
         if b.outer.is_empty() {
             return Err("its profile has no outer loop".into());
         }
+        let used: Vec<u32> = seen.iter().flat_map(|(k, _)| k.iter().map(|c| c.0)).collect();
+        self.outlines_that_are_holes(&outlines_of, &used, &mut loops, b);
         let curves: Vec<Shape> = st.shapes.iter().map(|(_, shape)| shape.clone()).collect();
         let (picks, slivers) = regions::picks_and_slivers(&curves, &loops)
             .map_err(|why| format!("{why} (sketch {})", st.name))?;
@@ -13610,6 +13659,54 @@ impl<'a> Converter<'a> {
             .into_iter()
             .map(|p| st.at(p[0] / 10.0, p[1] / 10.0))
             .collect())
+    }
+
+    /// Turns an outer loop that lies inside another one into a hole when every curve of it
+    /// left a wall in the feature's own step: were the area in it part of the profile, the
+    /// walls would lie inside the material and not be there. `outlines` are the places in
+    /// `loops` and the curves of `b.outer`, `used` the curves of all loops of the profile.
+    /// Docs: FORMAT.md "Loops".
+    fn outlines_that_are_holes(
+        &self,
+        outlines: &[(usize, Vec<u32>)],
+        used: &[u32],
+        loops: &mut [regions::Loop],
+        b: &mut Built,
+    ) {
+        if outlines.len() < 2 || outlines.len() != b.outer.len() {
+            return;
+        }
+        // nothing to ask the stored history for
+        if holes_among(&b.outer, &b.holes, |_| true).is_empty() {
+            return;
+        }
+        let Some(index) = self.current.and_then(|f| self.m.index_of(f)) else {
+            return;
+        };
+        let around = self.around_of(index);
+        let Ok(around) = &*around else {
+            return;
+        };
+        let walls: HashSet<u32> = around
+            .after
+            .iter()
+            .flat_map(|s| s.faces.iter().flat_map(|f| &f.made))
+            .filter(|name| name.kind == SWEPT && matches!(name.makers[..], [(i, _)] if i == index))
+            .map(|name| name.entity)
+            .collect();
+        // a curve another loop runs along too can owe its wall to that one
+        let alone = |curve: &u32| used.iter().filter(|&u| u == curve).count() == 1;
+        let walled = |i: usize| {
+            let curves = &outlines[i].1;
+            !curves.is_empty() && curves.iter().all(|c| walls.contains(c) && alone(c))
+        };
+        let mut holes = holes_among(&b.outer, &b.holes, walled);
+        holes.sort_unstable();
+        for i in holes.into_iter().rev() {
+            loops[outlines[i].0].outer = false;
+            let hole = b.outer.remove(i);
+            b.holes.push(hole);
+        }
     }
 
     /// Refuses a fillet or chamfer of a surface's edges (`edges`: what names them): one of
@@ -18271,6 +18368,20 @@ mod tests {
         assert!(!unknown_after(&HashSet::from([index]), HashMap::new()));
         let idle = HashMap::from([(index, "why".to_string())]);
         assert!(!unknown_after(&HashSet::new(), idle));
+    }
+
+    /// An outline inside an outline is a hole when it left walls, one inside that hole is
+    /// material again, and one that lies in a hole of the file stays an outline.
+    #[test]
+    fn an_outline_that_left_walls_inside_another_is_a_hole() {
+        let square = |x: f64, half: f64| {
+            vec![[x - half, -half], [x + half, -half], [x + half, half], [x - half, half]]
+        };
+        let outer = [square(0.0, 1.0), square(0.0, 5.0), square(0.0, 3.0), square(20.0, 1.0)];
+        assert_eq!(holes_among(&outer, &[], |_| true), [2]);
+        assert_eq!(holes_among(&outer, &[], |i| i == 0), [0]);
+        assert!(holes_among(&outer, &[], |_| false).is_empty());
+        assert!(holes_among(&outer[..2], &[square(0.0, 2.0)], |_| true).is_empty());
     }
 
     /// A count that is only a reference to a parameter written as a length keeps its number: the
