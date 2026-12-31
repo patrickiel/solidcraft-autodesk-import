@@ -710,6 +710,9 @@ pub struct Reference {
     /// The separate pieces of the solids ([`brep::Solid::pieces`]): more than `solids` when a
     /// solid's pieces touch only along an edge or at a point. See [`oracle::verdict`].
     pub pieces: usize,
+    /// Faces of the stored solid left out because they lie inside its material
+    /// ([`brep::Solid::walls`]).
+    pub walls: usize,
     /// How far the STEP may be from the true part (`tolerance.mm`: the larger of the faces'
     /// fit tolerance and the gaps of tolerant vertices and edges); all 0 when it is exact. See
     /// [`oracle::verdict`].
@@ -730,6 +733,7 @@ impl Reference {
             solids: solid.solids.len(),
             faces: solid.solids.iter().map(Vec::len).sum(),
             pieces: solid.pieces(),
+            walls: solid.walls,
             tolerance: oracle::Tolerance::of(solid),
         }
     }

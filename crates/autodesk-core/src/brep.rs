@@ -945,6 +945,9 @@ pub struct Solid {
     /// Bodies in the stream that are not solids of the part (surfaces, construction bodies):
     /// they are left out.
     pub other_bodies: usize,
+    /// Faces left out because they lie inside the material of a solid and bound nothing
+    /// ([`Reader::inner_walls`]).
+    pub walls: usize,
     /// The largest tolerance (mm) of the tolerant vertices and edges used: how far an edge may
     /// end from its vertex or run from its faces. 0 when the model has none.
     pub gap: f64,
@@ -1915,10 +1918,29 @@ struct Reader<'a> {
     edge_gaps: Vec<f64>,
     /// Whether a body that is not closed is taken as its open shells ([`Bodies::read_open`]).
     open: bool,
+    /// The faces inside the material of the body being read, and their coedges: passed over
+    /// ([`Reader::inner_walls`]).
+    walls: HashSet<usize>,
+    wall_uses: HashSet<usize>,
+}
+
+/// What a face record says beside its attributes.
+struct FaceRecord {
+    next: Option<usize>,
+    first_loop: Option<usize>,
+    subshell: Option<usize>,
+    surface: Option<usize>,
+    reversed: bool,
+    two_sided: bool,
+    /// The flag that only a face with `two_sided` has.
+    inside: bool,
 }
 
 /// A step that could not be done; the reason is already in `Reader::reasons`.
 struct Stop;
+
+/// The most uses of one edge that are paired ([`Reader::wedge`]).
+const RING: usize = 64;
 
 const MM: f64 = layouts::SOLID_MM_PER_UNIT;
 
@@ -2800,24 +2822,38 @@ impl<'a> Reader<'a> {
         matches!(curve(), Ok(Some(_)))
     }
 
-    /// For coedge `at` (read as `c`) on an edge where the body touches itself, so that four
-    /// faces meet there: which of the two edges written for it this use belongs to, named
-    /// by a coedge number (docs/inventor/FORMAT.md "Edges where the body touches itself"). The
-    /// partners form a ring of four that goes round the edge with alternating senses; the
-    /// material lies between a reversed coedge and its partner, a gap between a forward
+    /// The coedge after `partner` in the ring round its edge, inner walls passed over.
+    fn mate(&mut self, partner: Option<usize>) -> Result<Option<usize>, Stop> {
+        let mut at = partner;
+        for _ in 0..=self.wall_uses.len() {
+            match at {
+                Some(n) if self.wall_uses.contains(&n) => at = self.coedge(n)?.partner,
+                _ => return Ok(at),
+            }
+        }
+        Ok(None)
+    }
+
+    /// For coedge `at` (read as `c`) on an edge where the body touches itself, so that more
+    /// than two faces meet there: which of the edges written for it this use belongs to,
+    /// named by a coedge number (docs/inventor/FORMAT.md "Edges where the body touches
+    /// itself"). The partners form a ring that goes round the edge with alternating senses;
+    /// the material lies between a reversed coedge and its partner, a gap between a forward
     /// one and its partner. The two faces of a piece of material share an edge, unless one
     /// loop holds both sides of a gap: then the faces on either side of each gap do, so
     /// that the loop runs there and back along one edge and not along two that enclose
-    /// nothing. `None` for any other ring.
+    /// nothing. In a ring of four whose senses do not alternate, a loop that runs there and
+    /// back along the edge has one edge and the other two faces the other. `None` for any
+    /// other ring.
     fn wedge(&mut self, at: usize, c: &Coedge) -> Result<Option<usize>, Stop> {
         let mut ring = vec![(at, c.reversed, c.owner)];
-        let mut next = c.partner;
+        let mut next = self.mate(c.partner)?;
         loop {
             let Some(n) = next else { return Ok(None) };
             if n == at {
                 break;
             }
-            if ring.len() == 4 {
+            if ring.len() == RING {
                 return Ok(None);
             }
             let k = self.coedge(n)?;
@@ -2825,22 +2861,25 @@ impl<'a> Reader<'a> {
                 return Ok(None);
             }
             ring.push((n, k.reversed, k.owner));
-            next = k.partner;
+            next = self.mate(k.partner)?;
         }
-        if ring.len() != 4 || (0..4).any(|i| ring[i].1 == ring[(i + 1) % 4].1) {
+        let count = ring.len();
+        if count < 4 || count % 2 != 0 {
             return Ok(None);
         }
-        // from a reversed coedge on: material, gap, material, gap; `at` is then at `place`
-        let place = if c.reversed { 0 } else { 1 };
-        ring.rotate_right(place);
-        let across_gap = ring[1].2 == ring[2].2 || ring[3].2 == ring[0].2;
+        if (0..count).any(|i| ring[i].1 == ring[(i + 1) % count].1) {
+            // the uses of one loop lie opposite each other: the face goes on across the edge
+            let crossed = count == 4
+                && ring[0].1 != ring[2].1
+                && ring[1].1 != ring[3].1
+                && (0..2).any(|i| ring[i].2.is_some() && ring[i].2 == ring[i + 2].2);
+            let reversed = if c.reversed { 0 } else { 2 };
+            return Ok(crossed.then(|| ring[reversed].0));
+        }
+        let across_gap = (0..count).any(|i| !ring[i].1 && ring[i].2 == ring[(i + 1) % count].2);
         // a piece of material is named by its reversed coedge, a gap by its forward one
-        let pair = match (across_gap, place) {
-            (false, _) => 0,
-            (true, 1) => 1,
-            (true, _) => 3,
-        };
-        Ok(Some(ring[pair].0))
+        let own = c.reversed != across_gap;
+        Ok(Some(ring[if own { 0 } else { count - 1 }].0))
     }
 
     /// One loop; `sheet` is set when a coedge on a curve has no partner (a free edge).
@@ -2854,9 +2893,10 @@ impl<'a> Reader<'a> {
             let c = self.coedge(at)?;
             // an edge with a curve separates two faces of a solid
             let mut wedge = None;
-            if let (Some(p), true) = (c.partner, self.has_curve(c.edge)) {
+            let partner = self.mate(c.partner)?;
+            if let (Some(p), true) = (partner, self.has_curve(c.edge)) {
                 let back = self.coedge(p)?;
-                if back.partner != Some(at) {
+                if self.mate(back.partner)? != Some(at) {
                     wedge = self.wedge(at, &c)?;
                     if wedge.is_none() {
                         self.reasons
@@ -2872,7 +2912,7 @@ impl<'a> Reader<'a> {
             match self.edge(c.edge, wedge)? {
                 (Some(i), _) => {
                     edges.push((i, !c.reversed));
-                    if c.partner.is_none() {
+                    if partner.is_none() {
                         *sheet = true;
                     }
                 }
@@ -2892,21 +2932,201 @@ impl<'a> Reader<'a> {
         self.stop("malformed loop (does not close)")
     }
 
-    fn face(&mut self, number: usize, sheet: &mut bool) -> Result<(Face, Option<usize>), Stop> {
-        let (next, first_loop, subshell, surface, reversed, two_sided) =
-            self.decode(number, "face", |f| {
-                let next = f.reference()?;
-                let first_loop = f.reference()?;
+    fn face_record(&mut self, number: usize) -> Result<FaceRecord, Stop> {
+        self.decode(number, "face", |f| {
+            let next = f.reference()?;
+            let first_loop = f.reference()?;
+            f.reference()?;
+            let subshell = f.reference()?;
+            let surface = f.reference()?;
+            let reversed = f.flag()?;
+            let two_sided = f.flag()?;
+            let inside = two_sided && f.flag()?;
+            Ok(FaceRecord {
+                next,
+                first_loop,
+                subshell,
+                surface,
+                reversed,
+                two_sided,
+                inside,
+            })
+        })
+    }
+
+    /// The next loop of the face and the first coedge of loop `number`.
+    fn loop_record(&mut self, number: usize) -> Result<(Option<usize>, usize), Stop> {
+        self.decode(number, "loop", |f| {
+            let v = (f.reference()?, f.reference()?.ok_or(())?);
+            f.reference()?;
+            Ok(v)
+        })
+    }
+
+    /// The faces of body `number` that lie inside its material and bound nothing, with their
+    /// coedges (docs/inventor/FORMAT.md "Faces inside the material"): faces with material on
+    /// both sides, each held in the ring of an edge between a reversed coedge and the forward
+    /// one after it, or joined to such a face. `None` for a body without them, and when one
+    /// of its faces with two sides is not proved to be one: the body is then read as it is.
+    #[allow(clippy::type_complexity)]
+    fn inner_walls(&mut self, number: usize) -> Result<Option<(HashSet<usize>, HashSet<usize>)>, Stop> {
+        let limit = self.stream.records.len();
+        let mut faces = Vec::new();
+        let (mut lump, _) = self.decode(number, "body", |f| {
+            let v = (f.reference()?, f.reference()?);
+            f.reference()?;
+            Ok(v)
+        })?;
+        let mut steps = 0;
+        while let Some(l) = lump {
+            let (next, first) = self.decode(l, "lump", |f| {
+                let v = (f.reference()?, f.reference()?);
                 f.reference()?;
-                let subshell = f.reference()?;
-                let surface = f.reference()?;
-                let reversed = f.flag()?;
-                let two_sided = f.flag()?;
-                if two_sided {
-                    f.flag()?;
-                }
-                Ok((next, first_loop, subshell, surface, reversed, two_sided))
+                Ok(v)
             })?;
+            let mut shell = first;
+            while let Some(sh) = shell {
+                let (next, first) = self.decode(sh, "shell", |f| {
+                    let next = f.reference()?;
+                    f.reference()?;
+                    let first = f.reference()?;
+                    f.reference()?;
+                    f.reference()?;
+                    Ok((next, first))
+                })?;
+                let mut face = first;
+                while let Some(f) = face {
+                    steps += 1;
+                    if steps > limit {
+                        return Ok(None);
+                    }
+                    let record = self.face_record(f)?;
+                    face = record.next;
+                    faces.push((f, record));
+                }
+                steps += 1;
+                if steps > limit {
+                    return Ok(None);
+                }
+                shell = next;
+            }
+            steps += 1;
+            if steps > limit {
+                return Ok(None);
+            }
+            lump = next;
+        }
+        let two_sided = faces.iter().filter(|(_, f)| f.two_sided).count();
+        if two_sided == 0
+            || two_sided == faces.len()
+            || faces.iter().any(|(_, f)| f.two_sided && !f.inside)
+        {
+            return Ok(None);
+        }
+        // every use of an edge with a curve, in the order of the file: the coedge and, for a
+        // face with two sides, the face
+        let mut uses: Vec<(usize, Coedge, Option<usize>)> = Vec::new();
+        let mut wall_uses = HashSet::new();
+        let mut steps = 0;
+        for (f, record) in &faces {
+            let mut at = record.first_loop;
+            while let Some(l) = at {
+                let (next, first) = self.loop_record(l)?;
+                let mut coedge = first;
+                loop {
+                    steps += 1;
+                    if steps > limit {
+                        return Ok(None);
+                    }
+                    let c = self.coedge(coedge)?;
+                    let after = c.next;
+                    if record.two_sided {
+                        wall_uses.insert(coedge);
+                    }
+                    if self.has_curve(c.edge) {
+                        uses.push((coedge, c, record.two_sided.then_some(*f)));
+                    }
+                    coedge = after;
+                    if coedge == first {
+                        break;
+                    }
+                }
+                at = next;
+            }
+        }
+        let place: HashMap<usize, usize> = (0..uses.len()).map(|i| (uses[i].0, i)).collect();
+        // walls held between two faces of the solid, and walls that share an edge
+        let mut held: HashSet<usize> = HashSet::new();
+        let mut joined: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut seen = vec![false; uses.len()];
+        for start in 0..uses.len() {
+            if seen[start] {
+                continue;
+            }
+            let mut ring = Vec::new();
+            let mut at = start;
+            loop {
+                if seen[at] || uses[at].1.edge != uses[start].1.edge {
+                    return Ok(None);
+                }
+                seen[at] = true;
+                ring.push(at);
+                match uses[at].1.partner {
+                    // a free edge
+                    None if ring.len() == 1 => break,
+                    None => return Ok(None),
+                    Some(p) => match place.get(&p) {
+                        Some(&p) if p == start => break,
+                        Some(&p) => at = p,
+                        None => return Ok(None),
+                    },
+                }
+            }
+            let walls: Vec<usize> = ring.iter().filter_map(|&i| uses[i].2).collect();
+            for pair in walls.windows(2) {
+                joined.entry(pair[0]).or_default().push(pair[1]);
+                joined.entry(pair[1]).or_default().push(pair[0]);
+            }
+            let Some(solid) = ring.iter().position(|&i| uses[i].2.is_none()) else {
+                continue;
+            };
+            ring.rotate_left(solid);
+            // the face of the solid before the walls and the one after them
+            let mut before = ring[0];
+            for (k, &i) in ring.iter().enumerate() {
+                let Some(wall) = uses[i].2 else {
+                    before = i;
+                    continue;
+                };
+                let after = ring[k..].iter().find(|&&j| uses[j].2.is_none());
+                let after = *after.unwrap_or(&ring[0]);
+                if before == after || !uses[before].1.reversed || uses[after].1.reversed {
+                    return Ok(None);
+                }
+                held.insert(wall);
+            }
+        }
+        let mut open: Vec<usize> = held.iter().copied().collect();
+        while let Some(wall) = open.pop() {
+            for &other in joined.get(&wall).into_iter().flatten() {
+                if held.insert(other) {
+                    open.push(other);
+                }
+            }
+        }
+        Ok((held.len() == two_sided).then_some((held, wall_uses)))
+    }
+
+    fn face(&mut self, number: usize, sheet: &mut bool) -> Result<(Face, Option<usize>), Stop> {
+        let FaceRecord {
+            next,
+            first_loop,
+            subshell,
+            surface,
+            reversed,
+            two_sided,
+            ..
+        } = self.face_record(number)?;
         if two_sided {
             *sheet = true;
         }
@@ -2930,11 +3150,7 @@ impl<'a> Reader<'a> {
             if loops.len() > limit {
                 return self.stop("malformed face (loops do not end)");
             }
-            let (next_loop, coedge) = self.decode(l, "loop", |f| {
-                let v = (f.reference()?, f.reference()?.ok_or(())?);
-                f.reference()?;
-                Ok(v)
-            })?;
+            let (next_loop, coedge) = self.loop_record(l)?;
             match self.face_loop(coedge, sheet) {
                 Ok(l) => loops.push(l),
                 Err(Stop) => failed = true,
@@ -3294,12 +3510,21 @@ impl<'a> Reader<'a> {
         let before = self.reasons.len();
         let mut sheet = false;
         let mut solids = Vec::new();
+        if !self.open {
+            if let Ok(Some((faces, uses))) = self.inner_walls(number) {
+                self.walls = faces;
+                self.wall_uses = uses;
+            }
+        }
         let result = self.body_solids(number, &mut sheet, &mut solids);
+        let walls = std::mem::take(&mut self.walls).len();
+        self.wall_uses.clear();
         if sheet && !self.open {
             self.reasons.insert(NOT_CLOSED.into());
         } else if !sheet && self.open {
             self.reasons.insert("body is closed".into());
         } else if result.is_ok() && self.reasons.len() == before {
+            self.out.walls += walls;
             // an open shell bounds nothing: each stands for itself
             let solids = match self.open {
                 true => solids.into_iter().flatten().map(|s| vec![s]).collect(),
@@ -3349,6 +3574,10 @@ impl<'a> Reader<'a> {
             seen += 1;
             if seen > limit {
                 return self.stop("malformed shell (faces do not end)");
+            }
+            if self.walls.contains(&f) {
+                face = self.face_record(f)?.next;
+                continue;
             }
             // a face that cannot be carried over still names the next one
             match self.face(f, sheet) {
@@ -3408,7 +3637,12 @@ impl<'a> Reader<'a> {
                     return self.stop("malformed lump (shells do not end)");
                 }
                 let (next_shell, faces) = self.shell(sh, sheet)?;
-                shells.push(faces);
+                if self.walls.is_empty() {
+                    shells.push(faces);
+                } else {
+                    // a wall may have been all that joined a void to the outer faces
+                    shells.extend(connected(&self.out, faces));
+                }
                 shell = next_shell;
             }
             // the outer shell first; the others are voids inside it
@@ -3429,6 +3663,41 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
+}
+
+/// The faces in groups that share edges; an edge written once per piece of material is one.
+fn connected(solid: &Solid, faces: Vec<Face>) -> Vec<Vec<Face>> {
+    let mut group: Vec<usize> = (0..faces.len()).collect();
+    fn root(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    let mut at: HashMap<(usize, usize, usize), usize> = HashMap::new();
+    for (i, face) in faces.iter().enumerate() {
+        for l in &face.loops {
+            let Loop::Edges(uses) = l else { continue };
+            for &(e, _) in uses {
+                let e = &solid.edges[e];
+                let first = *at.entry((e.curve, e.start, e.end)).or_insert(i);
+                let (a, b) = (root(&mut group, first), root(&mut group, i));
+                group[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut out: Vec<Vec<Face>> = Vec::new();
+    let mut place: HashMap<usize, usize> = HashMap::new();
+    for (i, face) in faces.into_iter().enumerate() {
+        let r = root(&mut group, i);
+        let k = *place.entry(r).or_insert(out.len());
+        if k == out.len() {
+            out.push(Vec::new());
+        }
+        out[k].push(face);
+    }
+    out
 }
 
 /// The arc from the angle `u.0` to `u.1` of the ellipse centre + cos t · major + sin t ·
@@ -5445,6 +5714,8 @@ fn reader_of(stream: Stream<'_>, other_bodies: usize) -> Reader<'_> {
         open_points: HashSet::new(),
         edge_gaps: Vec::new(),
         open: false,
+        walls: HashSet::new(),
+        wall_uses: HashSet::new(),
     }
 }
 
@@ -7245,6 +7516,8 @@ mod tests {
             point_gaps: Vec::new(),
             open_points: HashSet::new(),
             edge_gaps: Vec::new(),
+            walls: HashSet::new(),
+            wall_uses: HashSet::new(),
         };
         match reader.surface(1) {
             Ok(index) => Ok(reader.out.surfaces[index].clone()),
@@ -7303,6 +7576,8 @@ mod tests {
                 point_gaps: Vec::new(),
                 open_points: HashSet::new(),
                 edge_gaps: Vec::new(),
+                walls: HashSet::new(),
+                wall_uses: HashSet::new(),
             };
             let vertex = reader.vertex(1).is_ok();
             let coedge = reader.coedge(1).ok().map(|c| (c.next, c.edge, c.reversed));
@@ -8242,14 +8517,11 @@ mod tests {
     /// coedges the last four of the seven.
     fn open_box() -> Vec<(&'static [&'static str], Vec<u8>)> {
         let mut records = touching_boxes(&[[0.0; 3]], [0, 1, 2, 3]);
-        // the k-th reference of a record: a tag and an i32
-        let reference = |fields: &[u8], k: usize| i32::from_le_bytes(fields[5 * k + 1..5 * k + 5].try_into().unwrap());
-        let nothing = |fields: &mut Vec<u8>, k: usize| fields[5 * k + 1..5 * k + 5].copy_from_slice(&(-1i32).to_le_bytes());
         assert_eq!(reference(&records[32].1, 0), 39);
-        nothing(&mut records[32].1, 0);
+        set_reference(&mut records[32].1, 0, -1);
         for (name, fields) in &mut records[..39] {
             if *name == ["coedge"] && (42..46).contains(&reference(fields, 2)) {
-                nothing(fields, 2);
+                set_reference(fields, 2, -1);
             }
         }
         records
@@ -8467,18 +8739,116 @@ mod tests {
         );
     }
 
-    /// The four uses of an edge where the body touches itself: coedges 1 to 4, each the
-    /// partner of the one before, senses reversed, forward, reversed, forward, in the loops
-    /// `loops`. Material lies between 1 and 2 and between 3 and 4.
+    /// The k-th reference of a record: a tag and an i32.
+    fn reference(fields: &[u8], k: usize) -> i32 {
+        i32::from_le_bytes(fields[5 * k + 1..5 * k + 5].try_into().unwrap())
+    }
+
+    fn set_reference(fields: &mut [u8], k: usize, to: i32) {
+        fields[5 * k + 1..5 * k + 5].copy_from_slice(&to.to_le_bytes());
+    }
+
+    /// The block of the boxes of 1 cm at `corners` ([`touching_boxes`]; box b's face with the
+    /// normal -x, +x, -y, +y, -z, +z is 6 b to 6 b + 5) without the faces between two boxes
+    /// and without the faces `gone`; those of `walls` stay, as faces with two sides whose last
+    /// flag is `inside`.
+    fn walled(corners: &[V3], walls: &[usize], gone: &[usize], inside: u8) -> Vec<(&'static [&'static str], Vec<u8>)> {
+        let mut records = touching_boxes(corners, [0, 1, 2, 3]);
+        let coedges: Vec<usize> = (0..records.len()).filter(|&i| records[i].0 == ["coedge"]).collect();
+        let mut out = gone.to_vec();
+        for (a, p) in corners.iter().enumerate() {
+            for (b, q) in corners.iter().enumerate() {
+                let d = sub(*q, *p);
+                if let Some(axis) = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].iter().position(|x| *x == d) {
+                    out.extend([6 * a + 2 * axis + 1, 6 * b + 2 * axis]);
+                }
+            }
+        }
+        out.retain(|f| !walls.contains(f));
+        for f in out {
+            let at = 4 + 7 * f;
+            let next = reference(&records[at].1, 0);
+            for (name, fields) in &mut records {
+                if *name == ["face"] && reference(fields, 0) == at as i32 {
+                    set_reference(fields, 0, next);
+                }
+            }
+            for c in at + 3..at + 7 {
+                let after = reference(&records[c].1, 2);
+                for &i in &coedges {
+                    if reference(&records[i].1, 2) == c as i32 {
+                        set_reference(&mut records[i].1, 2, after);
+                    }
+                }
+            }
+        }
+        // alone on its edge: no partner
+        for &i in &coedges {
+            if reference(&records[i].1, 2) == i as i32 {
+                set_reference(&mut records[i].1, 2, -1);
+            }
+        }
+        for &w in walls {
+            let fields = &mut records[4 + 7 * w].1;
+            let flags = fields.len() - 2;
+            fields.splice(flags.., [0x0b, 0x0a, inside]);
+        }
+        records
+    }
+
+    /// Faces inside the material of a solid bound nothing: they are left out and counted, and
+    /// the solid is the one without them.
     #[test]
-    fn edge_of_four_faces_is_shared_across_material_or_across_a_gap() {
-        let pairs = |loops: [i32; 4]| -> Vec<Option<usize>> {
+    fn faces_inside_the_material_are_left_out() {
+        const SHARED: &str = "edge shared by more than two faces";
+        let two = [[0.0; 3], [1.0, 0.0, 0.0]];
+        let s = read(&stream(&walled(&two, &[1], &[], 0x0a)), &[7]).unwrap();
+        assert_eq!((s.solids.len(), s.faces.len(), s.walls), (1, 10, 1));
+        check_closed(&s);
+        near_box(&s, [0.0; 3], [20.0, 10.0, 10.0]);
+        // the same without the wall
+        let s = read(&stream(&walled(&two, &[], &[], 0x0a)), &[7]).unwrap();
+        assert_eq!((s.faces.len(), s.walls), (10, 0));
+        // the last flag says otherwise: not decoded, so nothing is left out
+        assert_eq!(reasons(&walled(&two, &[1], &[], 0x0b)), [SHARED, NOT_CLOSED]);
+        // the solid has a hole somewhere else: it is no solid, and the wall is not the reason
+        assert_eq!(reasons(&walled(&two, &[1], &[7], 0x0a)), [NOT_CLOSED]);
+        // a sheet that sticks out of the solid, in the gap outside of it
+        assert_eq!(reasons(&walled(&two, &[0, 1, 2, 3, 4, 5, 8], &[7, 9, 10, 11], 0x0a)), [SHARED, NOT_CLOSED]);
+
+        // 27 boxes: a wall that ends inside the material, and one held by that one only
+        let cells: Vec<V3> = (0..27).map(|i| [(i % 3) as f64, (i / 3 % 3) as f64, (i / 9) as f64]).collect();
+        let (held, middle) = (6 * 9 + 1, 6 * 12 + 1);
+        let s = read(&stream(&walled(&cells, &[held, middle], &[], 0x0a)), &[7]).unwrap();
+        assert_eq!((s.solids.len(), s.faces.len(), s.walls), (1, 54, 2));
+        check_closed(&s);
+        // nothing says where a sheet lies that touches neither the solid nor such a wall
+        assert_eq!(reasons(&walled(&cells, &[middle], &[], 0x0a)), [NOT_CLOSED]);
+    }
+
+    /// The faces of a shell in groups that share edges: two boxes apart, and two that touch
+    /// along an edge, which is written once for each.
+    #[test]
+    fn faces_that_share_edges() {
+        for (corner, groups) in [([3.0, 0.0, 0.0], vec![6, 6]), ([1.0, 1.0, 0.0], vec![12])] {
+            let mut s = read(&stream(&touching_boxes(&[[0.0; 3], corner], [0, 1, 2, 3])), &[7]).unwrap();
+            let faces = std::mem::take(&mut s.faces);
+            let sizes: Vec<usize> = connected(&s, faces).iter().map(Vec::len).collect();
+            assert_eq!(sizes, groups);
+        }
+    }
+
+    /// The uses of an edge where the body touches itself: coedges 1 to n in the loops `loops`,
+    /// each the partner of the one before, with the senses `reversed`. Material lies between
+    /// a reversed one and the next.
+    #[test]
+    fn edge_of_several_faces_is_shared_across_material_or_across_a_gap() {
+        let ring = |reversed: &[bool], loops: &[i32]| -> Vec<Option<usize>> {
+            let count = loops.len() as i32;
             let mut records: Vec<(&[&str], Vec<u8>)> = vec![(&["asmheader"], vec![])];
-            for i in 0..4 {
-                let mut f = fields(
-                    &[i + 1, -1, (i + 1) % 4 + 1, 9],
-                    &[[0x0a, 0x0b][i as usize % 2]],
-                );
+            for i in 0..count {
+                let sense = if reversed[i as usize % reversed.len()] { 0x0a } else { 0x0b };
+                let mut f = fields(&[i + 1, -1, (i + 1) % count + 1, count + 5], &[sense]);
                 refs(&mut f, &[loops[i as usize]]);
                 int(&mut f, 0x04, 0);
                 refs(&mut f, &[-1]);
@@ -8499,14 +8869,17 @@ mod tests {
                 point_gaps: Vec::new(),
                 open_points: HashSet::new(),
                 edge_gaps: Vec::new(),
+                walls: HashSet::new(),
+                wall_uses: HashSet::new(),
             };
-            (1..=4)
+            (1..=loops.len())
                 .map(|at| {
                     let c = reader.coedge(at).ok().unwrap();
                     reader.wedge(at, &c).ok().unwrap()
                 })
                 .collect()
         };
+        let pairs = |loops: [i32; 4]| ring(&[true, false], &loops);
         // four loops: the two faces of each piece of material share an edge
         assert_eq!(
             pairs([10, 11, 12, 13]),
@@ -8528,6 +8901,27 @@ mod tests {
             pairs([10, 11, 12, 10]),
             [Some(4), Some(2), Some(2), Some(4)]
         );
+        // three pieces of material round one edge
+        assert_eq!(
+            ring(&[true, false], &[10, 11, 12, 13, 14, 15]),
+            [1, 1, 3, 3, 5, 5].map(Some)
+        );
+        // senses that do not alternate: a loop that runs there and back along the edge has one
+        // edge of its own, the other two faces the other
+        assert_eq!(
+            ring(&[true, true, false, false], &[10, 11, 10, 13]),
+            [1, 2, 1, 2].map(Some)
+        );
+        assert_eq!(
+            ring(&[true, true, false, false], &[10, 11, 12, 11]),
+            [1, 2, 1, 2].map(Some)
+        );
+        // no such loop: which two belong together is not known
+        assert_eq!(ring(&[true, true, false, false], &[10, 11, 12, 13]), [None; 4]);
+        assert_eq!(ring(&[true, true, false, false], &[10, 10, 12, 13]), [None; 4]);
+        // an odd number, and six that do not alternate
+        assert_eq!(ring(&[true, false, false], &[10, 11, 12]), [None; 3]);
+        assert_eq!(ring(&[true, true, false], &[10, 11, 12, 10, 11, 12]), [None; 6]);
     }
 
     #[test]

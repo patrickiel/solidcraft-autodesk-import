@@ -1023,6 +1023,10 @@ fn as_plugin(
     let given = checked.given();
     out["gives"] = json!(given.as_str());
     out["reason"] = json!(given.reason());
+    let walls = reference.as_ref().map_or(0, |r| r.walls);
+    if given.exact_body() && walls > 0 {
+        out["faces_inside_left_out"] = json!(walls);
+    }
     // kept alone, but its stored solid where an assembly places it
     if let Some((code, why)) = inventor_core::assembly_history::only_alone(&checked) {
         out["in_assembly"] = json!({ "code": code, "why": why });
@@ -1971,7 +1975,7 @@ fn stored_solid(args: &Args, name: &str, data: &[u8]) -> Result<u8, String> {
         }
     };
     let text = inventor_core::step::write(&solid, name);
-    let counts = json!({
+    let mut counts = json!({
         "version": solid.version,
         "version_known": solid.version_known,
         "solids": solid.solids.len(),
@@ -1981,6 +1985,9 @@ fn stored_solid(args: &Args, name: &str, data: &[u8]) -> Result<u8, String> {
         "other_bodies_left_out": solid.other_bodies,
         "tolerance_mm": oracle::Tolerance::of(&solid).mm,
     });
+    if solid.walls > 0 {
+        counts["faces_inside_left_out"] = json!(solid.walls);
+    }
     if args.json {
         let mut out = counts;
         out["step"] = Value::String(text);
@@ -2002,6 +2009,9 @@ fn stored_solid(args: &Args, name: &str, data: &[u8]) -> Result<u8, String> {
             ", {} bodies that are not solids of the part left out",
             solid.other_bodies
         );
+    }
+    if solid.walls > 0 {
+        summary += &format!(", faces inside the material left out: {}", solid.walls);
     }
     if !solid.version_known {
         summary += &format!(
@@ -2855,6 +2865,9 @@ fn fusion(args: &Args) -> Result<u8, String> {
                                 "{label}{name}: body {key}: {}",
                                 fusion_core::NOT_IN_BLOB
                             );
+                        }
+                        if solid.walls > 0 {
+                            println!("{label}{name}: faces inside the material of a solid left out: {}", solid.walls);
                         }
                         println!(
                             "{label}{name}: written to {file}: {solids} solids, {} faces, {} edges, {} other bodies of the blob left out, tolerance {tolerance_mm} mm",

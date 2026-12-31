@@ -164,6 +164,7 @@ impl Loss {
             "hole-as-cut" => "Hole made as a cut",
             "placement-numbers" => "Move or scale carried over as numbers",
             "hole-start" => "Hole starts on the body, not in its plane",
+            "faces-inside-solid" => "Faces inside the solid left out",
             "exact-body" => "Exact body instead of the feature history",
             "history-exact" => "Feature history equals the stored solid",
             "history-kept" => "Feature history kept although it does not match",

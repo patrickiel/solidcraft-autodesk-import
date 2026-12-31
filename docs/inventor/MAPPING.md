@@ -3276,12 +3276,19 @@ Reading rules:
   not seen in the corpus), `transform (not identity)`,
   `wire`, `subshell`, `face without surface`, `unknown tag XX`, and `malformed <record>`
   when a record does not have the fields FORMAT.md lists.
-- A solid body with a face of a surface body (`sides` = `0A`) or with a coedge that has no
-  partner although its edge has a curve (a free edge): reason `solid body is not closed`
-  (not seen in the corpus).
-- **An edge of four faces** (the body touches itself along it; FORMAT.md "Edges where the
-  body touches itself") is written **twice**: two edges on the same curve and the same two
-  vertices, each between two faces, so that the STEP is an ordinary closed shell. The two
+- **Faces inside the material** of a solid (FORMAT.md "Faces inside the material") are left out:
+  they bound nothing, and the solid is the same without them. Only when all of them are proved
+  to be such faces: `sides` = `0A` with the flag after it `0A`, and each stands in a ring between a
+  reversed one-sided coedge and the next forward one, or shares an edge with one that does.
+  Their coedges are passed over in every ring, and a shell whose faces no longer hang
+  together by edges falls into its outer shell and its voids. They are counted
+  (`brep::Solid::walls`) and named: report item `faces-inside-solid` (info) wherever the exact
+  solid is given (part, assembly, Fusion design); `--emit step` says it too.
+- Any other solid body with a two-sided face, or with a coedge that has no partner although its
+  edge has a curve (a free edge): reason `solid body is not closed`.
+- **An edge of four or more faces** (the body touches itself along it; FORMAT.md "Edges where the
+  body touches itself") is written **once for each pair**: for four faces two edges on the same curve and
+  the same two vertices, each between two faces, so that the STEP is an ordinary closed shell. The two
   faces of a piece of material share one of them: a reversed coedge and its partner. Only
   where one loop holds both sides of a gap, the faces on either side of each gap share one (a
   forward coedge and its partner): the loop then runs there and back along one edge, which
@@ -3293,9 +3300,9 @@ Reading rules:
   written, also those of a loop that runs there and back (32 parts measured with and
   without them: equal). The shell and the lump stay as stored: one solid per lump, also
   when its faces fall into several closed sets that touch only along edges.
-  Any other ring of partners (three coedges with a face of a surface, partners that do
-  not alternate, more than four): reason `edge shared by more than two faces` (4 parts,
-  all with `solid body is not closed` too).
+  In a ring of four whose senses do not alternate, opposite uses share an edge when one loop
+  holds two of them. Any other ring of partners: reason `edge shared by more than two faces`
+  (not seen in the corpus of parts; two bodies of Fusion designs).
   SolidCraft 0.44.1 on this (synthetic files, hand-calculated): two boxes of 10 mm edge to
   edge with the edge written twice in one shell read as 1 closed body, 2000 mm³, 1200 mm²;
   with the edge written once and used by four faces the file is refused ("a solid touching
