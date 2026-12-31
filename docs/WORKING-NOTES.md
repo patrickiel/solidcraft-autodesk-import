@@ -1697,6 +1697,22 @@ every way round them.
 - A torus face bounded by one loop without seam edges, the torus minus a disc, is read "turned
   over" with no mass; the disc side reads right. Torus faces that keep the handle want seam
   edges, as SolidCraft's own export writes.
+- **Faces of a STEP solid left out, 0.72.1**: the solid comes in open, or closed and a face
+  short, with the volume of what is left; only the remark or the face count says so. The ways
+  round, one form each, are in `docs/inventor/MAPPING.md` (the uncertainty, slivers, smallest
+  lines, seams). What SolidCraft refuses, each valid STEP: a line under 5e-5 mm on a spline
+  surface whose parameter is its length; a vertex loop beside seams on a torus; an edge whose
+  spline runs far out of the solid; a window across the seam of a closed net, across the ruling
+  of a bend's rim vertex, or across the ruling a lens is cut on. Open: a lens torus with a major
+  radius of 2.2e-5 mm ("UV trim on [0, 1], its edge on [5.9999, 6]"). `motor3+fan.ipt`: SMLib
+  moves an edge's interval; not reproduced on a file of our own.
+- **Stored solids that no way of writing makes whole** (looked at one by one, so do not start
+  with the writer): vertices or edges far off their own surface (`SM1A9` 0.51 mm, `UB11123` 0.16,
+  `Side Cover` 2.5, `2.ipt` 0.043, `Druckring 5°` 0.28); `sweep_sur` faces whose stored net of
+  4 x 4 points is up to 0.034 mm off their edges, on strips 0.0009 mm wide (a member of
+  `CENTERSTAGE_Off_Season_Fusion360.f3z`: "loop encloses no (u, v) area"; the sweep's recipe,
+  not the net, would give the surface); a net folded over itself; edges stored twice with a
+  face of no width between them (`robot.f3z`: closed, volume right, one face short).
 - The thin flat ring turned over (#20514); a loop of two edges on one line where the faces of
   each edge are tangent is refused ("contradictory edge orientations" or "loop encloses no (u,
   v) area"); paired there-and-back it imports.
