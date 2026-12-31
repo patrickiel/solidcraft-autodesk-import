@@ -1263,7 +1263,8 @@ fn up_to_a_second_coil(document: &Value) -> Option<Value> {
 
 /// The history `h` with the moved faces that SolidCraft did not find on their body (`why`,
 /// [`refusals`]) on the other piece of that body: a cut that parted it left the name `NAME` with
-/// one piece, SolidCraft calls the other `NAME (1)`, and the file does not say which is which.
+/// one piece, SolidCraft calls the other `NAME (1)`, and which is which was not told
+/// ([`pieces_told`] tells the pieces a later feature names).
 /// None: no moved face was missed so, or the first refusal is of something else: the features
 /// up to it would be the same ones, and it would be refused again.
 fn on_the_other_piece(h: &History, why: &str) -> Option<History> {
@@ -1312,6 +1313,67 @@ fn end_of_a_blend(document: &Value, blend: &str, whole: bool) -> usize {
     let features = document["features"].as_array().map_or(&[][..], Vec::as_slice);
     let end = features.iter().rposition(|f| f["name"].as_str().is_some_and(|n| n == blend || whole && n.starts_with(&piece)));
     end.map_or(features.len(), |k| k + 1)
+}
+
+/// The history `h` with every piece of the bodies its cuts parted under its own name
+/// (docs/fusion/MAPPING.md "The pieces of a cut"): SolidCraft gives the names in an order of its
+/// own, so the design is built up to each cut, and its pieces are held against those the file
+/// keeps from that step. `Err`: they do not say which piece is which.
+fn pieces_told(name: &str, h: History, host: &mut Option<&mut dyn Host>) -> Result<History, crate::history::Refusal> {
+    let mut h = h;
+    for k in 0..h.parted.len() {
+        let no = |what: &str, why: &str| crate::history::Refusal { code: "cut-pieces", what: what.into(), message: format!("a later feature names a piece of a body a cut parted, and which piece that is does not show: {why}") };
+        let host = host.as_deref_mut().ok_or_else(|| no("not asked", "SolidCraft was not asked"))?;
+        let pieces = h.parted[k].pieces.clone();
+        let end = h.place_of(&h.parted[k]).ok_or_else(|| no("not asked", "the cut is not in the history"))? + 1;
+        let mut built = alone_document(name, &h);
+        let mut stored = built.clone();
+        if let Some(features) = built["features"].as_array_mut() {
+            features.truncate(end);
+        }
+        let component = stored["features"][0]["component"].clone();
+        let first = highest(&stored) + 1;
+        let import = |(k, p): (usize, &crate::history::PartedBody)| {
+            let mut feature = design::import_feature(first + k as u64, &p.name, &format!("{}.step", p.name), p.step.clone(), component.clone());
+            feature["body_names"] = json!([p.name]);
+            feature
+        };
+        stored["features"] = pieces.iter().enumerate().map(import).collect();
+        // the file's pieces are only measured: a remark on one, such as that it needs repair, does not matter
+        let mut look = |document: &Value, remarks: bool| {
+            let reply = asked(&mut *host, document);
+            let why = if remarks || reply.is_err() { refusals(&reply) } else { String::new() };
+            if why.is_empty() { reply.map(|r| solids_apart(&r).0) } else { Err(why) }
+        };
+        let stored = look(&stored, false).map_err(|why| no("piece not read", &format!("SolidCraft does not read the pieces the file keeps ({why})")))?;
+        let built = look(&built, true).map_err(|why| no("cut not built", &format!("SolidCraft does not build the history up to the cut ({why})")))?;
+        let mut told = BTreeMap::new();
+        for p in &pieces {
+            let find = |of: &[Value], name: &str| of.iter().find(|b| b["name"] == name).cloned();
+            let given = find(&built, &p.name).ok_or_else(|| no("not told apart", "SolidCraft parts the body otherwise"))?;
+            let own: Vec<&str> = stored.iter().filter(|s| same_piece(s, &given)).filter_map(|s| s["name"].as_str()).collect();
+            let [own] = own[..] else {
+                return Err(no("not told apart", "the pieces SolidCraft builds are not those the file keeps from that step, or are the same"));
+            };
+            told.insert(p.name.clone(), own.to_string());
+        }
+        if told.values().collect::<BTreeSet<_>>().len() != pieces.len() {
+            return Err(no("not told apart", "two pieces SolidCraft builds are the same one of the file"));
+        }
+        if told.iter().any(|(a, b)| a != b) {
+            h = h.with_pieces_told(k, &told).ok_or_else(|| no("not told apart", "a name made of the body's stands in front of the cut"))?;
+        }
+    }
+    Ok(h)
+}
+
+/// Whether the measured bodies `a` and `b` are the same piece of a parted body: near enough to
+/// tell it from the others. The solids at the history's end are compared by [`compared`].
+fn same_piece(a: &Value, b: &Value) -> bool {
+    let n = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+    let near = |key: &str| (n(&a[key]) - n(&b[key])).abs() <= 1e-3 * n(&a[key]).abs();
+    let corner = |end: &str| (0..3).all(|k| (n(&a["bbox"][end][k]) - n(&b["bbox"][end][k])).abs() <= 0.01);
+    near("volume_mm3") && near("area_mm2") && corner("min") && corner("max")
 }
 
 /// SolidCraft's answer to `document`. One it refused before is not opened again: the ways to ask
@@ -1999,6 +2061,8 @@ fn refuse_unproved(all: &mut [Decided], lenders: &BTreeMap<u64, Vec<u64>>, keep:
 /// `solids`: the design's document of exact solids, for a history with a base feature whose
 /// solid needs repair.
 fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
+    let mut candidate = candidate;
+    candidate.history = candidate.history.and_then(|h| pieces_told(&candidate.name, h, host));
     let ways = candidate.history.as_ref().map_or([None, None], |h| [h.corners_mitred(None), h.corners_cut()]);
     let others: Vec<import::Candidate> = ways.into_iter().flatten().map(|h| import::Candidate { history: Ok(h), ..candidate.clone() }).collect();
     // what SolidCraft refuses up to the first of them has nothing to do with a corner before it
@@ -2489,6 +2553,8 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     let mut all: Vec<Decided> = Vec::new();
     let alone = histories.len() == 1;
     let mut lenders: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    // the user parameters the histories came with: one that gives way takes its own along
+    let users: BTreeSet<String> = histories.iter().filter_map(|c| c.history.as_ref().ok()).flat_map(|h| h.users.iter().cloned()).collect();
     for mut candidate in histories {
         if alone {
             if let Ok(h) = &mut candidate.history {
@@ -2752,6 +2818,11 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
             None => loss.push(l.clone()),
         }
     }
+    let gone: Vec<&str> = users.iter().map(String::as_str).filter(|u| !kept.iter().filter_map(|d| d.history.as_ref()).any(|h| h.users.iter().any(|x| x == u))).collect();
+    if !kept.is_empty() && !gone.is_empty() {
+        let message = format!("user parameters used by components that stay as their exact solids are not imported ({})", gone.join(", "));
+        loss.push(json!({ "code": "parameters-with-history", "count": gone.len(), "message": message }));
+    }
     // components of base features only have no history to hold: counted apart
     let base = all.iter().filter(|d| d.about["outcome"] == "base").count();
     let none = all.iter().filter(|d| d.about["outcome"] == NONE).count();
@@ -2945,6 +3016,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "pcb-plating" => ("Plating of a PCB layout's holes as plain circles", "plated hole", "degraded"),
         "pcb-drills" => ("Drill holes of a PCB layout as plain circles", "drill hole", "degraded"),
         "parameters-of-sketches" => ("Parameters of sketch dimensions not imported", "parameter", "dropped"),
+        "parameters-with-history" => ("User parameters of components without history not imported", "parameter", "dropped"),
         "parameter-value" => ("Parameter expression replaced by its value", "parameter", "degraded"),
         "parameter-renamed" => ("Parameter renamed", "parameter", "degraded"),
         "parameter-text" => ("Text parameter not imported", "parameter", "dropped"),
@@ -4195,6 +4267,69 @@ mod tests {
         };
         assert_eq!(said(format!("{feature}: invalid input: not supported yet")), (json!(true), json!("history-rebuild")));
         assert_eq!(said("limit-exceeded".into()), (json!(false), json!("history-not-checked")));
+    }
+
+    #[test]
+    fn the_pieces_of_a_cut_get_the_names_the_file_gives_them() {
+        use crate::history::{Parted, PartedBody};
+        /// Parts the body at `cut` in two: the target's name goes to the piece of the volume
+        /// `kept`, the made one's to that of `made`; the file keeps 2 mm³ as `Body 1`, 6 as `Body 2`.
+        struct Cuts {
+            kept: f64,
+            made: f64,
+            fails: bool,
+            asked: Vec<usize>,
+        }
+        impl Host for Cuts {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                self.asked.push(features.len());
+                let body = |name: &Value, volume: f64| {
+                    let mut b = built(volume, [1.0; 3]);
+                    b["name"] = name.clone();
+                    b
+                };
+                let bodies: Vec<Value> = if features[0]["type"] == "import" {
+                    features.iter().zip([2.0, 6.0]).map(|(f, v)| body(&f["body_names"][0], v)).collect()
+                } else if self.fails {
+                    return Err("Combine1: invalid input: no".into());
+                } else {
+                    let cut = features.last().unwrap();
+                    assert_eq!(cut["name"], "Combine1");
+                    vec![body(&cut["target"], self.kept), body(&cut["body_names"][0], self.made)]
+                };
+                Ok(json!({ "timeline": [], "parameters": [], "bodies": bodies }))
+            }
+        }
+        let mut h = a_history();
+        h.features.push(Feature::Combine { name: "Combine1".into(), operation: "cut", target: "Body 1".into(), tools: vec!["Body 9".into()], keep: false });
+        h.features.push(Feature::Remove { name: "Remove1".into(), body: "Body 1".into() });
+        let piece = |name: &str, body, made| PartedBody { name: name.into(), body, made, step: "ISO".into() };
+        h.parted = vec![Parted::of("Combine1", vec![piece("Body 1", 1, false), piece("Body 2", 2, true)])];
+        let tell = |kept, made, fails| {
+            let mut host = Cuts { kept, made, fails, asked: vec![] };
+            let got = pieces_told("d", h.clone(), &mut Some(&mut host as &mut dyn Host));
+            (got.map(|h| h.features[2..].iter().map(|f| match f {
+                Feature::Combine { target, .. } => target.clone(),
+                Feature::Remove { body, .. } => body.clone(),
+                _ => String::new(),
+            }).collect::<Vec<_>>()).map_err(|r| (r.code, r.what)), host.asked)
+        };
+        let names = |a: &str, b: &str| Ok(vec![a.to_string(), b.to_string()]);
+        // as the file has them; the other way round: the names change places up to the cut only
+        assert_eq!(tell(2.0, 6.0, false), (names("Body 1", "Body 1"), vec![2, 3]));
+        assert_eq!(tell(6.0, 2.0, false), (names("Body 2", "Body 1"), vec![2, 3]));
+        // other pieces, one piece twice, a cut that is refused, nobody to ask
+        let no = |what: &str| Err::<Vec<String>, _>(("cut-pieces", what.to_string()));
+        assert_eq!(tell(2.0, 5.9, false).0, no("not told apart"));
+        assert_eq!(tell(2.0, 2.0, false).0, no("not told apart"));
+        assert_eq!(tell(2.0, 6.0, true).0, no("cut not built"));
+        assert_eq!(pieces_told("d", h.clone(), &mut None).map(|_| vec![]).map_err(|r| (r.code, r.what)), no("not asked"));
+        // a history no cut of which parts a named body asks nothing
+        assert!(pieces_told("d", a_history(), &mut None).is_ok());
     }
 
     #[test]
@@ -5503,9 +5638,19 @@ mod tests {
         // a feature refused behind them may be so for a feature before it: it is asked again
         // without the imports, then once with its component in front, and then costs that one
         let mut host = Warns { also: Some("no edge at"), astray: false, opened: Vec::new(), solids: Vec::new() };
-        let got = history(all(), &solids, Some(&mut host), false);
+        let mut named = all();
+        for (k, users) in [(0, &["both"][..]), (3, &["both", "thread", "width"][..])] {
+            if let Ok(h) = &mut named[k].history {
+                h.users = users.iter().map(|u| u.to_string()).collect();
+            }
+        }
+        let got = history(named, &solids, Some(&mut host), false);
         assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![4, 7], vec![7, 4], vec![4]]);
         assert_eq!(reasons(&got), ["", "history-rebuild", "history-rebuild", "history-rebuild"]);
+        // the user parameters that only the one that gave way was given are named
+        let gone = got.report["loss"].as_array().unwrap().iter().find(|l| l["code"] == "parameters-with-history").unwrap();
+        assert_eq!(gone["count"], 2);
+        assert!(gone["message"].as_str().unwrap().ends_with("(thread, width)"));
         // many solids beside them: one that stands nowhere gives way, and the next opening is
         // the whole design although the histories left name an edge (the two bodies are
         // alike, so the first of them has the one that is there: each is written in front)

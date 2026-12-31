@@ -1,0 +1,180 @@
+{
+ "format": "solidcraft/101",
+ "name": "tool-with-a-sliver.possible",
+ "units": "mm",
+ "params": [],
+ "features": [
+  {
+   "type": "sketch",
+   "id": 4,
+   "name": "Sketch4",
+   "plane": {
+    "type": "origin",
+    "name": "XY"
+   },
+   "sketch": {
+    "points": [
+     {
+      "id": "origin",
+      "pos": [
+       0.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p1",
+      "pos": [
+       0,
+       0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p2",
+      "pos": [
+       20,
+       0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p3",
+      "pos": [
+       20,
+       10
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p4",
+      "pos": [
+       0,
+       10
+      ],
+      "fixed": true
+     }
+    ],
+    "curves": [
+     {
+      "id": "k1",
+      "construction": false,
+      "type": "line",
+      "a": 1,
+      "b": 2
+     },
+     {
+      "id": "k2",
+      "construction": false,
+      "type": "line",
+      "a": 2,
+      "b": 3
+     },
+     {
+      "id": "k3",
+      "construction": false,
+      "type": "line",
+      "a": 3,
+      "b": 4
+     },
+     {
+      "id": "k4",
+      "construction": false,
+      "type": "line",
+      "a": 4,
+      "b": 1
+     }
+    ],
+    "constraints": []
+   },
+   "component": 2
+  },
+  {
+   "type": "extrude",
+   "id": 5,
+   "name": "Extrude5",
+   "sketch": 4,
+   "profiles": {
+    "type": "points",
+    "points": [
+     [
+      10,
+      5
+     ]
+    ]
+   },
+   "extent": {
+    "distance": "-3 mm",
+    "convention": "total_distance",
+    "direction": "positive"
+   },
+   "operation": "new_body",
+   "component": 2
+  },
+  {
+   "type": "import",
+   "id": 6,
+   "name": "Import6",
+   "file": "Tool.step",
+   "step": "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('Tool','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('',(0.0,0.0,0.0));\n#2=VERTEX_POINT('',#1);\n#3=CARTESIAN_POINT('',(0.0,10.0,0.0));\n#4=VERTEX_POINT('',#3);\n#5=CARTESIAN_POINT('',(0.0,10.0,5.0));\n#6=VERTEX_POINT('',#5);\n#7=CARTESIAN_POINT('',(0.0,5.001,5.0));\n#8=VERTEX_POINT('',#7);\n#9=CARTESIAN_POINT('',(0.0,5.0,5.0));\n#10=VERTEX_POINT('',#9);\n#11=CARTESIAN_POINT('',(0.0,0.0,5.0));\n#12=VERTEX_POINT('',#11);\n#13=CARTESIAN_POINT('',(20.0,0.0,0.0));\n#14=VERTEX_POINT('',#13);\n#15=CARTESIAN_POINT('',(20.0,10.0,0.0));\n#16=VERTEX_POINT('',#15);\n#17=CARTESIAN_POINT('',(20.0,10.0,5.0));\n#18=VERTEX_POINT('',#17);\n#19=CARTESIAN_POINT('',(20.0,5.001,5.0));\n#20=VERTEX_POINT('',#19);\n#21=CARTESIAN_POINT('',(20.0,5.0,5.0));\n#22=VERTEX_POINT('',#21);\n#23=CARTESIAN_POINT('',(20.0,0.0,5.0));\n#24=VERTEX_POINT('',#23);\n#25=CARTESIAN_POINT('',(0.0,5.0,5.0));\n#26=CARTESIAN_POINT('',(0.0,5.001,5.0));\n#27=CARTESIAN_POINT('',(20.0,5.0,5.0));\n#28=CARTESIAN_POINT('',(20.0,5.001,5.0));\n#29=CARTESIAN_POINT('',(20.0,0.0,0.0));\n#30=DIRECTION('',(1.0,0.0,0.0));\n#31=DIRECTION('',(0.0,1.0,0.0));\n#32=AXIS2_PLACEMENT_3D('',#29,#30,#31);\n#33=PLANE('',#32);\n#34=CARTESIAN_POINT('',(20.0,0.0,0.0));\n#35=DIRECTION('',(0.0,1.0,0.0));\n#36=VECTOR('',#35,1.);\n#37=LINE('',#34,#36);\n#38=EDGE_CURVE('',#14,#16,#37,.T.);\n#39=ORIENTED_EDGE('',*,*,#38,.T.);\n#40=CARTESIAN_POINT('',(20.0,10.0,0.0));\n#41=DIRECTION('',(0.0,0.0,1.0));\n#42=VECTOR('',#41,1.);\n#43=LINE('',#40,#42);\n#44=EDGE_CURVE('',#16,#18,#43,.T.);\n#45=ORIENTED_EDGE('',*,*,#44,.T.);\n#46=CARTESIAN_POINT('',(20.0,10.0,5.0));\n#47=DIRECTION('',(0.0,-1.0,0.0));\n#48=VECTOR('',#47,1.);\n#49=LINE('',#46,#48);\n#50=EDGE_CURVE('',#18,#20,#49,.T.);\n#51=ORIENTED_EDGE('',*,*,#50,.T.);\n#52=CARTESIAN_POINT('',(20.0,5.001,5.0));\n#53=DIRECTION('',(0.0,-1.0,0.0));\n#54=VECTOR('',#53,1.);\n#55=LINE('',#52,#54);\n#56=EDGE_CURVE('',#20,#22,#55,.T.);\n#57=ORIENTED_EDGE('',*,*,#56,.T.);\n#58=CARTESIAN_POINT('',(20.0,5.0,5.0));\n#59=DIRECTION('',(0.0,-1.0,0.0));\n#60=VECTOR('',#59,1.);\n#61=LINE('',#58,#60);\n#62=EDGE_CURVE('',#22,#24,#61,.T.);\n#63=ORIENTED_EDGE('',*,*,#62,.T.);\n#64=CARTESIAN_POINT('',(20.0,0.0,5.0));\n#65=DIRECTION('',(0.0,0.0,-1.0));\n#66=VECTOR('',#65,1.);\n#67=LINE('',#64,#66);\n#68=EDGE_CURVE('',#24,#14,#67,.T.);\n#69=ORIENTED_EDGE('',*,*,#68,.T.);\n#70=EDGE_LOOP('',(#39,#45,#51,#57,#63,#69));\n#71=FACE_OUTER_BOUND('',#70,.T.);\n#72=ADVANCED_FACE('',(#71),#33,.T.);\n#73=CARTESIAN_POINT('',(0.0,0.0,0.0));\n#74=DIRECTION('',(-1.0,0.0,0.0));\n#75=DIRECTION('',(0.0,1.0,0.0));\n#76=AXIS2_PLACEMENT_3D('',#73,#74,#75);\n#77=PLANE('',#76);\n#78=CARTESIAN_POINT('',(0.0,0.0,0.0));\n#79=DIRECTION('',(0.0,0.0,1.0));\n#80=VECTOR('',#79,1.);\n#81=LINE('',#78,#80);\n#82=EDGE_CURVE('',#2,#12,#81,.T.);\n#83=ORIENTED_EDGE('',*,*,#82,.T.);\n#84=CARTESIAN_POINT('',(0.0,0.0,5.0));\n#85=DIRECTION('',(0.0,1.0,0.0));\n#86=VECTOR('',#85,1.);\n#87=LINE('',#84,#86);\n#88=EDGE_CURVE('',#12,#10,#87,.T.);\n#89=ORIENTED_EDGE('',*,*,#88,.T.);\n#90=CARTESIAN_POINT('',(0.0,5.0,5.0));\n#91=DIRECTION('',(0.0,1.0,0.0));\n#92=VECTOR('',#91,1.);\n#93=LINE('',#90,#92);\n#94=EDGE_CURVE('',#10,#8,#93,.T.);\n#95=ORIENTED_EDGE('',*,*,#94,.T.);\n#96=CARTESIAN_POINT('',(0.0,5.001,5.0));\n#97=DIRECTION('',(0.0,1.0,0.0));\n#98=VECTOR('',#97,1.);\n#99=LINE('',#96,#98);\n#100=EDGE_CURVE('',#8,#6,#99,.T.);\n#101=ORIENTED_EDGE('',*,*,#100,.T.);\n#102=CARTESIAN_POINT('',(0.0,10.0,5.0));\n#103=DIRECTION('',(0.0,0.0,-1.0));\n#104=VECTOR('',#103,1.);\n#105=LINE('',#102,#104);\n#106=EDGE_CURVE('',#6,#4,#105,.T.);\n#107=ORIENTED_EDGE('',*,*,#106,.T.);\n#108=CARTESIAN_POINT('',(0.0,10.0,0.0));\n#109=DIRECTION('',(0.0,-1.0,0.0));\n#110=VECTOR('',#109,1.);\n#111=LINE('',#108,#110);\n#112=EDGE_CURVE('',#4,#2,#111,.T.);\n#113=ORIENTED_EDGE('',*,*,#112,.T.);\n#114=EDGE_LOOP('',(#83,#89,#95,#101,#107,#113));\n#115=FACE_OUTER_BOUND('',#114,.T.);\n#116=ADVANCED_FACE('',(#115),#77,.T.);\n#117=CARTESIAN_POINT('',(0.0,0.0,0.0));\n#118=DIRECTION('',(0.0,-1.0,0.0));\n#119=DIRECTION('',(1.0,0.0,0.0));\n#120=AXIS2_PLACEMENT_3D('',#117,#118,#119);\n#121=PLANE('',#120);\n#122=CARTESIAN_POINT('',(0.0,0.0,0.0));\n#123=DIRECTION('',(1.0,0.0,0.0));\n#124=VECTOR('',#123,1.);\n#125=LINE('',#122,#124);\n#126=EDGE_CURVE('',#2,#14,#125,.T.);\n#127=ORIENTED_EDGE('',*,*,#126,.T.);\n#128=ORIENTED_EDGE('',*,*,#68,.F.);\n#129=CARTESIAN_POINT('',(20.0,0.0,5.0));\n#130=DIRECTION('',(-1.0,0.0,0.0));\n#131=VECTOR('',#130,1.);\n#132=LINE('',#129,#131);\n#133=EDGE_CURVE('',#24,#12,#132,.T.);\n#134=ORIENTED_EDGE('',*,*,#133,.T.);\n#135=ORIENTED_EDGE('',*,*,#82,.F.);\n#136=EDGE_LOOP('',(#127,#128,#134,#135));\n#137=FACE_OUTER_BOUND('',#136,.T.);\n#138=ADVANCED_FACE('',(#137),#121,.T.);\n#139=CARTESIAN_POINT('',(0.0,10.0,0.0));\n#140=DIRECTION('',(0.0,1.0,0.0));\n#141=DIRECTION('',(1.0,0.0,0.0));\n#142=AXIS2_PLACEMENT_3D('',#139,#140,#141);\n#143=PLANE('',#142);\n#144=CARTESIAN_POINT('',(20.0,10.0,0.0));\n#145=DIRECTION('',(-1.0,0.0,0.0));\n#146=VECTOR('',#145,1.);\n#147=LINE('',#144,#146);\n#148=EDGE_CURVE('',#16,#4,#147,.T.);\n#149=ORIENTED_EDGE('',*,*,#148,.T.);\n#150=ORIENTED_EDGE('',*,*,#106,.F.);\n#151=CARTESIAN_POINT('',(0.0,10.0,5.0));\n#152=DIRECTION('',(1.0,0.0,0.0));\n#153=VECTOR('',#152,1.);\n#154=LINE('',#151,#153);\n#155=EDGE_CURVE('',#6,#18,#154,.T.);\n#156=ORIENTED_EDGE('',*,*,#155,.T.);\n#157=ORIENTED_EDGE('',*,*,#44,.F.);\n#158=EDGE_LOOP('',(#149,#150,#156,#157));\n#159=FACE_OUTER_BOUND('',#158,.T.);\n#160=ADVANCED_FACE('',(#159),#143,.T.);\n#161=CARTESIAN_POINT('',(0.0,0.0,0.0));\n#162=DIRECTION('',(0.0,0.0,-1.0));\n#163=DIRECTION('',(1.0,0.0,0.0));\n#164=AXIS2_PLACEMENT_3D('',#161,#162,#163);\n#165=PLANE('',#164);\n#166=ORIENTED_EDGE('',*,*,#126,.F.);\n#167=ORIENTED_EDGE('',*,*,#112,.F.);\n#168=ORIENTED_EDGE('',*,*,#148,.F.);\n#169=ORIENTED_EDGE('',*,*,#38,.F.);\n#170=EDGE_LOOP('',(#166,#167,#168,#169));\n#171=FACE_OUTER_BOUND('',#170,.T.);\n#172=ADVANCED_FACE('',(#171),#165,.T.);\n#173=CARTESIAN_POINT('',(0.0,0.0,5.0));\n#174=DIRECTION('',(0.0,0.0,1.0));\n#175=DIRECTION('',(1.0,0.0,0.0));\n#176=AXIS2_PLACEMENT_3D('',#173,#174,#175);\n#177=PLANE('',#176);\n#178=ORIENTED_EDGE('',*,*,#133,.F.);\n#179=ORIENTED_EDGE('',*,*,#62,.F.);\n#180=CARTESIAN_POINT('',(20.0,5.0,5.0));\n#181=DIRECTION('',(-1.0,0.0,0.0));\n#182=VECTOR('',#181,1.);\n#183=LINE('',#180,#182);\n#184=EDGE_CURVE('',#22,#10,#183,.T.);\n#185=ORIENTED_EDGE('',*,*,#184,.T.);\n#186=ORIENTED_EDGE('',*,*,#88,.F.);\n#187=EDGE_LOOP('',(#178,#179,#185,#186));\n#188=FACE_OUTER_BOUND('',#187,.T.);\n#189=ADVANCED_FACE('',(#188),#177,.T.);\n#190=CARTESIAN_POINT('',(0.0,0.0,5.0));\n#191=DIRECTION('',(0.0,0.0,1.0));\n#192=DIRECTION('',(1.0,0.0,0.0));\n#193=AXIS2_PLACEMENT_3D('',#190,#191,#192);\n#194=PLANE('',#193);\n#195=CARTESIAN_POINT('',(0.0,5.001,5.0));\n#196=DIRECTION('',(1.0,0.0,0.0));\n#197=VECTOR('',#196,1.);\n#198=LINE('',#195,#197);\n#199=EDGE_CURVE('',#8,#20,#198,.T.);\n#200=ORIENTED_EDGE('',*,*,#199,.T.);\n#201=ORIENTED_EDGE('',*,*,#50,.F.);\n#202=ORIENTED_EDGE('',*,*,#155,.F.);\n#203=ORIENTED_EDGE('',*,*,#100,.F.);\n#204=EDGE_LOOP('',(#200,#201,#202,#203));\n#205=FACE_OUTER_BOUND('',#204,.T.);\n#206=ADVANCED_FACE('',(#205),#194,.T.);\n#207=B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#25,#26),(#27,#28)),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.);\n#208=ORIENTED_EDGE('',*,*,#184,.F.);\n#209=ORIENTED_EDGE('',*,*,#56,.F.);\n#210=ORIENTED_EDGE('',*,*,#199,.F.);\n#211=ORIENTED_EDGE('',*,*,#94,.F.);\n#212=EDGE_LOOP('',(#208,#209,#210,#211));\n#213=FACE_OUTER_BOUND('',#212,.T.);\n#214=ADVANCED_FACE('',(#213),#207,.T.);\n#215=CLOSED_SHELL('',(#72,#116,#138,#160,#172,#189,#206,#214));\n#216=MANIFOLD_SOLID_BREP('Tool',#215);\n#217=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#218=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));\n#219=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());\n#220=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),#217,'distance_accuracy_value','');\n#221=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#220))GLOBAL_UNIT_ASSIGNED_CONTEXT((#217,#218,#219))REPRESENTATION_CONTEXT('',''));\n#222=CARTESIAN_POINT('',(0.0,0.0,0.0));\n#223=DIRECTION('',(0.0,0.0,1.0));\n#224=DIRECTION('',(1.0,0.0,0.0));\n#225=AXIS2_PLACEMENT_3D('',#222,#223,#224);\n#226=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#225,#216),#221);\n#227=APPLICATION_CONTEXT('automotive design');\n#228=PRODUCT_CONTEXT('',#227,'mechanical');\n#229=PRODUCT('Tool','Tool','',(#228));\n#230=PRODUCT_DEFINITION_FORMATION('','',#229);\n#231=PRODUCT_DEFINITION_CONTEXT('part definition',#227,'design');\n#232=PRODUCT_DEFINITION('design','',#230,#231);\n#233=PRODUCT_DEFINITION_SHAPE('','',#232);\n#234=SHAPE_DEFINITION_REPRESENTATION(#233,#226);\nENDSEC;\nEND-ISO-10303-21;\n",
+   "component": 2,
+   "body_names": [
+    "Tool"
+   ]
+  },
+  {
+   "type": "combine",
+   "id": 7,
+   "name": "Combine7",
+   "operation": "join",
+   "target": "Body1",
+   "tools": [
+    "Tool"
+   ],
+   "keep_tools": false,
+   "component": 2
+  }
+ ],
+ "components": [
+  {
+   "id": 2,
+   "name": "tool-with-a-sliver.possible",
+   "parent": 0
+  }
+ ],
+ "occurrences": [
+  {
+   "id": 3,
+   "component": 2,
+   "parent": 0,
+   "name": "tool-with-a-sliver.possible:1",
+   "grounded": true,
+   "transform": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}
