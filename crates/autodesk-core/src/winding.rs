@@ -18,6 +18,11 @@ use crate::geom::{add, cross, dot, mul, sub, unit, V3};
 /// A face is cut when one of its loops reaches round more than one turn. The hair over one
 /// turn keeps a face of exactly one turn (stored with rounding) whole.
 const ONE_TURN: f64 = TAU * (1.0 + 1e-9);
+
+/// How far round (radians) a rim of a band on a cylinder or cone reaches at least for the band
+/// to be cut although a ruling is free: a thread runs out into it. SolidCraft leaves some such
+/// bands out; those whose rim turns back by less than a tenth of a turn it reads as they are.
+const RUNS_OUT: f64 = 1.1 * TAU;
 /// The cut lines keep at least this angle from every vertex of the face and every point where
 /// an edge turns back round the axis, so that no piece is a sliver and no edge is cut at its
 /// end (half a degree).
@@ -1046,7 +1051,8 @@ fn face_plan(solid: &Solid, f: usize, keep: &HashSet<usize>) -> Option<FacePlan>
     if band {
         let taken = taken(&loops, &round);
         let (width, middle) = taken.as_ref().map_or((0.0, 0.0), |t| free_ruling(t));
-        if width >= FREE_RULING {
+        let runs_out = tube.is_none() && loops.iter().any(|l| extent(l) > RUNS_OUT);
+        if width >= FREE_RULING && !runs_out {
             // the four rulings SolidCraft tries on a torus whose tube crosses its axis
             let crossing = tube.is_some_and(|t| t.major != 0.0 && t.major < t.minor);
             let quarters = |a: f64| (0..4).map(move |q| a + q as f64 * PI / 2.0);
@@ -2060,8 +2066,12 @@ mod tests {
         assert_eq!(plan.faces.len(), 1);
         assert!(plan.faces[&0].len() >= 2);
         check(&s, &plan);
-        // folds that leave rulings between them
+        // folds that leave rulings between them are cut where they take the rim well past a turn
         let s = folds(80.0, &levels);
+        let plan = super::plan(&s, &HashSet::new());
+        assert!(plan.faces[&0].len() >= 2);
+        check(&s, &plan);
+        let s = folds(30.0, &levels);
         assert_eq!(super::plan(&s, &HashSet::new()), Plan::default());
     }
 

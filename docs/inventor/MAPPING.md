@@ -3949,7 +3949,11 @@ second. The rule:
   take every angle, so that no ruling runs from rim to rim meeting each once and nothing else
   (the angles, followed as above, cover the turn but for less than 1e-6 rad). SolidCraft 0.52.0 has to add a seam to a
   band and refuses this one ("not supported yet: a band whose other loops leave its seam no
-  angle"; with a ruling free in 0.001° it reads). Such a band is cut on two lines, a and a + π,
+  angle"; with a ruling free in 0.001° it reads). So does a band
+  on a cylinder or cone, a ruling free or not, whose rim reaches round more than 1.1 turns
+  (`RUNS_OUT`): a thread that runs out into the rim. SolidCraft 0.72.1 leaves some of them out
+  (a cone of `EnderWire-Open-Initial.f3z`, rim 1.15 turns), and reads those that turn back by
+  less as they are. Such a band is cut on two lines, a and a + π,
   taken modulo a turn: two pieces, or more where a loop reaches from one line to the other.
   Its rims may be closed edges (a whole circle or closed spline on one vertex): a closed edge
   is followed from its vertex round to it, a closed spline also from a vertex inside its knot
