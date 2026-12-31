@@ -1440,6 +1440,8 @@ nothing but these three kinds.
   with them, 25 % short without). The Plate's own property `90874d51` is empty there. Each edge
   is found by its id in the body before the step, and all lie on the same side of the sheet,
   also on walls that stand opposite each other (`slidingShelf.ipt`).
+  A flange on one edge can have the list too, and it then names that edge by another id than the
+  definition does: compare the edges by place (`Exhaust_01.ipt`, `Exhaust_02.ipt`, exact with it).
 - **Two flanges of one feature that meet at a corner** are both cut square, each half of the gap
   back from the diagonal (`CE-8.2.2-01-001.ipt`: 0.354 mm, 0.5 / √2). The gap is a parameter of
   `8677ce83`, not read.

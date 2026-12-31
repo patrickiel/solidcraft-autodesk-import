@@ -10682,6 +10682,10 @@ impl<'a> Converter<'a> {
         let mut at = vec![first];
         for item in self.flange_edges(properties).into_iter().filter(|i| i != edge) {
             let (other, along) = straight(item)?;
+            // two records may name the one edge
+            if long(sub(other.start, on.start)) < 1e-4 && long(sub(other.end, on.end)) < 1e-4 {
+                continue;
+            }
             // the file's edges are all on the same side of the sheet, also where a part of it
             // lies another way
             let mut through: Vec<V3> = Vec::new();
