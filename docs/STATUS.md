@@ -16,7 +16,10 @@ cut"); the import report names each one, and the check counts them apart.
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-Nothing is open.
+- May an Inventor sheet's flat pattern be passed over when the order of the stored steps only makes it likely, not
+  proven, that it changed nothing? Example: `Bottom Bracket.ipt` (5 copies, the one design known to gain) rebuilds
+  exactly, but the plugin gives the exact solid because a step is put on the flat pattern. Recommendation: no, the rule
+  "only what the stored solid's own history proves" stays. Meanwhile such parts open as their exact solids.
 
 ### Answered, in force
 
