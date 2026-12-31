@@ -2123,7 +2123,10 @@ carries the id: the chamfer has several edges in a chain and the named face lies
 another of them (the first face of such an edge continues the named face smoothly: a flat
 face that runs on from the named cylinder); on 1 (`Arm - effector joint.ipt` `Chamfer7`) no
 pair of faces gives the stored distances: the cut (5.3 × 1.5 mm) takes the face of the first
-distance away whole, so the face left beside it is another one. Booleans 5 and 6 are true in all, boolean 9 is true
+distance away whole, so the face left beside it is another one. When the cut takes **both** faces
+of its edge away whole, the two faces left beside it meet at the opposite corner: on a lip with
+square corners the cut reaches the same two distances there, the other way round (`Akkuhalter.ipt`
+`Fase1`, 2 and 1 mm on a lip of 2 × 1 mm; the named face has the first distance here too). Booleans 5 and 6 are true in all, boolean 9 is true
 in 35 of the 411 and in 367 of kind 0; no link with the first face was found.
 
 **The edge chain.** Property 5 true: the cut runs on along the edges that go on smoothly from

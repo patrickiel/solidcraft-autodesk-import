@@ -14908,10 +14908,29 @@ impl<'a> Converter<'a> {
             };
             // a cut that is not the one the parameters give lies on another face: the chamfer
             // took a face of its edge away, or a face is not flat there
+            // so does one whose two faces do not meet at the edge the history gives: it took
+            // both faces of its edge away, and the faces behind them have the distances the
+            // other way round
+            let behind = |body: &Solid, cuts: &[crate::blend::Cut]| {
+                let on = |face: usize, p: V3| {
+                    crate::blend::nearest(&body.surfaces[body.faces[face].surface], p)
+                        .is_none_or(|(at, _)| dot(sub(at, p), sub(at, p)).sqrt() < 1e-3)
+                };
+                let met = |p: V3| cuts.iter().any(|c| c.faces.iter().all(|f| on(f.face, p)));
+                kind != 0
+                    && !alike
+                    && !given.points.iter().any(|&p| met(p))
+                    && given.points.iter().any(|&p| {
+                        !matches!(
+                            self.flip_for_named(&earlier, &named, p, &expected),
+                            Err(None)
+                        )
+                    })
+            };
             let found = found.and_then(|(body, cuts)| {
                 let fitting = cuts.iter().any(|c| {
                     first(&c.faces[0], &c.faces[1]) || first(&c.faces[1], &c.faces[0])
-                });
+                }) && !behind(body, &cuts);
                 if fitting || cuts.is_empty() || given.points.is_empty() {
                     Ok((body, cuts))
                 } else {
