@@ -2514,6 +2514,7 @@ pub(crate) mod tests {
             distance2: Some("d6".into()),
             angle: None,
             flip: true,
+            unsure: None,
         }));
         let d = write(&part, "plate").json;
         assert_eq!(

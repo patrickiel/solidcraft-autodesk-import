@@ -1644,12 +1644,32 @@ them, except in `Cubierta lateral.ipt`.
        with a drill point or a countersink have their seams elsewhere (z = ±1 by direction)
        and are left out, as are holes that are not level.
      Several cylinders that fit must agree.
-  Else loss `edge-kind` ("which of its two faces SolidCraft takes first cannot be told (both
-  look upwards alike | which of them looks upwards more changes along the edge, and where
-  SolidCraft compares them is not known)"). Left out with that: two upright flat faces; a
-  round edge on an origin plane's extruded circle or on a revolved, swept, mirrored or
-  patterned cylinder lying level; an edge in pieces. Edges that need a flip go into a second
-  command `name_2`.
+  Else SolidCraft is asked (*Asked which way round*, below): two upright flat faces; a round
+  edge on an origin plane's extruded circle or on a revolved, swept, mirrored or patterned
+  cylinder lying level (most screws, pins and shafts); an edge in pieces. Edges that need a
+  flip go into a second command `name_2`.
+- **Asked which way round.** Each edge neither case answers is a chamfer command of its own
+  (`name_2`, `name_3`, ... after the first), written with the first distance on the face
+  SolidCraft takes, and the cut it makes is looked at (`model.faces` after that feature): it is
+  the file's when one of its flat or conical faces goes through the six points where the file's
+  cut meets the two faces, within 1e-5 mm. Volume and area do not tell it: on a small chamfer
+  the two ways differ by less than the check's tolerance.
+  - The six points are those of the stored cut. When that is not measured (a later feature cut
+    it back), they are the steps of the two sizes from the edge on the body before the chamfer,
+    the first on the face the feature names; only where the faces are straight that way.
+  - Not the file's cut, or refused by SolidCraft (a face can have the room the other has not):
+    tried with `flip`, then with the two sizes in each other's place (an angle `a` as
+    `d * tan(a)` and `90 deg - a`), which is what turns it between two upright faces.
+  - Found: loss `chamfer-side` (degraded), since a change of the features before it can turn
+    the cut round. None of the three: left out, `feature-refused`. The loss `edge-kind` ("which
+    of its two faces SolidCraft takes first cannot be told (both look upwards alike | which of
+    them looks upwards more changes along the edge, and where SolidCraft compares them is not
+    known)") stands until it is found, and where nobody asks: `--no-run`, a document not
+    checked, a part with no reference in the plugin.
+  - Nobody asks either when another lost feature counts (`selfcheck::worth_asking`): the history
+    is not the stored solid then, and each question costs a rebuild of the part.
+  - Both routes do it (`selfcheck::Run::sides`; `turned` of the command line, on the script cut
+    off after the chamfer).
 - SolidCraft refuses a chamfer whose point is not on an edge ("no edge at ...": loss
   `feature-refused`); that happens when the body before it is not the stored one although no
   feature was reported lost.

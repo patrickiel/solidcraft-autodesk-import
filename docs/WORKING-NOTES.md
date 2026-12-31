@@ -466,7 +466,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - Equal z at a level edge (a box turned by 45° about a level axis; 0.72.1): `flip` does change the
     face, but which one is first follows no direction: turned further about z by 0, 30, 90 to 270
     and 330° it is one face of the ridge up to 270° and the other at 330°, at the upper and at the
-    lower edge alike. Likely the last digits of the two z decide; both ways would have to be tried.
+    lower edge alike. Likely the last digits of the two z decide; both ways have to be tried.
+  - The round edges of a profile revolved about a level axis: the edge starts where the profile
+    was drawn, so on XZ and YZ the point across the axis decides (profile above the axis: the end
+    face is first; below: the wall). Drawn on XY both normals are level there and rounding
+    decides: always the wall on plain shafts, now and then the end face on stepped ones.
+  - `model.faces` gives the cut exactly: `plane_normal` and `point`, or `cone` with `apex`,
+    `axis` and `half_angle_deg`.
   - A closed round edge starts at the seam of its cylinder, so its middle lies across the axis
     from the seam. An extruded sketch circle starts on the sketch's x direction from its centre
     (XY and XZ have x = X, YZ has x = Y; free planes their `x_dir`). `solid.cylinder` and the

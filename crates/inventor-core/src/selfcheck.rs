@@ -42,6 +42,10 @@ pub trait Host {
     }
 }
 
+/// Why a chamfer is left out of which SolidCraft cuts neither side as the file has it.
+pub const NEITHER_SIDE: &str =
+    "the cut it makes is not the file's, with the first distance on either of the two faces";
+
 /// The most fillets asked of SolidCraft another way in one part.
 pub const MAX_WAYS: usize = 8;
 
@@ -454,6 +458,57 @@ impl Run<'_> {
             part
         });
         Some((at, part))
+    }
+
+    /// The part with its chamfers of an unsure side looked at in the open design, which is
+    /// `written` and builds whole (MAPPING.md "Asked which way round"): those that cut what
+    /// the file has are settled, the others turned, or left out when the other face was tried
+    /// too. Whether a step is another one, and what was left out; `None` with none unsure.
+    fn sides(
+        &mut self,
+        written: &Written,
+        left_out: &[LeftOut],
+    ) -> Option<(Part, bool, Vec<LeftOut>)> {
+        let unsure = |s: &Step| matches!(s, Step::Chamfer(c) if c.unsure.is_some());
+        if !written.part.steps.iter().any(unsure) {
+            return None;
+        }
+        let mut part = written.part.clone();
+        let refused: Vec<Loss> = left_out.iter().map(LeftOut::loss).collect();
+        if !worth_asking(&part, &refused) {
+            return Some((unasked(part), true, Vec::new()));
+        }
+        let mut out: Vec<(usize, Why)> = Vec::new();
+        // SolidCraft's choice holds while the steps before it stay as they are
+        let mut same = true;
+        for at in 0..part.steps.len() {
+            let Step::Chamfer(c) = &mut part.steps[at] else {
+                continue;
+            };
+            let Some(asked) = &mut c.unsure else { continue };
+            self.spent.ms += self.history_ms;
+            let seen = self.host.faces(Written::id(at)).map(|f| asked.stands(&f));
+            match seen {
+                Ok(true) if same => {
+                    part.settle(at);
+                }
+                Ok(true) => {}
+                Ok(false) if c.turn() => same = false,
+                Ok(false) => {
+                    out.push((at, Why::Refused(NEITHER_SIDE.into())));
+                    same = false;
+                }
+                Err(e) => {
+                    out.push((at, Why::Refused(e)));
+                    same = false;
+                }
+            }
+        }
+        if out.is_empty() {
+            return Some((part, !same, Vec::new()));
+        }
+        let (part, left) = without(&part, &out);
+        Some((part, true, left))
     }
 
     /// The feature whose step leaves the first body SolidCraft cannot measure, among the
@@ -897,7 +952,35 @@ fn helped(
         };
         let out: Vec<(usize, Why)> = match (&culprit, failed.is_empty()) {
             (Some((id, error)), _) => vec![(*id as usize - 1, Why::Unmeasured(error.clone()))],
-            (None, true) => break,
+            (None, true) => {
+                let Some((part, other, left)) = run.sides(&written, &checked.left_out) else {
+                    break;
+                };
+                written = Written::new(part, run.name);
+                checked.left_out.extend(left);
+                if !other {
+                    break;
+                }
+                let undone = "the design with a chamfer turned was not opened again";
+                let end = match run.goes_on(undone) {
+                    true => run.open(&written, None),
+                    false => Err("the import was cancelled".into()),
+                };
+                match end {
+                    Ok(again) => {
+                        reply = again;
+                        continue;
+                    }
+                    Err(e) => {
+                        run.stopped.get_or_insert(format!(
+                            "the design with a chamfer turned could not be measured ({})",
+                            short(&e)
+                        ));
+                        checked.looked_at = false;
+                        break;
+                    }
+                }
+            }
             (None, false) => failed
                 .iter()
                 .filter(|(id, _, _)| written.step(*id).is_some())
@@ -907,6 +990,22 @@ fn helped(
         let Some(&(at, _)) = out.first() else {
             break;
         };
+        // a chamfer of an unsure side: the other face may have the room
+        let mut part = written.part.clone();
+        let turned = match &mut part.steps[at] {
+            Step::Chamfer(c) => c.turn(),
+            _ => false,
+        };
+        if turned
+            && run.goes_on("a chamfer it refused was not tried on the other face")
+        {
+            let other = Written::new(part, run.name);
+            if let Ok(end) = run.open(&other, None) {
+                written = other;
+                reply = end;
+                continue;
+            }
+        }
         // a fillet, with nothing left out before it: the body it works on can be the file's
         let name = written.part.steps[at].name().to_string();
         let fillet = matches!(written.part.steps[at], Step::Fillet(_))
@@ -993,7 +1092,14 @@ pub fn check(
     host: &mut dyn Host,
     after: &mut dyn FnMut(u32) -> Result<Reference, Vec<String>>,
 ) -> Checked {
-    let written = Written::of(part, document);
+    let mut written = Written::of(part, document);
+    if !worth_asking(&written.part, []) {
+        let part = unasked(written.part.clone());
+        if part.steps.len() < written.part.steps.len() {
+            written = Written::new(part, name);
+        }
+    }
+    let written = written;
     let mut checked = Checked {
         part: written.part.clone(),
         document: Value::Null,
@@ -1137,14 +1243,58 @@ pub fn check(
     finish(checked, written, compared)
 }
 
-/// `written` without the embosses whose wall SolidCraft was not asked the name of: the
-/// document has them suppressed. For a history given without being opened, or not to its end.
+/// Whether SolidCraft is worth asking which way round it cuts the unsure chamfers of `part`:
+/// not when another lost feature counts, `more` losses beside the part's own, since the
+/// history is then not the stored solid either way.
+pub fn worth_asking<'a>(part: &'a Part, more: impl IntoIterator<Item = &'a Loss>) -> bool {
+    let unsure: Vec<&Loss> = part
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Chamfer(c) => c.unsure.as_ref().map(|u| &u.loss),
+            _ => None,
+        })
+        .collect();
+    let others = part.losses.iter().filter(|l| !unsure.contains(l));
+    !unsure.is_empty() && oracle::lost_that_count(&part.features, others.chain(more)).is_empty()
+}
+
+/// `part` without the chamfers of which SolidCraft was not asked which way round it cuts them
+/// and without what is built from them, for a script or document nobody looks at; the losses
+/// the converter gave them stay.
+pub fn unasked(part: Part) -> Part {
+    let steps = part.steps.iter().enumerate();
+    let out: Vec<(usize, Why)> = steps
+        .filter(|(_, s)| matches!(s, Step::Chamfer(c) if c.unsure.is_some()))
+        .map(|(at, _)| (at, Why::Refused("it was not asked".into())))
+        .collect();
+    if out.is_empty() {
+        return part;
+    }
+    let (mut part, left) = without(&part, &out);
+    let needing = left.iter().filter(|l| matches!(l.why, Why::Needs(_)));
+    part.losses.extend(needing.map(LeftOut::loss));
+    part
+}
+
+/// `written` without the embosses whose wall SolidCraft was not asked the name of (the
+/// document has them suppressed) and the chamfers it was not asked the side of.
+/// For a history given without being opened, or not to its end.
 fn unnamed(written: Written, name: &str) -> (Written, Vec<LeftOut>) {
-    let why = "SolidCraft was not asked for its name of the face it is wrapped around";
     let steps = written.part.steps.iter().enumerate();
     let out: Vec<(usize, Why)> = steps
-        .filter(|(_, s)| matches!(s, Step::Emboss(e) if e.wall.named.is_none()))
-        .map(|(at, _)| (at, Why::Refused(why.to_string())))
+        .filter_map(|(at, s)| {
+            let why = match s {
+                Step::Emboss(e) if e.wall.named.is_none() => {
+                    "SolidCraft was not asked for its name of the face it is wrapped around"
+                }
+                Step::Chamfer(c) if c.unsure.is_some() => {
+                    "SolidCraft was not asked which of the two faces it takes first"
+                }
+                _ => return None,
+            };
+            Some((at, Why::Refused(why.to_string())))
+        })
         .collect();
     if out.is_empty() {
         return (written, Vec::new());
@@ -1270,8 +1420,22 @@ mod tests {
         fn look(&mut self, after: Option<u64>) -> Result<Value, String> {
             (self.says)(&self.open, after)
         }
-        fn faces(&mut self, _: u64) -> Result<Vec<(String, Vec<Value>)>, String> {
-            Ok(vec![("Body1".to_string(), self.faces.clone())])
+        fn faces(&mut self, after: u64) -> Result<Vec<(String, Vec<Value>)>, String> {
+            let mut faces = self.faces.clone();
+            let features = self.open["features"].as_array().unwrap();
+            let at = features.iter().find(|f| f["id"] == after);
+            // a chamfer's cut: the size asked for first is the one along x
+            if let Some(c) = at.filter(|f| f["type"] == "chamfer") {
+                let (x, y) = match (c["flip"] == true, c["distance"] == "2 mm") {
+                    (false, _) => (2.0, 1.0),
+                    (true, true) => (1.0, 2.0),
+                    (true, false) => (4.0, 4.0),
+                };
+                let long = f64::hypot(x, y);
+                faces.push(json!({ "point": [x, 0.0, 0.0],
+                    "plane_normal": [y / long, x / long, 0.0] }));
+            }
+            Ok(vec![("Body1".to_string(), faces)])
         }
         fn solid(&mut self, step: &str, _: bool) -> Result<Value, String> {
             self.open = Value::Null;
@@ -1433,6 +1597,96 @@ mod tests {
         assert_eq!(checked.left_out.len(), 1);
         assert!(embosses(&checked.document).is_empty());
         assert!(checked.losses.iter().any(|l| l.code == "feature-refused"));
+    }
+
+    /// The sample with its fillet replaced by a chamfer of which it is not known which face
+    /// SolidCraft takes first; in the file it cuts `x` along x and `y` along y.
+    fn unsure(x: f64, y: f64) -> Part {
+        let mut part = sample(None, 1);
+        let loss = Loss {
+            severity: "dropped",
+            subject: "Chamfer1".into(),
+            message: "an edge of Chamfer1 is not cut: it cannot be told".into(),
+            code: "edge-kind",
+        };
+        for step in &mut part.steps {
+            if let Step::Fillet(f) = step {
+                *step = Step::Chamfer(crate::model::Chamfer {
+                    name: f.name.clone(),
+                    edges: f.edges.clone(),
+                    distance: "2 mm".into(),
+                    distance2: Some("1 mm".into()),
+                    angle: None,
+                    flip: false,
+                    unsure: Some(crate::model::Unsure {
+                        touches: std::array::from_fn(|i| match i {
+                            0..=2 => [x, 0.0, i as f64],
+                            _ => [0.0, y, i as f64],
+                        }),
+                        loss: loss.clone(),
+                        turns: 0,
+                    }),
+                });
+            }
+        }
+        part.losses.push(loss);
+        part
+    }
+
+    /// The cut SolidCraft makes is looked at: as the file has it, turned once, turned by the
+    /// sizes, or never the file's.
+    #[test]
+    fn a_chamfer_of_an_unsure_side_is_looked_at() {
+        let says = |d: &Value, after: Option<u64>| {
+            Ok(json!({ "bodies": [body(100.0)], "timeline": timeline(d, after, |_| None) }))
+        };
+        let chamfer = |d: &Value| {
+            let features = d["features"].as_array().unwrap();
+            features.iter().find(|f| f["type"] == "chamfer").cloned()
+        };
+        let count = |c: &Checked, code: &str| {
+            let all = c.part.losses.iter().chain(&c.losses);
+            all.filter(|l| l.code == code).count()
+        };
+        for (x, y, opened, flip) in [(2.0, 1.0, 1, false), (1.0, 2.0, 2, true), (4.0, 4.0, 3, true)]
+        {
+            let (checked, times) = run(unsure(x, y), says, Ok(100));
+            let made = chamfer(&checked.document).expect("kept");
+            assert_eq!(made["flip"] == true, flip);
+            assert_eq!(made["distance"] == "1 mm", x == 4.0);
+            assert_eq!(times, opened);
+            assert_eq!((count(&checked, "chamfer-side"), count(&checked, "edge-kind")), (1, 0));
+            assert!(checked.left_out.is_empty());
+        }
+        let (checked, _) = run(unsure(7.0, 1.0), says, Ok(100));
+        assert_eq!(checked.left_out.len(), 1);
+        assert_eq!((count(&checked, "chamfer-side"), count(&checked, "edge-kind")), (0, 1));
+        assert!(chamfer(&checked.document).is_none());
+    }
+
+    /// Refused on the one face, a chamfer of an unsure side is tried on the other; nobody
+    /// asked, it is left out.
+    #[test]
+    fn a_refused_chamfer_of_an_unsure_side_is_turned() {
+        let says = |d: &Value, after: Option<u64>| {
+            let timeline = timeline(d, after, |f| {
+                (f["type"] == "chamfer" && f["flip"] != true).then_some("larger than the faces")
+            });
+            Ok(json!({ "bodies": [body(100.0)], "timeline": timeline }))
+        };
+        let (checked, _) = run(unsure(1.0, 2.0), says, Ok(100));
+        assert!(checked.left_out.is_empty());
+        let turned = |l: &Loss| l.code == "chamfer-side";
+        assert!(checked.part.losses.iter().any(turned));
+
+        let part = unsure(1.0, 2.0);
+        let has = |p: &Part| p.steps.iter().any(|s| matches!(s, Step::Chamfer(_)));
+        let alone = unasked(part.clone());
+        assert!(!has(&alone));
+        assert_eq!(alone.losses, part.losses);
+        let document = document::write(&part, "plate");
+        let checked = unchecked(part, document, "plate", &Ok(stored(100)));
+        assert_eq!(checked.left_out.len(), 1);
     }
 
     /// The plate is 100 mm³ and the fillet takes 4 off; SolidCraft refuses the fillet.
