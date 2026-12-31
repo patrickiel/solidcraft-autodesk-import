@@ -3727,6 +3727,13 @@ steps show:
   it (among them `Frame Support.ipt`, a sweep in `Aluminum Tube Bent 0.500 OD 0.436 ID.ipt`,
   a pattern in `3030 extrusion 450mm.ipt`), and none that was equal before needs them apart.
   The mirror node (`fad9a9b5`) has no field that was found to say it.
+- **A feature that only takes faces away has a step without its name.** A join that fills a
+  hole flush or a cut that takes a lid away makes no face, so no name carries its `index`,
+  neither in a step nor on the final body. Its change shows between its neighbours: the body
+  after the step of the feature before it has more faces than the body before the step of the
+  next (`Hot_Pot.ipt` `Extrusion2`, a cut: 6 and 5, the lid of a closed shell;
+  `Tuned Pipe 2.ipt` `Extrusion6`, a join: 35 and 34; `Cartridge Seat Retainer.ipt`
+  `Extrusion13` 52 and 51; `472-5356.ipt` `Extrusion4` 16 and 14).
 - Between them lie steps that touch only attributes (`NMx_Matched_Entity`: sketches that
   project edges, and the `TaggingFeature`), and steps that only add the curves of tolerant
   coedges (3 parts).

@@ -971,6 +971,14 @@ The points are then converted into the frame of the SolidCraft sketch. No region
     more than 300 s with it (TIMEOUT); its history differed before and does alone. Not the same where regions of one profile end at heights with
     something else between (`Fabrication Control Panel Support.ipt` `Extrusion3`: one extrude
     for each region would do);
+  - no step of the feature in the history, because it left no face of its own (FORMAT.md "The
+    history behind the model") → `to` = the plane at the farthest place of the material it
+    changed (`unnamed_end`): on lines through the profile (its picks, and points beside its
+    corners) the body before the next feature's step is compared with the one after the
+    feature before it. Where the lines end at different heights the plane lies a little
+    further, no further than the material (a cut: the air) goes on behind all of them. Loss
+    as above, "... at the farthest place the material it changed reaches in the file ..."
+    (`Hot_Pot.ipt`, `Tuned Pipe 2.ipt`);
   - else (the walls are not read) through all plus loss `extrude-extent` (degraded), "NAME
     ends at the next face of the body, and where that is cannot be given to SolidCraft (WHY);
     it now goes through all". This is a stand-in, not a rule, and never counts as carried over: through all

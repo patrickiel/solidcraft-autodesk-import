@@ -5280,6 +5280,84 @@ impl<'a> Converter<'a> {
         (far > 1e-6).then_some(side * far)
     }
 
+    /// Where the extrude `number` ends when it left no face of its own, so that the stored
+    /// solid's history names no step for it (a join that fills a hole flush, a cut that takes a
+    /// lid away): how far along the normal of `frame`, on the side `towards`, the material goes
+    /// that lies in the body before the next feature's step and not in the one after the
+    /// feature before it (a cut: the other way round), on lines through the profile. Docs:
+    /// FORMAT.md "The history behind the model", MAPPING.md "Extrude" (extent 4).
+    fn unnamed_end(&self, number: u32, frame: &Frame, b: &Built, cut: bool) -> Option<f64> {
+        let index = self.m.get(number)?.index?;
+        if self.around_of(index).is_ok() || b.sign == 0 {
+            return None;
+        }
+        let (history, listed) = self.history();
+        let order: Vec<u32> = history[..listed].iter().map(Entry::number).collect();
+        let place = order.iter().position(|&n| n == number)?;
+        let step = |n: &u32| (self.around)(self.m.get(*n)?.index?).ok();
+        let earlier = order[..place].iter().rev().find_map(step)?;
+        let later = order[place + 1..].iter().find_map(step);
+        if !earlier.left_out.is_empty() || later.as_ref().is_some_and(|a| !a.left_out.is_empty()) {
+            return None;
+        }
+        let had = Bodies::of(&earlier.after);
+        let has = match &later {
+            Some(around) => Bodies::of(&around.before),
+            None => Bodies::of(std::slice::from_ref(self.solid?)),
+        };
+        let side = f64::from(b.sign.signum());
+        let along = geom::mul(frame.normal, side);
+        // the highest and the lowest end, and up to where a plane behind the ends changes nothing
+        let (mut far, mut near, mut free) = (0.0f64, f64::INFINITY, f64::INFINITY);
+        for outer in &b.outer {
+            let Some(pick) = b.picks.iter().find(|&&p| crate::geom::inside(outer, p)) else {
+                continue;
+            };
+            let beside = outer
+                .iter()
+                .map(|v| [0, 1].map(|i| v[i] + 0.05 * (pick[i] - v[i])));
+            for p in std::iter::once(*pick).chain(beside) {
+                if !crate::geom::inside(outer, p) {
+                    continue;
+                }
+                let at = frame.world(p[0], p[1], 0.0);
+                let (Some(had), Some(has)) = (had.material(at, along), has.material(at, along))
+                else {
+                    continue;
+                };
+                let (less, more) = if cut { (&has, &had) } else { (&had, &has) };
+                // what `more` has beyond `less`: its highest end
+                let end = more
+                    .iter()
+                    .filter_map(|&(from, to)| {
+                        let mut top = to;
+                        for r in less.iter().rev() {
+                            if r.1 >= top - 1e-6 && r.0 < top {
+                                top = r.0;
+                            }
+                        }
+                        (top > from + 1e-6 && top > 1e-6).then_some(top)
+                    })
+                    .fold(0.0, f64::max);
+                if end == 0.0 {
+                    continue;
+                }
+                (far, near) = (far.max(end), near.min(end));
+                free = free.min(if cut {
+                    let next = has.iter().map(|r| r.0).filter(|&h| h > end - 1e-6);
+                    next.fold(f64::INFINITY, f64::min)
+                } else {
+                    has.iter().find(|r| r.1 >= end - 1e-6).map_or(end, |r| r.1)
+                });
+            }
+        }
+        // on a face that is not across the lines: a little further, for what lies between them
+        if far - near > 1e-5 && free > far {
+            far += (0.5 * (free - far)).min(far - near);
+        }
+        (far > 1e-6).then_some(side * far)
+    }
+
     /// Where the walls that the extrude `number` made in its own step of the stored solid's
     /// history end, on the side away from the sketch plane (`towards`: +1 along the normal
     /// of `frame`, -1 against it, 0: the end further from the sketch plane). `flip`: the
@@ -12669,10 +12747,15 @@ impl<'a> Converter<'a> {
                         why_not = Some("its walls end in its sketch plane in the file".to_string())
                     }
                     (Err(why), pick) => {
+                        let mut reached = "its walls reach";
                         let past = if symmetric {
                             None
                         } else {
-                            self.step_past(number, &frame, b.sign)
+                            self.step_past(number, &frame, b.sign).or_else(|| {
+                                reached = "the material it changed reaches";
+                                let cut = matches!(operation, Operation::Cut);
+                                self.unnamed_end(number, &frame, &b, cut)
+                            })
                         };
                         match (past, pick) {
                             (Some(h), Some(pick)) => {
@@ -12685,7 +12768,7 @@ impl<'a> Converter<'a> {
                                 to =
                                     Some(vec3(frame.world(self.beside(&frame, &b), pick[1], h)));
                                 extent_loss = Some(format!(
-                                    "{name} ends at the next face of the body, and where that is cannot be given to SolidCraft ({why}); it now ends in a plane at the farthest place its walls reach in the file, {} mm from sketch {}, and no longer follows the body",
+                                    "{name} ends at the next face of the body, and where that is cannot be given to SolidCraft ({why}); it now ends in a plane at the farthest place {reached} in the file, {} mm from sketch {}, and no longer follows the body",
                                     num(h.abs()),
                                     st.name
                                 ));
