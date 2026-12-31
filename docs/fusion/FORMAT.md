@@ -1015,7 +1015,8 @@ extrudes, fillets and chamfers).
   components built without it: that of `MGN12_rail_guide_x2.f3d` and the one of
   `RightLeg` (2 bodies). The others are not confirmed on a stored solid: the one component
   whose history is read beside a Scale and a Modify, the root of `OneRing_v2.f3d`, differs by
-  0.18 mm² of 1353 (6 faces, stored 10; not looked into). **Convert Mesh** `62B85DC3` is
+  0.18 mm² of 1353 (6 faces, stored 10) by an engraving whose feature the file no longer
+  has (docs/fusion/REFUSALS.md), not by a mesh feature. **Convert Mesh** `62B85DC3` is
   none of them: it makes a solid ("Mesh bodies").
 - **JointOrigin** `02E8AA49`: a place for a joint, in the item list of its component. No
   body record names one (0 of 7808 objects in 111 files). It refers to `5662F619`, to
@@ -6975,7 +6976,7 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   v1.f3d` component `Base` (Mirror3 of Hole2 and Mirror2). So the selections' u64 is
   the feature and the frame the plane, for a mirror of features as for one of bodies.
   Not equal: `Basic Designs/Design 21 v1.f3d` (9 extrudes, 11 fillets, two circular
-  patterns and the Mirror: volume, area and centre differ; which step is not known) and
+  patterns and the Mirror: Fillet11 differs, not the Mirror, docs/fusion/REFUSALS.md) and
   `Bottom_Battery` of `ESP32_TouchDown_Case.f3z` (the same component of
   `ESP32_TouchDown_Case_with_Grid.f3z` is equal).
 - **A Mirror or pattern of a Mirror or pattern** stands for the copies the inner one made and

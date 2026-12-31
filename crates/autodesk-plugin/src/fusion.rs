@@ -6,7 +6,7 @@
 
 use std::io::Write;
 
-use fusion_core::selfcheck::{self, Route};
+use fusion_core::selfcheck::{self, Listed, Route};
 use serde_json::{json, Value};
 
 use crate::assembly::{memory_now, Pieces};
@@ -72,6 +72,15 @@ impl selfcheck::Host for Evaluate {
     ) -> Result<Vec<(String, Vec<Value>)>, String> {
         stage(design)?;
         of_each_body("model.faces", "faces")
+    }
+
+    fn rolled(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, after: &[u64]) -> Option<Vec<(Listed, Listed)>> {
+        stage(design).ok()?;
+        let each = after.iter().map(|id| {
+            run("timeline.roll_to", &json!({ "feature": id }).to_string()).ok()?;
+            Some((of_each_body("model.faces", "faces").ok()?, of_each_body("model.edges", "edges").ok()?))
+        });
+        each.collect()
     }
 
     fn cancelled(&mut self) -> bool {

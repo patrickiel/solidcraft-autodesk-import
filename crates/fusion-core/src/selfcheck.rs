@@ -17,6 +17,9 @@ use crate::history::{sheet_rules, Feature, History};
 use crate::import::{self, Read};
 use crate::{status_colors, Error};
 
+/// What a list command gives of each body of a design, by the body's name.
+pub type Listed = Vec<(String, Vec<Value>)>;
+
 /// SolidCraft as the check asks it (the plugin: the host's `evaluate`; the command line:
 /// `solidcraft-cli`).
 pub trait Host {
@@ -45,6 +48,13 @@ pub trait Host {
     /// `model.faces` gives them.
     fn faces(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
         Err("the host lists no faces".into())
+    }
+
+    /// The faces and the edges of each body ([`Host::faces`], [`Host::edges`]) after each of the
+    /// features `after` (their ids) of the design `design` writes, which is built once for all.
+    /// `None`: the host does not roll a design, or one of the answers failed.
+    fn rolled(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, _after: &[u64]) -> Option<Vec<(Listed, Listed)>> {
+        None
     }
 
     fn cancelled(&mut self) -> bool {
@@ -1356,13 +1366,25 @@ fn hollow_edges(faces: &[Value], edges: &[Value], picks: &[[f64; 3]]) -> Vec<[f6
 fn hollow_first(name: &str, h: &History, host: &mut dyn Host) -> Vec<History> {
     let (mut chained, mut picked) = (h.clone(), h.clone());
     let mut found = false;
-    for (first, sets) in h.sets_of_one_radius() {
+    let runs = h.sets_of_one_radius();
+    // the design is built once for all of them: up to each alone, a long history takes minutes
+    let whole = alone_document(name, h);
+    let features = whole["features"].as_array().map_or(&[][..], Vec::as_slice);
+    let before = |first: &String| features.iter().rposition(|f| f["name"] == **first)?.checked_sub(1).and_then(|k| features[k]["id"].as_u64());
+    let after: Option<Vec<u64>> = runs.iter().map(|(first, _)| before(first)).collect();
+    let rolled = after.filter(|a| a.len() > 1).and_then(|a| host.rolled(&mut |out| serde_json::to_writer(out, &whole).map_err(std::io::Error::other), &a));
+    let mut rolled = rolled.filter(|r| r.len() == runs.len()).map(Vec::into_iter);
+    for (first, sets) in runs {
         let mut before = up_to_a_blend(name, h, &first, false);
         if let Some(features) = before["features"].as_array_mut() {
             features.pop();
         }
         let mut write = |out: &mut dyn Write| serde_json::to_writer(out, &before).map_err(std::io::Error::other);
-        let (Ok(faces), Ok(edges)) = (host.faces(&mut write), host.edges(&mut write)) else { continue };
+        let listed = match &mut rolled {
+            Some(each) => each.next(),
+            None => host.faces(&mut write).ok().zip(host.edges(&mut write).ok()),
+        };
+        let Some((faces, edges)) = listed else { continue };
         let picks = h.fillet_picks(sets.clone());
         let hollow: Vec<[f64; 3]> = edges.iter().flat_map(|(body, edges)| faces.iter().filter(move |f| f.0 == *body).flat_map(|f| hollow_edges(&f.1, edges, &picks)).collect::<Vec<_>>()).collect();
         let Some(alone) = picked.sets_as_one(sets.clone(), &[]).hollow_first(&first, &hollow) else { continue };
@@ -4329,6 +4351,41 @@ mod tests {
         let got = decide(candidate(1, "Part", Ok(h)), &Value::Null, &mut Some(&mut host as &mut dyn Host), true);
         assert_eq!(got.about["reason"], Value::Null);
         assert!(got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "hollow-edges-first"));
+    }
+
+    #[test]
+    fn the_bodies_before_several_fillets_are_asked_for_in_one_design() {
+        /// Knows a step of edges at x 1 (hollow) and 8 (outer) after each feature, only rolled.
+        struct Rolls(Vec<Vec<u64>>, usize);
+        impl Host for Rolls {
+            fn look(&mut self, _: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                Err("not asked".into())
+            }
+            fn rolled(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, after: &[u64]) -> Option<Vec<(super::Listed, super::Listed)>> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).ok()?;
+                let design: Value = serde_json::from_slice(&bytes).ok()?;
+                let ids: Vec<u64> = design["features"].as_array()?.iter().filter_map(|f| f["id"].as_u64()).collect();
+                self.0.push(after.iter().map(|a| ids.iter().position(|i| i == a).unwrap() as u64).collect());
+                let flat = |name: &str, normal: [f64; 3], at: [f64; 3]| json!({ "name": name, "plane_normal": normal, "point": at });
+                let faces = vec![flat("a", [0.0, 0.0, 1.0], [5.0, 0.0, 0.0]), flat("b", [1.0, 0.0, 0.0], [1.0, 0.0, 2.0]), flat("c", [1.0, 0.0, 0.0], [8.0, 0.0, -2.0])];
+                let edges = [("a|b", 1.0), ("a|c", 8.0)].map(|(name, x)| json!({ "name": name, "start": [x, -1.0, 0.0], "mid": [x, 0.0, 0.0], "end": [x, 1.0, 0.0], "length": 2.0 })).to_vec();
+                Some(vec![(vec![("Body 1".into(), faces)], vec![("Body 1".into(), edges)]); self.1])
+            }
+        }
+        let mut h = a_history();
+        for name in ["Fillet1", "Fillet2"] {
+            h.features.push(Feature::Fillet { name: name.into(), edges: vec![[8.0, 0.0, 0.0], [1.0, 0.0, 0.0]], radius: "1 mm".into(), body: None });
+            h.one_radius.push(vec![name.into()]);
+        }
+        let first = alone_document("Part", &h)["features"].as_array().unwrap().iter().position(|f| f["name"] == "Fillet1").unwrap() as u64;
+        let mut host = Rolls(Vec::new(), 2);
+        let ways = hollow_first("Part", &h, &mut host);
+        assert_eq!(host.0, [[first - 1, first]]);
+        let names: Vec<String> = ways[0].written(1, 1).iter().map(|f| f["name"].as_str().unwrap().to_string()).filter(|n| n.starts_with("Fillet")).collect();
+        assert_eq!(names, ["Fillet1 hollow edges", "Fillet1", "Fillet2 hollow edges", "Fillet2"]);
+        // an answer that does not hold each of them is not taken, and this host lists nothing itself
+        assert!(hollow_first("Part", &h, &mut Rolls(Vec::new(), 1)).is_empty());
     }
 
     #[test]

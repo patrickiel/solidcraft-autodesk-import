@@ -16,7 +16,10 @@ cut"); the import report names each one, and the check counts them apart.
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-Nothing is open.
+- May an Inventor sheet's flat pattern be passed over when the order of the stored steps only makes it likely, not
+  proven, that it changed nothing? Example: `Bottom Bracket.ipt` (5 copies, the one design known to gain) rebuilds
+  exactly, but the plugin gives the exact solid because a step is put on the flat pattern. Recommendation: no, the rule
+  "only what the stored solid's own history proves" stays. Meanwhile such parts open as their exact solids.
 
 ### Answered, in force
 
@@ -92,6 +95,8 @@ of them SolidCraft refusing OffsetFaces1; exact solids), `Case_Revision 1 v39.f3
 `Annelise.f3z` (287 s, 67 s before; 4 of 6 components have their history, before 2); under the limit, `Extruder Swiveling Drag Chain v15.f3z` (91 s for 20: its
 intersects are read, then SolidCraft refuses Fillet2 and Chamfer6). A new TIMEOUT of
 one of them in the next full run is that. Ask `Adjust_screw` again on the next SolidCraft.
+`sr42-keyboard.f3d` takes 239 to 292 s (whole; run 18: 22 s in the plugin, without its history): SolidCraft builds its 104 to 110 features
+nine times at about 20 s; measured beside other work.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
 history). Measured on run 17 with the reading of today
@@ -121,9 +126,11 @@ What the check holds, by the first message of a file (counted on run 16: 224 fil
    at step by step). The rest is SolidCraft's (`docs/fusion/REFUSALS.md`; the mirrored hole:
    `docs/WORKING-NOTES.md`).
 4. A history that builds and gives another solid (`history-differs`): volume, area and centre 24
-   files, area alone 10; the only thing open in 13. All 13 looked at on 0.72.1: ours in two, read since
-   run 16 (`resolution_test_plate`, `110mm_Y_alignment_spacer_x2`); the three `Soft Jaw` files are whole
-   with SolidCraft's flat corner; the other eight are SolidCraft's or cannot be had (`docs/fusion/REFUSALS.md`). The leads in
+   files, area alone 10. The 12 files of run 18 (2026-12-29) held by it alone, asked again on 2026-12-31: **7 are
+   whole** (three `Soft Jaw`, `Design 19 v1`, `sr42-keyboard`, `z_chain_guide`, `hitbox_shell`). The other
+   5 are not ours to mend (`docs/fusion/REFUSALS.md`): SolidCraft builds another solid in `Design 21 v1` (Fillet11), `square_triple_2mm_ v2`
+   (Shell2), `IntroCube` (Fillet2) and `spool_holder` (Chamfer1; now it stops before, at a union it refuses);
+   `OneRing_v2` keeps an engraving whose feature the file no longer has. The leads in
    files other things hold too: `Gusset (1)`, `Hat`, both `Arm Steering`, `AC_Power EMI Filter v1` and the
    `Component` of `Closed_Exhaust_Plate_MM` and (id 100) of `entire assembly v5` were ours and are read;
    `Design 16 v1` and `Component` (id 102) of `entire assembly v5` are SolidCraft's; four `TimingPulley`
@@ -209,8 +216,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   (`docs/fusion/FORMAT.md` "Open questions" 5). In about 6 Adafruit files no feature uses the faulty body.
   The plugin keeps a few such histories the command line refuses (`evaluate` does not say the words).
 - Files read whole whose history gives other solids: `nozzle_probe` C-Pattern1 is
-  SolidCraft's (`docs/fusion/REFUSALS.md`). Read since its last hole form is: `sr42-keyboard.f3d` departs at
-  Fillet13 (0.65 mm³ of 74 804, then Fillet15, 36 and 38; every hole is the file's). The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
+  SolidCraft's (`docs/fusion/REFUSALS.md`). The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
 - Files read whole and held only by a blend SolidCraft refuses: about 30 (238 files of that kind checked on 2026-12-25).
   Checked against their bodies: nearly all are SolidCraft's limits (`docs/fusion/REFUSALS.md`). A refused blend is asked
   again without its chain and edge by edge (`Non_movable_piece.f3d` whole).
