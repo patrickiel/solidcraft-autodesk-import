@@ -6,7 +6,7 @@
 
 use std::io::Write;
 
-use fusion_core::selfcheck::{self, Listed, Route};
+use fusion_core::selfcheck::{self, Listed, Route, Stepped};
 use serde_json::{json, Value};
 
 use crate::assembly::{memory_now, Pieces};
@@ -17,7 +17,10 @@ use crate::{beyond_memory, measure_bodies, read_file, refuse, run};
 
 /// The host's `evaluate` interface as the check's host: the bodies' design is staged in
 /// pieces and opened once, its features and its bodies are asked.
-struct Evaluate;
+#[derive(Default)]
+struct Evaluate {
+    refused: selfcheck::Refused,
+}
 
 /// Stages the design that `design` writes in place of the one before.
 fn stage(design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<(), String> {
@@ -40,16 +43,42 @@ fn of_each_body(command: &str, key: &str) -> Result<Vec<(String, Vec<Value>)>, S
     Ok(out)
 }
 
+/// What `document.inspect` says of the staged design's timeline.
+fn inspected() -> Result<Value, String> {
+    run("document.inspect", r#"{"bodies":false,"sketches":false}"#)
+}
+
+/// What [`selfcheck::Host::look`] gives of the staged design, of which `document.inspect` says
+/// `features`.
+fn looked(mut features: Value) -> Result<Value, String> {
+    selfcheck::all_words(&mut features);
+    let bodies = measure_bodies()?;
+    Ok(json!({ "timeline": features["timeline"].take(), "parameters": features["parameters"].take(), "bodies": bodies, "repair": features["repair"].take() }))
+}
+
 impl selfcheck::Host for Evaluate {
     fn look(
         &mut self,
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Value, String> {
         stage(design)?;
-        let mut features = run("document.inspect", r#"{"bodies":false,"sketches":false}"#)?;
-        selfcheck::all_words(&mut features);
-        let bodies = measure_bodies()?;
-        Ok(json!({ "timeline": features["timeline"].take(), "parameters": features["parameters"].take(), "bodies": bodies, "repair": features["repair"].take() }))
+        looked(inspected()?)
+    }
+
+    fn stepped(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, features: usize, silent: usize) -> Option<Stepped> {
+        let roll = |_: &mut Self, to: Option<usize>| {
+            // the design is opened at its first feature
+            if to != Some(1) {
+                run("timeline.roll_to", &to.map_or(json!({}), |k| json!({ "position": k })).to_string())?;
+            }
+            inspected()
+        };
+        let stepped = stage(design).and_then(|()| selfcheck::steps(self, features, silent, roll, |_, reply| looked(reply), Ok));
+        Some(stepped.unwrap_or_else(|e| Stepped::NotSilent(Err(e))))
+    }
+
+    fn refused(&mut self) -> Option<&mut selfcheck::Refused> {
+        Some(&mut self.refused)
     }
 
     fn repair_now(&mut self) -> Option<Value> {
@@ -104,7 +133,7 @@ pub fn import(file: &FileInfo, colors: bool, keep_history: bool) -> Result<Strin
         control::progress(done, what);
         !control::cancelled()
     };
-    let mut host = Evaluate;
+    let mut host = Evaluate::default();
     let given = selfcheck::import(
         data,
         name,
