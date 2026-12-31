@@ -972,6 +972,9 @@ pub struct Solid {
     /// is measured for a solid whose edges lie on their faces; docs/inventor/MAPPING.md "The
     /// uncertainty written").
     pub band: f64,
+    /// The width (mm) of the narrowest sliver: a face of one loop whose every edge runs beside
+    /// the others, at its widest place. Looked for as [`Solid::band`] is, 0 without one within that reach.
+    pub sliver: f64,
 }
 
 impl Solid {
@@ -2523,7 +2526,12 @@ impl<'a> Reader<'a> {
         // the straight pieces between them may be off the curve and by the reach
         let mut along: HashMap<usize, (Vec<V3>, [V3; 2])> = HashMap::new();
         let mut best = f64::INFINITY;
+        let mut sliver = f64::INFINITY;
         for f in 0..self.out.faces.len() {
+            if let [Loop::Edges(uses)] = self.out.faces[f].loops.as_slice() {
+                let uses: Vec<usize> = uses.iter().map(|u| u.0).collect();
+                sliver = sliver.min(self.sliver_width(&uses, reach));
+            }
             let mut edges: Vec<usize> = Vec::new();
             for l in &self.out.faces[f].loops {
                 if let Loop::Edges(uses) = l {
@@ -2582,6 +2590,81 @@ impl<'a> Reader<'a> {
         if best <= reach && (self.out.band == 0.0 || best < self.out.band) {
             self.out.band = best;
         }
+        if sliver <= reach && (self.out.sliver == 0.0 || sliver < self.out.sliver) {
+            self.out.sliver = sliver;
+        }
+    }
+
+    /// How far the points of the edges `uses`, one loop, lie from the loop's other edges at the
+    /// most (mm; [`Solid::sliver`]). Infinite when that is more than `reach`.
+    fn sliver_width(&self, uses: &[usize], reach: f64) -> f64 {
+        let mut widest = 0.0f64;
+        // the middle first: of nearly every face it says that it is no sliver
+        for pieces in [2, 16] {
+            for &e in uses {
+                for p in self.edge_points_in(e, pieces).0 {
+                    let others = uses.iter().filter(|o| **o != e);
+                    let off = others.map(|o| self.off_edge(*o, p));
+                    widest = widest.max(off.fold(f64::INFINITY, f64::min));
+                    if widest > reach {
+                        return f64::INFINITY;
+                    }
+                }
+            }
+        }
+        widest
+    }
+
+    /// How far `p` is from edge `e` (mm), where it runs beside it.
+    fn off_edge(&self, e: usize, p: V3) -> f64 {
+        let edge = &self.out.edges[e];
+        let curve = &self.out.curves[edge.curve];
+        if !matches!(curve, Curve::Spline { .. }) {
+            // the arc beside `p`, not the one across: no nearer than the edge's points say
+            let mut along = vec![self.out.points[edge.start]];
+            along.extend(self.edge_points_in(e, BAND_SAMPLES).0);
+            along.push(self.out.points[edge.end]);
+            let pieces = along.windows(2).map(|w| segment_distance(p, w[0], w[1]));
+            let pieces = pieces.fold(f64::INFINITY, f64::min);
+            return distance_from_curve(curve, p).max(pieces - band_sag(&along, curve));
+        }
+        let (from, to) = self.spans[e];
+        let off = |s: f64| {
+            let q = self.edge_point(curve, from + (to - from) * s.clamp(0.0, 1.0));
+            q.map_or(f64::INFINITY, |q| {
+                let d = sub(p, q);
+                dot(d, d).sqrt()
+            })
+        };
+        let step = 1.0 / BAND_SAMPLES as f64;
+        let nearest = (0..=BAND_SAMPLES)
+            .map(|i| i as f64 * step)
+            .min_by(|s, t| off(*s).total_cmp(&off(*t)))
+            .unwrap_or(0.0);
+        let (mut low, mut high) = (nearest - step, nearest + step);
+        for _ in 0..40 {
+            let third = (high - low) / 3.0;
+            if off(low + third) <= off(high - third) {
+                high -= third;
+            } else {
+                low += third;
+            }
+        }
+        off((low + high) / 2.0)
+    }
+
+    /// The point of a spline at the parameter `t` of an edge on it, which on a closed one may
+    /// lie past the knots.
+    fn edge_point(&self, curve: &Curve, t: f64) -> Option<V3> {
+        let Curve::Spline { knots, closed, .. } = curve else {
+            return None;
+        };
+        let (first, last) = (knots[0], knots[knots.len() - 1]);
+        curve.spline_point(if *closed {
+            first + (t - first).rem_euclid(last - first)
+        } else {
+            t
+        })
     }
 
     /// Points of edge `e` inside the knot spans of its spline curve (a quarter, half and three
@@ -8455,6 +8538,40 @@ mod tests {
             }
         }
         at
+    }
+
+    /// The width of a sliver: a line and an arc of 0.004 mm rise between the same two ends, the
+    /// same with the line in two pieces, and a rise beyond the reach, which is no sliver.
+    #[test]
+    fn sliver_between_its_edges() {
+        let node = stream(&touching_boxes(&[[0.0; 3]], [0, 1, 2, 3]));
+        let parsed = Parsed::of(&node).unwrap();
+        let mut reader = reader_of(parsed.stream(&node), 0);
+        reader.out.points = vec![[-5.0, 0.0, 0.0], [5.0, 0.0, 0.0], [4.0, 0.0, 0.0]];
+        let edge = |start, end, curve| Edge { start, end, curve, forward: true };
+        reader.out.edges = vec![edge(0, 1, 0), edge(0, 1, 1), edge(0, 2, 0), edge(2, 1, 0)];
+        let half_pi = std::f64::consts::FRAC_PI_2;
+        for (rise, width) in [(0.004, 0.004), (0.2, f64::INFINITY)] {
+            let radius = (25.0 + rise * rise) / (2.0 * rise);
+            reader.out.curves = vec![
+                Curve::Line { origin: [-5.0, 0.0, 0.0], direction: [1.0, 0.0, 0.0] },
+                Curve::Ellipse {
+                    centre: [0.0, rise - radius, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    major: [1.0, 0.0, 0.0],
+                    radius,
+                    ratio: 1.0,
+                },
+            ];
+            let half = (5.0 / radius).asin();
+            reader.spans = vec![(0.0, 10.0), (half_pi + half, half_pi - half), (0.0, 9.0), (9.0, 10.0)];
+            for uses in [&[0, 1][..], &[2, 3, 1]] {
+                let found = reader.sliver_width(uses, 0.1);
+                assert!(found == width || (found - width).abs() < 1e-5, "{uses:?} {found} {width}");
+            }
+        }
+        // one edge there and back
+        assert_eq!(reader.sliver_width(&[0, 0], 0.1), f64::INFINITY);
     }
 
     /// How far the edges lie off their faces: nothing in a box, and the 0.002 mm by which one

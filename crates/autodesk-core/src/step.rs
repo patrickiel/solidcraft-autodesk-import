@@ -1261,6 +1261,8 @@ pub(crate) const GAP_PER_DISTANCE: f64 = 3.0;
 /// apart: SolidCraft does not take an uncertainty above the shortest edge ("read at" a
 /// quarter of that edge), and what it then reads can be an open body.
 const SMALLEST_PER_UNCERTAINTY: f64 = 2.0;
+/// The most uncertainty as a part of the width of the solid's narrowest sliver.
+const SLIVER_PER_UNCERTAINTY: f64 = 0.5;
 /// The largest gap (mm) of an edge with which SolidCraft still cuts and joins a body read with
 /// [`UNCERTAINTY`]: its check (test 59) allows an edge 500 times the body's tolerance.
 const GAP_REFUSED: f64 = 500.0 * UNCERTAINTY;
@@ -1273,7 +1275,8 @@ const GAP_PER_UNCERTAINTY: f64 = 100.0;
 /// lying on its faces. [`UNCERTAINTY`] as before when no edge is that far off, when that
 /// length is above [`UNCERTAINTY_MOST`] (but that most on a solid [`rim_off_its_start`] holds
 /// for, which SolidCraft does not read otherwise) or not well below the solid's smallest edge, when it
-/// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]). The vertices of faces
+/// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]); below a sliver
+/// ([`below_slivers`]). The vertices of faces
 /// written in pieces (`winding.rs`) count as the stored ones do.
 pub fn uncertainty(solid: &Solid) -> f64 {
     let solid = &*crate::intersect::refined(solid);
@@ -1306,7 +1309,21 @@ fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     if up > UNCERTAINTY_MOST || up * SMALLEST_PER_UNCERTAINTY > smallest || up >= thinnest {
         return UNCERTAINTY;
     }
-    up
+    below_slivers(solid, up)
+}
+
+/// `up`, or the most that leaves a sliver ([`Solid::sliver`]) a face: SolidCraft takes a face
+/// between two edges that lie within the uncertainty of each other for none and makes the two
+/// edges one.
+fn below_slivers(solid: &Solid, up: f64) -> f64 {
+    if solid.sliver == 0.0 || up < solid.sliver * SLIVER_PER_UNCERTAINTY {
+        return up;
+    }
+    let most = solid.sliver * SLIVER_PER_UNCERTAINTY;
+    let digit = 10f64.powf(most.log10().floor() - 1.0);
+    let down = (most / digit).floor() * digit;
+    let down: f64 = format!("{down:.1e}").parse().unwrap_or(down);
+    down.max(UNCERTAINTY)
 }
 
 /// The solid's smallest edge or distance of two vertices, and its thinnest face, mm.
@@ -1368,8 +1385,8 @@ fn rim_off_its_start(solid: &Solid) -> bool {
 /// its vertices and edges reach along the axis (a cone so flat that it hardly rises over its
 /// face); of a face on a torus, the radius of the circle its tube's centre runs on (a torus
 /// whose tube nearly meets the axis). Infinite without such a face. A face on a cylinder that
-/// is as thin is no harm unless two of its edges run that close ([`Solid::band`]): a sliver
-/// between two edges that meet at its ends came in right with any uncertainty tried.
+/// is as thin is no harm unless two of its edges run that close ([`Solid::band`],
+/// [`Solid::sliver`]).
 fn thinnest_face(solid: &Solid) -> f64 {
     let mut thinnest = f64::INFINITY;
     for face in &solid.faces {
@@ -2820,6 +2837,18 @@ mod tests {
         assert_eq!(wanted_uncertainty(&s, &cut), 0.006);
         cut.cuts.insert(1, vec![[0.0, 15.5, 0.011]]);
         assert_eq!(wanted_uncertainty(&s, &cut), 1e-5);
+    }
+
+    /// A sliver takes the uncertainty down to half its width, not to the least one.
+    #[test]
+    fn uncertainty_leaves_a_sliver_its_width() {
+        let mut s = tube(15.5, 10.0, 10.0);
+        s.shortest_edge = 1.0;
+        s.edge_off = 0.002;
+        for (sliver, wanted) in [(0.0, 0.006), (0.0121, 0.006), (0.0119, 0.0059), (0.00047, 0.00023), (1.5e-5, 1e-5)] {
+            s.sliver = sliver;
+            assert_eq!(uncertainty(&s), wanted, "{sliver}");
+        }
     }
 
     /// A thin band between two edges of a face, a nearly flat cone and a torus whose tube

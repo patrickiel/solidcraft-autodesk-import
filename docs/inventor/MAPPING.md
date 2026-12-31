@@ -3857,16 +3857,27 @@ broke at a u near one size of one face, so u is also kept at 1.E-5 when u reache
   or from its pieces (a spline). A cylinder face between a circle and an arc 0.001 mm apart
   broke at u = 0.0015 (0.001 kept), one between two circles 0.002 apart at u = 0.002 (0.0015
   kept). A touch at one point (a hole's circle tangent to a line, 5e-5 mm) is no band and did
-  no harm up to 3.E-4; a sliver between two edges that meet at its ends neither (a cylinder
-  strip 0.001 mm high read right with u = 0.0016, 2.3e-5 high with 2.4E-4: those parts read
-  open with 1.E-5). Measured by the reader after the bodies (`bands`),
+  no harm up to 3.E-4. Measured by the reader after the bodies (`bands`),
   only up to 3.3 · d, so a solid whose edges lie on their faces costs nothing;
 - the height along the axis of a face on a **cone** (not a cylinder): a cone of 89.99°
   rising 4.1e-4 mm over its face read with another volume from u = 6.E-4 (3.E-4 kept);
 - the radius of the centre circle of a **torus** (`DEGENERATE_TOROIDAL_SURFACE` 0.0023 mm, 7
   mm tube): broken from u = 0.003 (0.002 kept).
 
-The factor is 1 (u < size), not the 2 of the edges: of the 71 corpus parts that read right
+A **sliver** (`Solid::sliver`) takes u down only as far as it must. It is a face of one loop
+whose every edge runs beside the others: two arcs, a line and an arc or two splines between
+the same two ends, or a triangle with two sides as good as one. SolidCraft 0.72.1 leaves such
+a face out when its edges lie within u of each other ("N faces between two edges that lie
+within U mm of each other left out, the two edges made one", "its coincident boundary edges
+were collapsed within tolerance", or healed away after the import); the body stays closed with
+the same volume, a face short of the file's. Its width: over 16 even pieces of each edge the
+largest distance from the nearest other edge, looked for up to 3.3 · d as the band is. When
+u is more than half of it, u is the half rounded **down** to two digits, never below 1.E-5: with
+u at the width or a little below some are still folded, and with 1.E-5 some solids "need
+repair" that come in clean with the half (`NONE_1.ipt`: a disc's rim 0.001 mm high, 0.0016 →
+0.00049).
+
+The factor of the other sizes is 1 (u < size), not the 2 of the edges: of the 71 corpus parts that read right
 only with a raised u the closest are a band 3.4 times u and a cone 3.2 times u; the sizes in
 the parts that broke are 0.15 to 0.83 times u.
 

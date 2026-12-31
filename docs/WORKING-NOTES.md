@@ -1350,16 +1350,11 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   - `Chip block.ipt` (2018 samples, Personal Computer) is read as an open body with faces
     left out (0.61.0 refused one face: "SMLib pcurves: invalid B-rep record: flat arrays",
     which `472-2123.ipt` still gets); the 2016 file of that name reads.
-  - **A face between two edges within 0.017 mm of each other is left out and the two edges
-    made one** (import warning "... faces between two edges that lie within 0.017 mm of each
-    other left out"). The body stays closed with the same volume, but has fewer faces than
-    were written, so `measure::unusable` does not take it as confirmed: `H_Tail` of `a3.f3d`
-    (DBF-VTOL), 27 faces written, 25 read.
-    Leave it so: the remark says the same when the body itself is that thin. Ten Inventor
-    parts (`NONE_6.ipt` and others of 4Pi-Oxford) are discs 0.001 mm thick; SolidCraft leaves
-    out both halves of the rim, two flat faces remain and the body still counts as closed.
-    Of the other ten parts with the remark alone one has a history that proves the solid
-    whole (`pvc_Y_2in.ipt`, EXACT).
+  - **A face between two edges within the STEP's uncertainty of each other is left out and the
+    two edges made one** (import warning "... faces between two edges that lie within 0.017 mm
+    of each other left out"). The body stays closed with the same volume, but has fewer faces
+    than were written, so `measure::unusable` does not take it as confirmed. The writer keeps
+    the uncertainty below such a face (MAPPING.md "Thin faces").
 - **An imported solid is checked and healed beside what is asked next**, so what
   `inspect.measure` and `document.inspect` say of one STEP text depends on when they are
   asked. `solidcraft-cli eval` and `run --in` gave the healed solid every time (import
