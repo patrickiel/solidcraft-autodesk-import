@@ -1465,6 +1465,14 @@ nothing but these three kinds.
   sheet does not run on beside it, and still has both reliefs (0.2 x 0.2 mm each: the 0.16 mm3
   too much is exactly the two); `Blank Insert.ipt`'s other end, where the outline goes on at a
   slant, probably has none and SolidCraft cuts one (1.417 mm3 missing).
+- **The corner `82df989f`**, not read (looked at on `Case Top.ipt`, 4, and `Drive Casing.ipt`, 5):
+  property 0 `afd8a8e0` its kind (last u16 8 in the four of `Case Top.ipt`), 2, 3 and 4 parameters
+  (2 is one shared by all corners), 5 `90874d51` its two edges (`375c6982`), 12 a parameter,
+  13 `2b3e0c72` the corner relief's kind, 16 `265034e9`, 19 the stored step `0e6870ae`; the
+  others booleans. Corner1 of `Case Top.ipt` cuts the ends of the two bends on the diagonal and
+  leads one wall to 0.01 mm (`SeamGap`) from the other. SolidCraft's `sheet.corner_join`
+  joins two edge flanges only, named by their edges' names; in 3 parts alone (`Case Top.ipt`,
+  `Top Casing.ipt`, `Drive Casing.ipt`) the corner is the first loss that nothing else causes.
 - Open: the angle 0 (`SMB_c.ipt`, `CE-3.1.1.ipt`), a bend radius of 0 (`uchannel.ipt`), the corner
   of a flange beside an earlier bend (`Gabinete.ipt`), a cut across the unfolded bend (`Sheet Metal Creation.ipt`).
 
