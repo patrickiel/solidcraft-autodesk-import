@@ -377,6 +377,9 @@ In this order; all 2346 parse to the last byte this way.
 **References.** A null reference is one byte `00`. Otherwise, by the stream's version:
 Whoever looks for references by their byte 1 passes over the object's own id where a
 part repeats it: `2c 01 17 00…` (`PrintNC` B1, object 1507628) reads as one to the object 23.
+So does an id whose lowest byte is 1, one in 256: behind the class number of a part's head
+the selection 4097 (`03 00 00 00 "261" 01 10 00…`, `multi_channel_assembled_v3.f3z`) reads as one
+to the object 16. Only the head tells it from a true reference to 16 with the same bytes.
 
 | Form | Bytes | Seen |
 |---|---|---|
@@ -5842,8 +5845,12 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   (`Teaching+Wall+IND (1).f3z` object 6425), single ones with `60403D47`, `40DCC3F4`,
   `12D00AC0`, `702B9CD2`, `8C188F11`, `AC202226`, `E55D0457`, and sketch objects
   `DCA267ED`, `C2CEDAE7`, `362B7EC3` (`ESP32 Time Server enclosure.f3z` object 68932).
-  Faces, components and sketch objects are among them; which class is which was not
-  worked out.
+  Some of these are no references: the scan that counted them read the id of a selection whose
+  lowest byte is 1 as one ("References"). So in Move15 4093 of `multi_channel_assembled_v3.f3z`
+  (4097, to the `AC202226` 16), Move34 65525 (65537, to the `702B9CD2` 256) and Move4 61949 (61953,
+  to the `12D00AC0` 242) of `2602e-worlds-robot.f3z`, Move1 18429 of `Left Finger BioMech
+  Prosthesis V2 beta.f3d` (18433, to the `C6EE7300` 72) and Move13 65629 of `ESP32 Time Server
+  enclosure.f3z`: all five name whole bodies. The others of the list were not counted again.
 - **A MoveBody `74479086` (class version 1) is a free Move under a class of its own**: 33 in one
   file, `Reciprocating Motion.f3d` (object 5327), each behind a base feature and naming its one
   body. The record is the Move's, with a GUID where the Move's is zeros (the same in the two
