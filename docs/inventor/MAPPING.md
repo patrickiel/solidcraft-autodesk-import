@@ -1589,6 +1589,17 @@ no edge. A round that takes a whole face away is refused by SolidCraft (`Cubiert
 Exact on both routes: 14 of the 19 parts that have one; in the other five something else stops
 them, except in `Cubierta lateral.ipt`.
 
+**Full round** (FORMAT.md "Full round fillet") → one `solid.fillet` with every edge that the faces between
+share with either side and that are gone after the step (`Servo_Attachment.ipt`: the two ends of a slot
+go by one name, and each is a full round of its own), `tangent_chain: false`, and the radius of the round the file has after the step:
+SolidCraft has no command for a full round, but two rounds of half the width meet and nothing is left of
+the face between. The radius is a number, so it does not follow when the width changes: loss
+`full-round` (degraded). `feature-error` when the faces between meet only one side in an edge or the
+new faces are not cylinders or tori of one radius.
+Right on both routes: 13 of the 18 parts that have one (`podkl.ipt`, `474-4001.ipt`). In four of the others
+another feature differs; SolidCraft refuses `Fillet11` of `474-3503-1.ipt` (the round leaves the face
+it rolls on).
+
 **Chamfer** → `solid.chamfer {edges: [[x, y, z], ...], distance, distance2? | angle?, flip?, tangent_chain?, name}`
 (document: `{"type": "chamfer", edges, distance, distance2?, angle?, flip?, tangent_chain?}`).
 

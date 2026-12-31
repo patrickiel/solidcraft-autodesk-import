@@ -131,6 +131,7 @@ impl Loss {
             "sketch-refused" => "Sketch refused by SolidCraft",
             "feature-refused" => "Feature refused by SolidCraft",
             "fillet-way" => "Fillet asked of SolidCraft another way",
+            "full-round" => "Full round as a fillet of the size the file's round has",
             "chamfer-side" => "Chamfer turned as SolidCraft was seen to cut it",
             "feature-kind" => "Feature kind not carried over",
             "body-import" => "Body brought in whole, without its source",

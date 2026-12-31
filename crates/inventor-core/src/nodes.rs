@@ -95,6 +95,9 @@ pub const CLASS_COMBINE: &str = "336723c0";
 pub const CLASS_SIZE: &str = "99316e46";
 /// `Face Fillet`.
 pub const CLASS_FACE_FILLET: &str = "07939640";
+pub const CLASS_FULL_ROUND: &str = "3325ce83";
+/// The class of every fillet the Fillet command makes, a full round among them.
+pub const CLASS_FILLET: &str = "dc15f7f1";
 /// `Rib`.
 pub const CLASS_RIB: &str = "e0d168d9";
 /// `Thicken`.
@@ -530,9 +533,11 @@ pub enum Body {
         edges: u32,
         radius: u32,
     },
-    /// The two sides of a face fillet: [`Body::FaceFilletSide`]s.
+    /// The two sides of a face fillet, or of a full round with the faces `between` them that
+    /// it replaces (0 for a face fillet): [`Body::FaceFilletSide`]s.
     FaceFilletSides {
         sides: [u32; 2],
+        between: u32,
     },
     /// The faces of one side of a face fillet: [`Body::FaceFilletFace`]s.
     FaceFilletSide {
@@ -1515,9 +1520,10 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             let first = r.reference()?;
             let between = r.reference()?;
             let second = r.reference()?;
-            match (between, r.done()) {
-                (0, Ok(())) => Body::FaceFilletSides {
+            match r.done() {
+                Ok(()) => Body::FaceFilletSides {
                     sides: [first, second],
+                    between,
                 },
                 _ => Body::Undecoded,
             }

@@ -1973,10 +1973,11 @@ all; 12 the radius parameter; 13 a boolean, false in 7 (`Zaokrąglenie powierzch
 59, a reference in the 4 of `TITULEASA IOANA-ALEXANDRA_T3.ipt`, which run between surfaces; 15
 `0e6870ae`, the body, empty in those 4.
 
-- `d524c30a`: header; reference to side one; an empty reference; reference to side two.
+- `d524c30a`: header; reference to side one; reference to the side between them, empty in a face
+  fillet (see "Full round fillet"); reference to side two.
 - `04d026d2`, a side: header; list (kind 2) of references to its faces, one in all 126; u8, 1 only
-  in 3 fillets between surfaces (which way the surface looks?); u32, 0 for side one and 2 for side
-  two.
+  in 3 fillets between surfaces (which way the surface looks?); u32, 0 for side one, 1 for the side
+  between and 2 for side two.
 - `2801d6c6`, a face of a side: header; reference to the face item `509fb5cc`; list (kind 2) of one
   reference to `831ebce9`, which holds a picked point on the face (`ce52df3e`), its two surface
   parameters (`ccd87cba`) and the face item again.
@@ -1988,6 +1989,28 @@ which does not run on smoothly in the stored body, stays for `Zaokrąglenie powi
 The round faces have no name of the kind an ordinary fillet gives (feature and edge key, "Names on
 faces"), only names with the feature as maker, by which its step is found. The round may take whole
 faces away: `Cubierta lateral.ipt` `Empalme de cara1`, 102.47 mm³ off 776.02.
+
+**Full round fillet**: the form of a face fillet with the side between filled in (`d524c30a`, its
+second reference) and property 12, the radius, empty. The Fillet command makes it under the class of
+an ordinary fillet (`dc15f7f1`; `podkl.ipt` `Zaokrąglenie1`), and a face fillet can come under that
+class too, so the sides in property 10 tell the kind and not the class. The round takes the place of the
+faces between and is tangent to all three; the file holds no radius. It is read from the faces the step
+left: those whose surface no face had before the step (they have no name of the kind an ordinary
+fillet gives), cylinders or tori of one radius (`474-4001.ipt` `Fillet5`: a cylinder of 8 mm;
+`A_Arm` `Fillet1`: a torus with a minor radius of 1.27 mm).
+
+**Variable radius fillet**: the class and the 17 properties of an ordinary fillet, with property 0
+empty and property 1 the sets `ca7aa850` (14 fillets in 8 parts of the corpus sample looked at, such as
+`Peça1-Rubia.ipt` `Arredondamento2`):
+
+- `ca7aa850`: header; list (kind 2) of references to sets `b799e9b2`.
+- `b799e9b2`: header; references to the edges `90874d51`, to the points `ba6e3112` and to a boolean.
+- `ba6e3112`: header; list (kind 2) of references to points `91b99a2c`, two in the set looked at.
+- `91b99a2c`: header; references to the point `ce52df3e`, to the parameter of the radius there and to the
+  edge item `375c6982` (`Arredondamento2`: 3 mm at one end, 1 mm at the other).
+
+Not carried over: SolidCraft's fillet has one radius along an edge. Open: the boolean of the set, and a
+point between the ends.
 
 **Chamfer**: a feature with 12 or 13 properties whose property 0 is an edge collection
 (`90874d51`, as inside a fillet set) and property 4 a chamfer kind (`7daa0032`). By position:
