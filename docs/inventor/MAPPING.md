@@ -1247,6 +1247,9 @@ start, then a join (`NAME`) of the ring between the two radii with what a plate 
 - What the bend takes away beside it (FORMAT.md) is read from the flat walls that are new in the stored
   solid after the bend, and cut (`NAME_trim...`): a slot beyond an end of the bend, no wider than
   its outer radius; the strip of another bend beside an S, over the whole run of the S.
+- A body has no known name after a plate drawn apart from it, so a flange after that is refused.
+  Keeping the name is no way out: the cuts of the bends, limited to it, then part the body (4 exact
+  parts lost), and SolidCraft does not make a sheet of such a body (`Drag Lever.ipt` `Plate3`).
 - Not carried over (`feature-error`): an earlier feature lost; ends not found. A relief of another
   form is not made: the comparison refuses such a part.
 - `Motherboard Support.ipt` stops at `Cut2`, across the bends: SolidCraft does not unfold a sheet made
