@@ -1092,6 +1092,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 if c.flip {
                     feature.insert("flip".into(), json!(true));
                 }
+                if !c.tangent_chain {
+                    feature.insert("tangent_chain".into(), json!(false));
+                }
                 (&c.name, feature)
             }
             Step::Mirror(m) => {
@@ -2514,13 +2517,14 @@ pub(crate) mod tests {
             distance2: Some("d6".into()),
             angle: None,
             flip: true,
+            tangent_chain: false,
             unsure: None,
         }));
         let d = write(&part, "plate").json;
         assert_eq!(
             d["features"][3],
             json!({ "type": "chamfer", "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "distance2": "d6",
-                    "flip": true, "id": 4, "name": "Chamfer1" })
+                    "flip": true, "tangent_chain": false, "id": 4, "name": "Chamfer1" })
         );
     }
 

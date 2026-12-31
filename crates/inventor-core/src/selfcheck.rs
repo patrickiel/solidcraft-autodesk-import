@@ -1618,6 +1618,7 @@ mod tests {
                     distance2: Some("1 mm".into()),
                     angle: None,
                     flip: false,
+                    tangent_chain: true,
                     unsure: Some(crate::model::Unsure {
                         touches: std::array::from_fn(|i| match i {
                             0..=2 => [x, 0.0, i as f64],

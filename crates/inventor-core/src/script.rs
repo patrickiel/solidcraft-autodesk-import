@@ -1069,6 +1069,9 @@ pub fn chamfer(c: &Chamfer) -> Value {
     if c.flip {
         params.insert("flip".into(), json!(true));
     }
+    if !c.tangent_chain {
+        params.insert("tangent_chain".into(), json!(false));
+    }
     params.insert("name".into(), json!(c.name));
     command("solid.chamfer", Value::Object(params))
 }
@@ -1534,6 +1537,7 @@ mod tests {
             distance2: None,
             angle: None,
             flip: false,
+            tangent_chain: true,
             unsure: None,
         };
         part.steps.push(Step::Chamfer(chamfer.clone()));
@@ -1545,12 +1549,13 @@ mod tests {
         );
         chamfer.angle = Some("d7".into());
         chamfer.flip = true;
+        chamfer.tangent_chain = false;
         part.steps.push(Step::Chamfer(chamfer));
         let last = super::write(&part, "p").pop().unwrap();
         assert_eq!(
             last["params"],
             json!({ "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "angle": "d7", "flip": true,
-                    "name": "Chamfer1" })
+                    "tangent_chain": false, "name": "Chamfer1" })
         );
     }
 

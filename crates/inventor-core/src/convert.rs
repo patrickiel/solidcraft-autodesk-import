@@ -7764,6 +7764,7 @@ impl<'a> Converter<'a> {
                         distance2: second.map(|v| format!("{} mm", text(v))),
                         angle: None,
                         flip: false,
+                        tangent_chain: true,
                         unsure: None,
                     })
                 }
@@ -14215,11 +14216,14 @@ impl<'a> Converter<'a> {
             }
             _ => return Err("its kind could not be read".into()),
         };
-        for i in [5, 6] {
-            match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
-                Some(Body::Boolean { value: true }) => {}
-                _ => return Err(format!("it has a setting ({i}) that is not understood")),
-            }
+        let setting = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Some(*value),
+            _ => None,
+        };
+        // off: only the picked edges are cut, not those that run on smoothly from them
+        let tangent_chain = setting(5).ok_or("it has a setting (5) that could not be read")?;
+        if setting(6) != Some(true) {
+            return Err("it has a setting (6) that is not understood".into());
         }
         let parameter = |i: usize| {
             let p = *properties.get(i)?;
@@ -14518,6 +14522,7 @@ impl<'a> Converter<'a> {
                 distance2: distance2.as_ref().map(|(n, _)| n.clone()),
                 angle: angle.as_ref().map(|(n, _)| n.clone()),
                 flip,
+                tangent_chain,
                 unsure,
             }));
         }

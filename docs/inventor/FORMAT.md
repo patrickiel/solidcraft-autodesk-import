@@ -1993,7 +1993,7 @@ faces away: `Cubierta lateral.ipt` `Empalme de cara1`, 102.47 mm³ off 776.02.
 (`90874d51`, as inside a fillet set) and property 4 a chamfer kind (`7daa0032`). By position:
 0 the edges, 1 nothing or a face collection `24bcb2f1` (the face of the first distance, see
 below), 2 parameter *distance*, 3 parameter *second distance*, 4 the kind, 5 and 6 booleans (true in
-all 219 chamfers of 1500 parts), 8 `d83ef271`, 9 boolean (false), 10 parameter *angle*,
+all 219 chamfers of 1500 parts; false: see "The edge chain" below), 8 `d83ef271`, 9 boolean (false), 10 parameter *angle*,
 11 `0e6870ae`. All three parameters are always there; the kind says which count (the others
 keep a default such as 0.2 cm or π/4):
 
@@ -2029,6 +2029,17 @@ another of them (the first face of such an edge continues the named face smoothl
 face that runs on from the named cylinder); on 1 (`Arm - effector joint.ipt` `Chamfer7`) no
 pair of faces gives the stored distances. Booleans 5 and 6 are true in all, boolean 9 is true
 in 35 of the 411 and in 367 of kind 0; no link with the first face was found.
+
+**The edge chain.** Property 5 true: the cut runs on along the edges that go on smoothly from
+the picked ones; false: only the picked edges are cut. It is false in 26 chamfers of 20 corpus
+parts. `474-6116.ipt` `Chamfer1` shows the meaning (two edges, each running on smoothly into the
+rounds of `Fillet3`): with the picked edges alone the rebuilt part has the stored solid's volume
+and area (6431.01 mm³, 3389.04 mm²), with the edges that follow 6418.27 and 3368.89. Fourteen
+other parts rebuild equal with only the picked edges cut (`472-5322`, `472-5332`, `contact`,
+`Motor`, `my_attempt`); nothing runs on smoothly there, so they fit both readings.
+Property 6 is false in the three chamfers of `FAB-P0041 - Camera Support Plate V2.ipt` only
+(5 is false there too). Open: what it means; perhaps how the cuts meet at a corner of three
+edges.
 
 **The cut on an edge where two curved faces meet** is at the distance from the edge on both
 faces, as on straight edges. `PLS-P642H0588A00_M.ipt` (2020; 9 parts of that family)

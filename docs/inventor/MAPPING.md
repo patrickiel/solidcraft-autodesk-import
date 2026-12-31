@@ -1589,12 +1589,13 @@ no edge. A round that takes a whole face away is refused by SolidCraft (`Cubiert
 Exact on both routes: 14 of the 19 parts that have one; in the other five something else stops
 them, except in `Cubierta lateral.ipt`.
 
-**Chamfer** → `solid.chamfer {edges: [[x, y, z], ...], distance, distance2? | angle?, flip?, name}`
-(document: `{"type": "chamfer", edges, distance, distance2?, angle?, flip?}`).
+**Chamfer** → `solid.chamfer {edges: [[x, y, z], ...], distance, distance2? | angle?, flip?, tangent_chain?, name}`
+(document: `{"type": "chamfer", edges, distance, distance2?, angle?, flip?, tangent_chain?}`).
 
 - kind 0 → `distance` = the distance parameter's name; kind 2 → also `distance2` = the second
-  distance; kind 1 → `distance` and `angle` = the angle parameter. Another kind, or a boolean
-  5 or 6 that is not true: `feature-error`. Kind 0 is taken as kind 2 when an edge's cut on the
+  distance; kind 1 → `distance` and `angle` = the angle parameter. Boolean 5
+  false → `tangent_chain: false` (only the picked edges are cut; SolidCraft's default is true).
+  Another kind, or boolean 6 not true: `feature-error`. Kind 0 is taken as kind 2 when an edge's cut on the
   body just after the step stands at the two distances and they differ (one part of 2008).
 - Each edge is located by *Edges*, rule 0, else by the face the chamfer left (rule 1). That
   face also says how the cut lies: for each of the two faces beside it, how far the cut reaches
