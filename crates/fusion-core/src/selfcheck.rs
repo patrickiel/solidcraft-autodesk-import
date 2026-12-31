@@ -1712,6 +1712,9 @@ struct Decided {
     /// The import features of its bodies that the timeline joined into another and the
     /// history rightly does not build; empty when it builds every stored body.
     without: Vec<u64>,
+    /// Those are all it has: its history ends without a solid, for its one body was moved into
+    /// another component. It is held when that one's history, with the same features, is.
+    emptied: bool,
     /// Its cuts that removed nothing, as "NAME: remark".
     idle: Vec<String>,
     /// Whether it stands with a base feature whose solid needs repair ([`no_sounder`]).
@@ -1745,11 +1748,23 @@ impl Decided {
     }
 }
 
+/// Takes the history from each component that ends without a solid ([`Decided::emptied`]) and is
+/// not proved: a history without a solid is compared with nothing, so only a component whose
+/// history holds the same features (`lenders`: by component, those its features are from) and
+/// gives what the file stores shows that they are right.
+fn refuse_unproved(all: &mut [Decided], lenders: &BTreeMap<u64, Vec<u64>>, keep: bool) {
+    let holds = |d: &&Decided| d.history.is_some() && d.about["reason"].is_null() && !d.emptied;
+    let proved: BTreeSet<u64> = all.iter().filter(holds).filter_map(|d| lenders.get(&d.component)).flatten().copied().collect();
+    for d in all.iter_mut().filter(|d| d.emptied && d.about["reason"].is_null() && !proved.contains(&d.component)) {
+        d.refuse(true, "history-differs", "body count", "the history gives no solid, and no component that holds a body moved out of it shows that its features give what the file stores".into(), keep);
+    }
+}
+
 /// Decides for one component whether it holds `candidate.history`: when that was read, all
 /// its stored bodies are in the design and measured, and the history alone, opened by
 /// `host`, gives exactly those bodies, or exactly those that the timeline did not join into
-/// another body (all of those and at least one; docs/fusion/MAPPING.md "Bodies of a join or
-/// cut").
+/// another body (all of those; when that leaves none, [`Decided::emptied`];
+/// docs/fusion/MAPPING.md "Bodies of a join or cut").
 ///
 /// A history that gives other solids, or a face of which SolidCraft draws no outline, is asked
 /// once more with the faces its extrudes take drawn as they were picked
@@ -1985,6 +2000,7 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
         stored: stored.clone(),
         placements,
         without: Vec::new(),
+        emptied: false,
         idle: Vec::new(),
         repair: false,
     };
@@ -2091,8 +2107,9 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
     if same.is_err() && !joined.is_empty() {
         let rest: Vec<&Value> = want.iter().enumerate().filter(|(k, _)| !joined.iter().any(|j| j.1.contains(k))).map(|(_, b)| b).collect();
         let left = compared(&rest, &built);
-        if !rest.is_empty() && left.is_ok() {
+        if left.is_ok() {
             same = left;
+            out.emptied = rest.is_empty();
             out.about["stored"] = json!(rest.len());
             out.about["used_up"] = json!(joined.len());
             out.without = joined.iter().map(|j| j.0).collect();
@@ -2248,6 +2265,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     let mut idle: Vec<String> = Vec::new();
     let mut all: Vec<Decided> = Vec::new();
     let alone = histories.len() == 1;
+    let mut lenders: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     for mut candidate in histories {
         if alone {
             if let Ok(h) = &mut candidate.history {
@@ -2260,8 +2278,10 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
             }
             continue;
         }
+        lenders.insert(candidate.component, std::mem::take(&mut candidate.lenders));
         all.push(decide(candidate, solids, &mut host, keep));
     }
+    refuse_unproved(&mut all, &lenders, keep);
     if all.is_empty() {
         return match (own, read) {
             (Some(r), _) => no(r.code, &r.what, r.message),
@@ -2320,6 +2340,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                 all[k].refuse(true, code, what, why.clone(), false);
             }
         }
+        refuse_unproved(&mut all, &lenders, keep);
         if !front.is_empty() {
             all.sort_by_key(|d| front.iter().rev().position(|c| *c == d.component).unwrap_or(front.len()));
             front.clear();
@@ -2652,6 +2673,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "thin-outlines-drawn" => ("Outline of a thin extrude drawn", "sketch", "degraded"),
         "extrude-of-faces-and-sketch" => ("Extrude of faces and a sketch split", "extrude", "degraded"),
         "extrude-from-face" => ("Extrude from a face starts at a fixed place", "extrude", "degraded"),
+        "extrude-to-body" => ("Extrude to a body given as a length", "extrude", "degraded"),
         "extrude-to-face" => ("Extrude or hole to a face given as a length", "extrude", "degraded"),
         "edges-of-faces" => ("Fillet or chamfer of a face given by its edges", "feature", "degraded"),
         "full-round-fixed" => ("Full round with a fixed radius", "feature", "degraded"),
@@ -2720,6 +2742,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-conics" => ("Conic drawn as a spline", "curve", "degraded"),
         "sketch-ellipse-pieces" => ("Piece of an ellipse drawn as a spline", "curve", "degraded"),
         "component-copies" => ("Pattern or mirror of components not imported", "feature", "degraded"),
+        "arrangements" => ("Arrange not imported", "feature", "degraded"),
         "decals" => ("Decal not imported", "decal", "dropped"),
         "meshes" => ("Mesh features not imported", "feature", "dropped"),
         "forms" => ("Form as the solid it made", "form", "degraded"),
@@ -3504,6 +3527,7 @@ mod tests {
             left_out: false,
             stored: Some(vec![stored()]),
             joined: vec![],
+            lenders: vec![],
             placements: vec![(UNIT, [0.0; 3])],
         }
     }
@@ -4717,6 +4741,42 @@ mod tests {
             assert_eq!((&got.report["reason"], &got.report["components"][0]["stored"], &got.report["components"][0]["used_up"]), (&json!("history-differs"), &json!(2), &json!(0)));
             assert!(got.left_out.is_empty());
         }
+    }
+
+    /// `3D Label_CAM.f3d`: the root's plate and letters were joined and moved into a component of
+    /// their own, whose history holds the same features; the file still stores them in the root.
+    #[test]
+    fn a_history_that_ends_without_a_solid_is_held_when_the_component_its_body_went_into_proves_it() {
+        /// Builds nothing for `root`, and for `label` a body of this volume.
+        struct Moved(f64);
+        impl Host for Moved {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                let timeline: Vec<Value> = features.iter().map(|f| json!({ "name": f["name"], "error": null })).collect();
+                let solids = features.iter().filter(|f| f["type"] == "import").map(|_| built(8.0, [1.0; 3]));
+                let bodies: Vec<Value> = (design["name"] != "root").then(|| built(self.0, [1.0; 3])).into_iter().chain(solids).collect();
+                let value = |p: &Value| json!({ "name": p["name"], "value": 2.0 });
+                Ok(json!({ "timeline": timeline, "parameters": design["params"].as_array().unwrap().iter().map(value).collect::<Vec<_>>(), "bodies": bodies }))
+            }
+        }
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [], "features": [
+            { "type": "import", "id": 7, "name": "plate", "component": 1, "step": "ISO" },
+            { "type": "import", "id": 8, "name": "label", "component": 2, "step": "ISO" },
+        ], "components": [{ "id": 1, "name": "root", "parent": 0 }, { "id": 2, "name": "label", "parent": 1 }],
+           "occurrences": [{ "id": 3, "component": 1 }, { "id": 4, "component": 2 }], "assembly": { "id": 5 } });
+        let ask = |lenders: Vec<u64>, volume: f64| {
+            let root = import::Candidate { joined: vec![(7, 0..1)], ..candidate(1, "root", Ok(a_history())) };
+            let got = history(vec![root, import::Candidate { lenders, ..candidate(2, "label", Ok(a_history())) }], &solids, Some(&mut Moved(volume)), false);
+            let outcomes: Vec<Value> = got.report["components"].as_array().unwrap().iter().map(|c| c["outcome"].clone()).collect();
+            (outcomes, got.left_out)
+        };
+        assert_eq!(ask(vec![1], 8.0), (vec![json!("history"), json!("history")], [7].into()));
+        // the label's features are not the root's; its history does not give what the file stores
+        assert_eq!(ask(vec![], 8.0), (vec![json!("solids"), json!("history")], [].into()));
+        assert_eq!(ask(vec![1], 7.0), (vec![json!("solids"), json!("solids")], [].into()));
     }
 
     #[test]

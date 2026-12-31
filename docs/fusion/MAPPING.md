@@ -612,13 +612,14 @@ component stays its solids):
   `left_out` names them by kind. An entry belongs to the component whose item list it ends
   with, not to those whose occurrences it selects: a joint of the root between two parts
   stands in the root's history only. Not passed over, because they change or move bodies:
-  Align, ComponentFromBodies and PasteBodies, which are read; and Arrange and PCB, which are not
-  decided. That the entries passed over change no solid is the self-check's to
+  Align, ComponentFromBodies and PasteBodies, which are read; and PCB, which is not
+  decided. Arrange is passed over (`arrangements`): the occurrences it laid out are placed where the file has them. That the entries passed over change no solid is the self-check's to
   confirm, component by component: a history that needed one does not give the stored
   solids.
 - The user parameters a component's history is given are those its features' parameters
   name, directly or through others; the ones no history names go to the first component
-  that holds a history. `parameters-of-sketches` counts the component's own.
+  with a history among those that hold bodies (a history whose body moved out is not in the
+  design, `takes_the_rest`). `parameters-of-sketches` counts the component's own.
 
 - **A timeline of base features only is no history to import** (`base-features-only`;
   FORMAT.md "Base features"). Fusion keeps the bodies of a base feature without history
@@ -1180,6 +1181,11 @@ component stays its solids):
   extrude, in SolidCraft as in Fusion. The offset is in the plane. Within 5° of running along the
   extrude SolidCraft starts level: refused (`face along the extrude`). Any other extrude, and
   a face as the profile, is refused as before.
+- **An end at a body** (`farthest_end`): one plane as an end at a face. Where a join of one side has its end
+  faces in several, it is the length to the farthest from the start that looks on along the extrude: what it
+  has past the nearer ones lies in the body already. An end face at a slant or curved, ends on both
+  sides of the start, or a farthest one that looks back: not written. Loss `extrude-to-body` (degraded), which names the extrudes.
+  `3D Label.f3d` Extrude8: 5.08 mm.
 - **Not written**: a start on a curved face (`from` a point of the face builds it, but a pattern or
   Mirror of it starts level: `Tire.f3d`; `REFUSALS.md` "Looked at and not to be had from the history") and an
   end at a body whose faces there are several surfaces (`Top_Assembly_112926.f3z` Extrude12:
@@ -2773,7 +2779,9 @@ tried in SolidCraft.
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
    profile of one sketch whose bodies, the survivor and those of list 2, are all the bodies one
-   extrude, revolve, Box or Cylinder made, and no other. That join has its `participants` always
+   extrude, revolve, Box or Cylinder made, and no other, except every body of other features no join in
+   front went into (`Taken::others`; `3D Label.f3d` Extrude3: the plate of Extrude1 and six letters into
+   the seventh). That join has its `participants` always
    (without them it takes in every other body it touches: `hitbox box v18` of `hitbox_shell.f3z`,
    Extrude2). When a later Combine, Move, Mirror,
    pattern, RemoveBody or Shell names the survivor, that body is no longer one of the feature's several, and
@@ -2826,10 +2834,14 @@ in 76 files) is told, or proved surplus:
 
 - **The history proves it** (`selfcheck::decide`): when the built history does not equal all
   stored solids of the component, it is compared with those without the bodies a join took in,
-  all of them at once. Equal in every measure, and at least one solid left: the component
+  all of them at once. Equal in every measure: the component
   holds its history, and these bodies are in no design written, counted as `body-used-up` and
   in `history.used_up` (`import::settle`, the same for both routes). A component refused
-  later, in the whole design, keeps them.
+  later, in the whole design, keeps them. **Where no solid is left** the comparison says nothing: the
+  history is held only when a component whose history has features of this one (its body was moved
+  there: `History::lenders`) holds that history, equal to its stored solids (`refuse_unproved`);
+  otherwise `history-differs`. The root of the three `3D Label` files: seven bodies joined, the one
+  that is left moved out, the file still stores them.
 - **Otherwise it stays and is named** (`body-joined-kept`). The choice between history and
   solids does not change by it. A history given only by the option `content` = `history` does
   not hold it as a solid, so there it is not named.

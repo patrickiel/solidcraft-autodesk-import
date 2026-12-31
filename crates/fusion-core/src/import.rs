@@ -427,6 +427,8 @@ pub struct Candidate {
     /// Its bodies that the timeline joined into another body ([`Body::joined`]): the import
     /// feature of each in the design document and its bodies among `stored`.
     pub joined: Vec<(u64, std::ops::Range<usize>)>,
+    /// The components whose features stand in its history ([`History::lenders`]).
+    pub lenders: Vec<u64>,
     /// Where the design has it: rotation and translation (mm) of each of its placements.
     pub placements: Vec<([[f64; 3]; 3], [f64; 3])>,
 }
@@ -501,7 +503,8 @@ fn read_designs(
     }
     // a design has one timeline: each component's history is its own features of it
     for (&d, components) in &of_design {
-        let mut histories = crate::history::of_design(&designs[d].1);
+        let holds: Option<std::collections::BTreeSet<u64>> = structures[d].1.as_ref().ok().map(|s| s.components.iter().filter(|x| x.body_blobs().any(|l| !l.bodies.is_empty())).map(|x| x.id).collect());
+        let mut histories = crate::history::of_design_with(&designs[d].1, holds.as_ref());
         let mut bases: Option<Option<std::collections::HashMap<u64, std::collections::BTreeSet<u64>>>> = None;
         for &c in components {
             let refuse = |code: &'static str, what: &str, message: &str| Err(Refusal { code, what: what.into(), message: message.into() });
@@ -1014,10 +1017,16 @@ impl Read {
             .filter_map(|(c, id)| id.map(|id| (id, kept[c], short.get(&c).copied().unwrap_or(0))))
             .filter(|&(_, kept, short)| kept + short > 0)
             .collect();
+        let lent = |c: usize, history: &Result<History, Refusal>| -> Vec<u64> {
+            let lenders = history.as_ref().map(|h| h.lenders.clone()).unwrap_or_default();
+            let of = |id: &u64| plan.components.iter().position(|o| o.design == plan.components[c].design && o.id == Some(*id));
+            lenders.iter().filter_map(of).filter_map(|o| *written.component_ids.get(o)?).collect()
+        };
         let histories = history
             .into_iter()
             .filter_map(|(c, history)| {
                 Some(Candidate {
+                    lenders: lent(c, &history),
                     component: (*written.component_ids.get(c)?)?,
                     design: plan.components[c].design,
                     name: plan.components[c].name.clone(),
