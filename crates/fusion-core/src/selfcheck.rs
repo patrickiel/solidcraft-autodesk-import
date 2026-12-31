@@ -62,6 +62,28 @@ pub fn steps<H>(
     Err("the design has no feature".into())
 }
 
+/// The way through a staged design whose marker is behind the first of the features at `places`:
+/// `roll` moves the marker behind a feature and gives what `document.inspect` then says. The
+/// answer after each of `places`, to the first that SolidCraft does not refuse.
+pub fn tries(places: &[usize], mut roll: impl FnMut(usize) -> Result<Value, String>) -> Result<Vec<Value>, String> {
+    let mut out = Vec::new();
+    for &k in places {
+        let mut reply = roll(k + 1)?;
+        let stands = !fails(&reply["timeline"][k]);
+        all_words(&mut reply);
+        out.push(reply);
+        if stands {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Whether SolidCraft refuses the feature `f` of a timeline.
+fn fails(f: &Value) -> bool {
+    f["error"].as_str().is_some_and(|e| !e.is_empty())
+}
+
 /// Designs SolidCraft refused, by the hash of their text: whether every refusal is in the answer
 /// ([`Host::look`]) or the first alone ([`Host::stepped`]), and the answer; with the numbers of
 /// first features it said nothing of ([`Stepped::Silent`]).
@@ -84,6 +106,19 @@ pub trait Host {
     /// refuses, or after the first `silent` when it says something of one of these. `None`: the
     /// host does not step.
     fn stepped(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, _features: usize, _silent: usize) -> Option<Stepped> {
+        None
+    }
+
+    /// The answers after each of the features at `places` of a design written with its marker
+    /// behind the first of them, to the first that is not refused ([`tries`]): one opening for
+    /// all. `None`: the host does not step.
+    fn tried(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, _places: &[usize]) -> Option<Vec<Value>> {
+        None
+    }
+
+    /// [`Host::edges`] after the feature `after` (its id) of a design last asked by
+    /// [`Host::stepped`], written as it was there. `None`: it is not open any more.
+    fn edges_after(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, _after: u64) -> Option<Listed> {
         None
     }
 
@@ -1458,8 +1493,7 @@ fn in_steps(host: &mut dyn Host, document: &Value, silent: usize) -> Option<Step
     if leaves_a_body_unnamed(document) {
         return None;
     }
-    let mut marked = document.clone();
-    marked["marker"] = json!(1);
+    let marked = marked(document);
     let stepped = host.stepped(&mut |out| serde_json::to_writer(out, &marked).map_err(std::io::Error::other), features, silent)?;
     let (Stepped::Silent(reply) | Stepped::NotSilent(reply)) = &stepped;
     keep_refused(host, key, false, reply);
@@ -1467,6 +1501,13 @@ fn in_steps(host: &mut dyn Host, document: &Value, silent: usize) -> Option<Step
         stood.push(silent);
     }
     Some(stepped)
+}
+
+/// `document` with its marker behind its first feature, as [`Host::stepped`] takes it.
+fn marked(document: &Value) -> Value {
+    let mut marked = document.clone();
+    marked["marker"] = json!(1);
+    marked
 }
 
 /// Whether a feature of `document` makes a body and does not say its name. SolidCraft builds such a
@@ -1561,15 +1602,181 @@ fn deleting_beside(name: &str, h: &History, deletion: &str, number: u64, host: &
 /// The history `h` with the edge sets at `sets` of its fillet `first` as one feature, when SolidCraft
 /// builds it so: with the edges their tangent chains run on into named too, else with the
 /// picked ones alone. Three openings up to that feature at most.
-fn sets_as_one(name: &str, h: &History, first: &str, sets: std::ops::Range<usize>, host: &mut dyn Host) -> Option<History> {
+fn sets_as_one(name: &str, h: &History, first: &str, sets: std::ops::Range<usize>, ways: &mut Ways, host: &mut dyn Host) -> Option<History> {
     let mut before = up_to_a_blend(name, h, first, false);
     if let Some(features) = before["features"].as_array_mut() {
         features.pop();
     }
-    let edges = host.edges(&mut |out| serde_json::to_writer(out, &before).map_err(std::io::Error::other)).unwrap_or_default();
+    // the refused design is mostly open still, and what is before the fillet stands in it
+    let last = before["features"].as_array().and_then(|f| f.last()).and_then(|f| f["id"].as_u64());
+    let open = last.and_then(|id| {
+        let refused = marked(&ways.refused);
+        host.edges_after(&mut |out| serde_json::to_writer(out, &refused).map_err(std::io::Error::other), id)
+    });
+    let edges = open.unwrap_or_else(|| host.edges(&mut |out| serde_json::to_writer(out, &before).map_err(std::io::Error::other)).unwrap_or_default());
     let picked = h.sets_as_one(sets.clone(), &[]);
     let chained = Some(h.sets_as_one(sets, &edges)).filter(|c| *c != picked);
-    chained.into_iter().chain([picked]).find(|h| asked(host, &up_to_a_blend(name, h, first, false)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
+    chained.into_iter().chain([picked]).find(|h| ways.builds(host, &up_to_a_blend(name, h, first, false)))
+}
+
+/// The ways to ask again for a blend SolidCraft refuses. Most differ from the refused design in
+/// that one feature only, and SolidCraft builds everything before it again for each. A refused
+/// feature leaves the model as it was, so these are put one behind the other into one design and
+/// built in turn to the first that stands (docs/fusion/MAPPING.md "History"). Only what they say
+/// there is used, never the design.
+struct Ways {
+    /// The refused design, and the place of the refused feature in it.
+    refused: Value,
+    place: Option<usize>,
+    /// What gives the other ways, in the order they are asked in ([`other_ways`]).
+    others: Box<dyn Fn() -> Vec<Value>>,
+    /// How many ways were asked for: the first is mostly the one, and is asked alone.
+    asked: usize,
+    /// What a feature came to in place of the refused one ([`Ways::feature`]): whether it stands
+    /// with not a word said against the design so far. A refused one is kept with the host.
+    stands: BTreeMap<u64, bool>,
+}
+
+/// As many ways are tried ahead at most behind one that has to be asked alone, which may be the
+/// one that builds.
+const TRIED_AHEAD: usize = 4;
+
+impl Ways {
+    /// `why`: the refusal of `refused`.
+    fn new(refused: Value, why: &str, others: Box<dyn Fn() -> Vec<Value>>) -> Ways {
+        let place = refused["features"].as_array().and_then(|features| features.iter().position(|f| f["name"].as_str().is_some_and(|n| why.strip_prefix(n).is_some_and(|w| w.starts_with(": ")))));
+        let place = place.filter(|_| !leaves_a_body_unnamed(&refused));
+        Ways { refused, place, others, asked: 0, stands: BTreeMap::new() }
+    }
+
+    /// The feature `document` has in place of the refused one, without its id, and the hash of all
+    /// it is built from. `None`: the two designs differ before it, or not in it.
+    fn feature(&self, document: &Value) -> Option<(u64, Value)> {
+        let place = self.place?;
+        let (own, refused) = (document["features"].as_array()?, self.refused["features"].as_array()?);
+        let mut feature = own.get(place)?.clone();
+        let rest = |d: &Value| d.as_object().map(|o| o.iter().filter(|(k, _)| *k != "features").map(|(k, v)| (k.clone(), v.clone())).collect::<serde_json::Map<_, _>>());
+        if own[..place] != refused[..place] || feature == refused[place] || rest(document) != rest(&self.refused) {
+            return None;
+        }
+        feature.as_object_mut()?.remove("id");
+        let mut all = document.clone();
+        all["features"].as_array_mut()?.truncate(place);
+        all["features"].as_array_mut()?.push(feature.clone());
+        Some((key_of(&all), feature))
+    }
+
+    /// Whether SolidCraft refuses the feature `document` has in place of the refused one: known,
+    /// or tried now with those of the ways still to come. `None`: `document` has to be asked.
+    fn refuses(&mut self, host: &mut dyn Host, document: &Value) -> Option<bool> {
+        let (key, feature) = self.feature(document)?;
+        if host.refused()?.contains_key(&key) {
+            return Some(true);
+        }
+        if self.stands.contains_key(&key) {
+            return Some(false);
+        }
+        self.asked += 1;
+        // where the second was the one before (the same blend after other features), it is again
+        let second = key_of(&json!([self.refused["name"], self.refused["features"][self.place?]["name"], "its second way stands"]));
+        if self.asked <= 1 + usize::from(host.refused()?.contains_key(&second)) {
+            return None;
+        }
+        let mut tried = vec![(key, feature)];
+        let mut ahead = None;
+        let others: Vec<Option<(u64, Value)>> = (self.others)().iter().map(|d| self.feature(d)).collect();
+        let from = others.iter().position(|o| o.as_ref().is_some_and(|o| o.0 == key)).map_or(0, |k| k + 1);
+        for other in others.into_iter().skip(from) {
+            let Some((key, feature)) = other else {
+                ahead = ahead.or(Some(0));
+                continue;
+            };
+            if tried.iter().any(|t| t.0 == key) || self.stands.contains_key(&key) || host.refused()?.contains_key(&key) {
+                continue;
+            }
+            if let Some(n) = ahead.as_mut() {
+                *n += 1;
+                if *n > TRIED_AHEAD {
+                    break;
+                }
+            }
+            tried.push((key, feature));
+        }
+        if tried.len() < 2 {
+            return None;
+        }
+        self.try_all(host, &tried)?;
+        if host.refused()?.contains_key(&key) {
+            return Some(true);
+        }
+        // it stands, and is built once more with what follows it
+        if self.asked == 2 && document["features"].as_array().map(Vec::len) > self.place.map(|p| p + 1) {
+            host.refused()?.insert(second, (true, Err(String::new()), Vec::new()));
+        }
+        self.stands.contains_key(&key).then_some(false)
+    }
+
+    /// Builds the features `tried` one after another in place of the refused one, to the first
+    /// that stands, and keeps what each came to.
+    fn try_all(&mut self, host: &mut dyn Host, tried: &[(u64, Value)]) -> Option<()> {
+        let place = self.place?;
+        let mut document = self.refused.clone();
+        let first = highest(&document) + 1;
+        let features = document["features"].as_array_mut()?;
+        features.truncate(place);
+        for (k, (_, feature)) in tried.iter().enumerate() {
+            let mut feature = feature.clone();
+            feature["id"] = json!(first + k as u64);
+            feature["name"] = json!(format!("way {}", k + 1));
+            features.push(feature);
+        }
+        document["marker"] = json!(place + 1);
+        let places: Vec<usize> = (place..place + tried.len()).collect();
+        let replies = host.tried(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other), &places)?;
+        for (k, (mut reply, (key, _))) in replies.into_iter().zip(tried).enumerate() {
+            let timeline = reply["timeline"].as_array_mut()?;
+            // what stands before them stood in the refused design
+            if timeline.len() <= place + k || timeline[..place].iter().any(fails) {
+                return None;
+            }
+            if fails(&timeline[place + k]) {
+                host.refused()?.insert(*key, (true, Err("refused among other ways".into()), Vec::new()));
+            } else {
+                timeline.drain(place..place + k);
+                self.stands.insert(*key, refusals(&Ok(reply)).is_empty());
+            }
+        }
+        Some(())
+    }
+
+    /// Keeps that SolidCraft refused the feature `document` has in place of the refused one, when
+    /// `reply`, its answer to it, says so.
+    fn heard(&self, host: &mut dyn Host, document: &Value, reply: &Result<Value, String>) {
+        let why = reply.as_ref().map_or_else(|why| Some(why.clone()), first_refusal);
+        let (Some(why), Some((key, _)), Some(place)) = (why, self.feature(document), self.place) else { return };
+        let own = document["features"][place]["name"].as_str();
+        if let (true, Some(refused)) = (own.is_some_and(|n| why.strip_prefix(n).is_some_and(|w| w.starts_with(": "))), host.refused()) {
+            refused.insert(key, (true, Err(why), Vec::new()));
+        }
+    }
+
+    /// Whether SolidCraft builds `document`, a design up to the refused feature or beyond it,
+    /// without a word against it.
+    fn builds(&mut self, host: &mut dyn Host, document: &Value) -> bool {
+        match self.refuses(host, document) {
+            Some(true) => return false,
+            // it was built just so
+            Some(false) if document["features"].as_array().map(Vec::len) == self.place.map(|p| p + 1) => {
+                if let Some(silent) = self.feature(document).and_then(|(key, _)| self.stands.get(&key)) {
+                    return *silent;
+                }
+            }
+            _ => {}
+        }
+        let reply = asked(host, document);
+        self.heard(host, document, &reply);
+        reply.is_ok_and(|r| refusals(&Ok(r)).is_empty())
+    }
 }
 
 /// Those of the points `picks` that lie on a hollow edge between two flat faces: `faces` and
@@ -1739,29 +1946,37 @@ fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) ->
         if sets.as_ref().is_some_and(|(first, _)| h.as_one.contains_key(first)) {
             return None;
         }
-        let one = sets.and_then(|(first, sets)| sets_as_one(name, &h, &first, sets, host));
+        let tried = h.turns.get(&blend).copied();
+        let (of, refused, component) = (h.clone(), blend.clone(), name.to_string());
+        let mut ways = Ways::new(alone_document(name, &h), &why, Box::new(move || other_ways(&component, &of, &refused, tried)));
+        let one = sets.and_then(|(first, sets)| sets_as_one(name, &h, &first, sets, &mut ways, host));
         // one of a history asked for without any chain ([`History::picked_alone`]) has its
         // other way left
-        let tried = h.turns.get(&blend).copied();
         if one.is_none() && tried.is_some_and(|t| t != crate::history::AnotherWay::Picked || !h.turns_of(&blend).contains(&crate::history::AnotherWay::Each) || h.left_sharp(&blend)) {
             return None;
         }
         // of many edges the first alone is asked for first: each one refused costs as much as all
-        let builds = |h: &History, host: &mut dyn Host| {
+        let builds = |h: &History, ways: &mut Ways, host: &mut dyn Host| {
             let single = h.count() > h.features.len();
-            [false, true].iter().filter(|whole| **whole || single).all(|whole| asked(host, &up_to_a_blend(name, h, &blend, *whole)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
+            [false, true].iter().filter(|whole| **whole || single).all(|whole| ways.builds(host, &up_to_a_blend(name, h, &blend, *whole)))
         };
         // a way that is taken when it builds: the history is asked for with it in the same steps
         let mut told = None;
-        let mut goes_on = |h: &History, host: &mut dyn Host| {
+        let mut goes_on = |h: &History, ways: &mut Ways, host: &mut dyn Host| {
             let document = alone_document(name, h);
+            if ways.refuses(host, &document) == Some(true) {
+                return false;
+            }
             match in_steps(host, &document, end_of_a_blend(&document, &blend, true)) {
                 Some(Stepped::Silent(reply)) => {
                     told = Some(reply);
                     true
                 }
-                Some(Stepped::NotSilent(_)) => false,
-                None => builds(h, host),
+                Some(Stepped::NotSilent(reply)) => {
+                    ways.heard(host, &document, &reply);
+                    false
+                }
+                None => builds(h, ways, host),
             }
         };
         h = match one {
@@ -1771,19 +1986,19 @@ fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) ->
                 // builds with is asked for with the flat corner too
                 let mitred = h.corners_mitred(Some(&blend));
                 let plain = mitred.as_ref().unwrap_or(&h);
-                if mitred.is_some() && goes_on(plain, host) {
+                if mitred.is_some() && goes_on(plain, &mut ways, host) {
                     plain.clone()
-                } else if let Some((turn, turned)) = plain.turns_of(&blend).into_iter().filter(|t| Some(*t) != tried).map(|t| (t, plain.asked_again(&blend, t))).find(|(_, h)| if mitred.is_some() { builds(h, host) } else { goes_on(h, host) }) {
+                } else if let Some((turn, turned)) = plain.turns_of(&blend).into_iter().filter(|t| Some(*t) != tried).map(|t| (t, plain.asked_again(&blend, t))).find(|(_, h)| if mitred.is_some() { builds(h, &mut ways, host) } else { goes_on(h, &mut ways, host) }) {
                     let flat = h.asked_again(&blend, turn);
-                    if mitred.is_some() && !matches!(turn, crate::history::AnotherWay::Each) && goes_on(&flat, host) { flat } else { turned }
+                    if mitred.is_some() && !matches!(turn, crate::history::AnotherWay::Each) && goes_on(&flat, &mut ways, host) { flat } else { turned }
                 } else {
                     let every = h.corners_mitred(None);
-                    match every.as_ref().unwrap_or(&h).sets_asked_again(&blend).filter(|h| goes_on(h, host)) {
+                    match every.as_ref().unwrap_or(&h).sets_asked_again(&blend).filter(|h| goes_on(h, &mut ways, host)) {
                         Some(sets) => sets,
                         // the edges it rounds alone, when it refuses others alone
                         None => {
-                            let refused: Vec<usize> = (0..plain.edges_of_blend(&blend)).filter(|k| plain.with_edges(&blend, |e| e == *k).is_some_and(|h| !builds(&h, host))).collect();
-                            plain.with_edges(&blend, |e| !refused.contains(&e)).filter(|h| goes_on(h, host))?
+                            let refused: Vec<usize> = (0..plain.edges_of_blend(&blend)).filter(|k| plain.with_edges(&blend, |e| e == *k).is_some_and(|h| !builds(&h, &mut ways, host))).collect();
+                            plain.with_edges(&blend, |e| !refused.contains(&e)).filter(|h| goes_on(h, &mut ways, host))?
                         }
                     }
                 }
@@ -1796,6 +2011,18 @@ fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) ->
             return Some((h, reply));
         }
     }
+}
+
+/// The designs [`asked_another_way`] asks for in place of the refused `blend` of `h`, in its
+/// order, as far as they do not hang on an answer: `tried` is the way it was asked for.
+fn other_ways(name: &str, h: &History, blend: &str, tried: Option<crate::history::AnotherWay>) -> Vec<Value> {
+    let mitred = h.corners_mitred(Some(blend));
+    let every = h.corners_mitred(None);
+    let plain = mitred.as_ref().unwrap_or(h);
+    let turned = plain.turns_of(blend).into_iter().filter(|t| Some(*t) != tried).map(|t| plain.asked_again(blend, t));
+    let sets = every.as_ref().unwrap_or(h).sets_asked_again(blend);
+    let alone = (0..plain.edges_of_blend(blend)).filter_map(|k| plain.with_edges(blend, |e| e == k));
+    mitred.iter().cloned().chain(turned).chain(sets).chain(alone).map(|h| alone_document(name, &h)).collect()
 }
 
 /// Whether a history SolidCraft refuses (`about`) comes to the refused feature with another body
@@ -4526,6 +4753,76 @@ mod tests {
         assert_eq!(decided(false, true), (String::new(), 0, 3));
         assert_eq!(decided(true, true), ("SolidCraft does not build the history (Fillet1: too large; Fillet2: too large)".into(), 1, 3));
         assert_eq!(decided(true, false), ("SolidCraft does not build the history (Fillet1: too large)".into(), 0, 3));
+    }
+
+    #[test]
+    fn the_ways_that_differ_in_the_refused_fillet_alone_are_tried_in_one_opening() {
+        /// Builds a fillet only of these edges (by their x) and with this tangent chain; `tries`:
+        /// it can try features in turn.
+        struct InTurn {
+            wants: Option<(Vec<f64>, bool)>,
+            tries: bool,
+            refused: Refused,
+            opened: usize,
+            tried: Vec<usize>,
+        }
+        impl InTurn {
+            fn refuses(&self, f: &Value) -> bool {
+                let at = f["edges"].as_array().into_iter().flatten().map(|e| e[0].as_f64().unwrap()).collect();
+                f["type"] == "fillet" && self.wants != Some((at, f["tangent_chain"] != false))
+            }
+        }
+        fn read(design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Value {
+            let mut bytes = Vec::new();
+            design(&mut bytes).unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        }
+        impl Host for InTurn {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                self.opened += 1;
+                let design = read(design);
+                match design["features"].as_array().unwrap().iter().find(|f| self.refuses(f)) {
+                    Some(f) => Err(format!("{}: too large", f["name"].as_str().unwrap())),
+                    None => Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(8.0, [1.0; 3])] })),
+                }
+            }
+            fn tried(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, places: &[usize]) -> Option<Vec<Value>> {
+                if !self.tries {
+                    return None;
+                }
+                self.opened += 1;
+                self.tried.push(places.len());
+                let design = read(design);
+                let features = design["features"].as_array().unwrap();
+                let ids: std::collections::BTreeSet<u64> = features.iter().map(|f| f["id"].as_u64().unwrap()).collect();
+                assert_eq!((&design["marker"], ids.len()), (&json!(places[0] + 1), features.len()));
+                let line = |f: &Value| json!({ "name": f["name"], "type": "Fillet", "error": self.refuses(f).then_some("too large") });
+                tries(places, |to| Ok(json!({ "timeline": features[..to].iter().map(line).collect::<Vec<_>>() }))).ok()
+            }
+            fn refused(&mut self) -> Option<&mut Refused> {
+                Some(&mut self.refused)
+            }
+        }
+        let mut h = a_history();
+        if let Feature::Extrude { bodies, .. } = &mut h.features[1] {
+            bodies.push("Body 1".into());
+        }
+        let edges = [0.0, 2.0, 4.0].map(|x| [x, 0.0, 0.0]).to_vec();
+        h.features.push(Feature::Fillet { name: "Fillet1".into(), edges, radius: "1 mm".into(), body: None });
+        let decided = |wants: Option<(Vec<f64>, bool)>, tries| {
+            let mut host = InTurn { wants, tries, refused: Refused::new(), opened: 0, tried: Vec::new() };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true);
+            ((got.about, got.history.map(|h| format!("{h:?}"))), host.opened, host.tried)
+        };
+        let all = vec![0.0, 2.0, 4.0];
+        for wants in [None, Some((all.clone(), true)), Some((all, false)), Some((vec![0.0], false)), Some((vec![2.0], false)), Some((vec![4.0], false))] {
+            let (alone, in_turn) = (decided(wants.clone(), false), decided(wants.clone(), true));
+            assert_eq!(alone.0, in_turn.0, "{wants:?}");
+            assert!(in_turn.1 <= alone.1 + 1, "{wants:?}: {} openings, {} without", in_turn.1, alone.1);
+        }
+        // the history, the first way alone, then all others at once
+        let (alone, in_turn) = (decided(None, false), decided(None, true));
+        assert!(in_turn.1 < alone.1 && in_turn.2.len() == 1);
     }
 
     #[test]
