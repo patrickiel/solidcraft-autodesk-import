@@ -839,6 +839,9 @@ The points are then converted into the frame of the SolidCraft sketch. No region
   and takes it for the others). Checked on three boxes: with `["*"]`, with every body named
   and as a document feature without `targets` the join gives the same bodies, and a body
   it does not reach is left alone. A cut reaches every body in both; a `single` hole too.
+  A join through all goes without it in a command: SolidCraft measures the reach on a body
+  called `*`, finds none and refuses ("through all needs a body to cut"). It then joins the
+  face's body alone (`474-2336.ipt` `Extrusion6`).
 - extent 1 or 2 → `distance` = the parameter's name; extent 5 → `through_all: true` (in the
   document with `through_all_to_corner: true`, as SolidCraft's own command writes it: without it a
   join can end elsewhere, `cage2table-mount-M4(top)-M6(bottom)-H50mm.ipt` Extrusion5).
