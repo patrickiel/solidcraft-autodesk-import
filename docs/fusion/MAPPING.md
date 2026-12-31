@@ -167,6 +167,7 @@ incomplete, `info` and `degraded` do not):
 | `body-not-read`, `blob-unread`, `body-not-in-blob`, `blob-missing` | solid bodies the reader does not carry over (its reasons: the report's `totals.bodies_refused`), listed bodies a blob does not hold, a blob that is missing |
 | `body-mesh` | degraded: the mesh bodies a component lists (FORMAT.md "Mesh bodies"); the design is its solids |
 | `body-no-solid` | info: surfaces, wires, empty bodies ("Checking a design"), less the surface bodies a checked history holds (`totals.surfaces_placed`) |
+| `faces-inside-solid` | info: faces inside the material of a solid, which bound nothing (`docs/inventor/MAPPING.md`, "Faces inside the material"); the solid is exact |
 | `body-not-confirmed` | SolidCraft does not read the body's STEP as written (`totals.bodies_not_confirmed`) |
 | `body-joined-kept` | degraded: a body in the design that the timeline joined into another one, each named with its component as SolidCraft names it (the report's `bodies_joined`): it may be surplus ("Bodies of a join or cut") |
 | `design-over-open-limit` | degraded: the design is written whole and is larger than SolidCraft opens by default (256 MiB, `design::OPEN_LIMIT_BYTES`); the item says where the user raises the limit. Named by the command line, which knows the size written |

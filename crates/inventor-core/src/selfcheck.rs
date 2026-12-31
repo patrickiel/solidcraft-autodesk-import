@@ -1353,6 +1353,21 @@ pub fn stopped_loss(checked: &Checked) -> Option<Loss> {
     })
 }
 
+/// What is said of the faces that are not in the exact solid because they lie inside its
+/// material.
+pub const INSIDE: &str = "inside the material of the solid: they bound nothing, and the solid is the same without them";
+
+/// The report item for an exact solid that lacks the `walls` faces the file stores inside its
+/// material (code `faces-inside-solid`, info), when there are any.
+pub fn inside_loss(walls: usize) -> Option<Loss> {
+    (walls > 0).then(|| Loss {
+        severity: "info",
+        subject: "stored solid".into(),
+        message: format!("Faces the file stores with the solid are not in it ({walls}). They lie {INSIDE}"),
+        code: "faces-inside-solid",
+    })
+}
+
 /// The facts of a check as JSON, for `NAME.plugin.json` and the plugin's report.
 pub fn facts(checked: &Checked) -> Value {
     let named = |list: &[(String, String)]| -> Vec<Value> {
@@ -1400,6 +1415,15 @@ mod tests {
     use super::*;
     use crate::model::{Fillet, FilletWay, Part, Step};
     use crate::oracle::Tolerance;
+
+    /// Faces inside the material are named with their number, and only when there are any.
+    #[test]
+    fn faces_inside_the_solid_are_named() {
+        assert!(inside_loss(0).is_none());
+        let loss = inside_loss(6).unwrap();
+        assert_eq!((loss.code, loss.severity), ("faces-inside-solid", "info"));
+        assert!(loss.message.contains("(6)"), "{}", loss.message);
+    }
 
     /// SolidCraft, played: `says` answers a look at the open design (the design, the feature
     /// id it is rolled to), `bodies` the look at a STEP text.
@@ -1456,6 +1480,7 @@ mod tests {
             solids: 1,
             faces: 6,
             pieces: 1,
+            walls: 0,
             tolerance: Tolerance::default(),
         }
     }
