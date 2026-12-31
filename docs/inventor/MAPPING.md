@@ -1181,6 +1181,10 @@ parameters of its height, angle and bend radius. Its Bend and Corner are part of
   it is followed over the bends to the edge's plate. SolidCraft measures from where
   the edge ended before a bend took its end, the file from the bend: the difference is added
   ((r + thickness) · tan(angle / 2)) when every flange so far starts its bend inside.
+- Beside an end that stops short the relief is the file's: the flange's `bend_relief_shape`
+  (`obround` for round, `tear` for torn, none for a straight one). Its size SolidCraft takes from
+  the sheet's rule only: `relief_width` and `relief_depth` are those of the first flange whose
+  relief is not as wide as the sheet is thick and half as deep (SolidCraft's own).
 - Not carried over (`feature-error`): an angle of 0; a bend radius of 0; a flange
   over a part of several edges; one that runs on past its edge; one after a feature that was not
   carried over.

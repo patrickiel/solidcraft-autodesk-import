@@ -10277,6 +10277,7 @@ impl<'a> Converter<'a> {
                 thickness,
                 radius,
                 k_factor: None,
+                relief: None,
             },
         };
         let ends = match (symmetric, turned) {
@@ -10763,6 +10764,10 @@ impl<'a> Converter<'a> {
                 setback.reverse();
             }
         }
+        let relief = match setback == [0.0; 2] {
+            true => None,
+            false => self.bend_relief(properties, thick, &called),
+        };
         self.out.steps.push(Step::Flange(Flange {
             name: name.to_string(),
             body: called,
@@ -10773,6 +10778,7 @@ impl<'a> Converter<'a> {
             position,
             height_from,
             setback,
+            relief,
         }));
         for p in grown {
             self.grow(p);
@@ -10780,6 +10786,44 @@ impl<'a> Converter<'a> {
         self.tie_bends(properties, name);
         self.built.push((number, Built::new(name, Kind::Plate)));
         Ok(())
+    }
+
+    /// The kind of relief a flange has beside an end that stops short of its edge; none: a
+    /// straight one. How large it is only the sheet's rule can say in SolidCraft: it gets the
+    /// size of the first flange that differs from SolidCraft's own.
+    fn bend_relief(&mut self, properties: &[u32], thick: f64, called: &str) -> Option<&'static str> {
+        let own = properties.iter().find_map(|&p| self.m.get_as(p, n::BEND_RELIEF))?;
+        let Body::BendRelief { width, depth, shape } = own.body else {
+            return None;
+        };
+        let choice = |shape: u32| match self.m.get_as(shape, n::CHOICE)?.body {
+            Body::Choice(number) => Some(number),
+            _ => None,
+        };
+        let kind = choice(shape).filter(|&k| k != 0).or_else(|| {
+            match self.m.of_type(&[n::SHEET_RULE]).next()?.body {
+                Body::BendRelief { shape, .. } => choice(shape),
+                _ => None,
+            }
+        });
+        let of = |p: u32| Some((self.parameter_value(p)? * 10.0, self.parameter(p)?.to_string()));
+        if let (Some((wide, width)), Some((deep, depth))) = (of(width), of(depth)) {
+            if (wide - thick).abs() > 1e-6 || (deep - thick / 2.0).abs() > 1e-6 {
+                let rule = self.out.steps.iter_mut().find_map(|s| match s {
+                    Step::Sheet(s) if s.body == called => Some(&mut s.rule),
+                    Step::Contour(s) => Some(&mut s.rule),
+                    _ => None,
+                });
+                if let Some(rule) = rule {
+                    rule.relief.get_or_insert([width, depth]);
+                }
+            }
+        }
+        match kind {
+            Some(2) => Some("obround"),
+            Some(3) => Some("tear"),
+            _ => None,
+        }
     }
 
     /// A point on the front of a sheet and the way out of it there. A sheet recognized without
@@ -10843,6 +10887,7 @@ impl<'a> Converter<'a> {
                 thickness,
                 radius: radius.to_string(),
                 k_factor,
+                relief: None,
             },
         }));
         Ok(())

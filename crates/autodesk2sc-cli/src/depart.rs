@@ -364,7 +364,7 @@ fn inputs(part: &Part, step: &Step) -> Value {
         }
         Step::Flange(s) => {
             json!({ "body": s.body, "edges": s.edges, "height": s.height, "angle": s.angle, "radius": s.radius,
-                    "position": s.position, "height_from": s.height_from, "setback": s.setback })
+                    "position": s.position, "height_from": s.height_from, "setback": s.setback, "relief": s.relief })
         }
         Step::Draft(s) => {
             json!({ "body": s.body, "faces": s.faces, "angle": s.angle, "origin": s.origin, "normal": s.normal, "pull": s.pull })

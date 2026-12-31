@@ -227,6 +227,11 @@ pub const FLANGE_EDGES: &str = "fa7c9c79";
 /// The stretches of its edges a flange with a width of its own runs along, and one of them.
 pub const FLANGE_STRETCHES: &str = "53dcdf19";
 pub const FLANGE_STRETCH: &str = "8f2822f9";
+/// The relief beside a bend's end: of one feature, and the sheet's rule, which has it too.
+pub const BEND_RELIEF: &str = "96058864";
+pub const SHEET_RULE: &str = "60452313";
+/// One of a list of choices.
+pub const CHOICE: &str = "2b3e0c72";
 /// The line a sheet metal fold bends at.
 pub const FOLD_LINES: &str = "833d1b91";
 /// Where the bend of a fold lies about its line.
@@ -646,6 +651,15 @@ pub enum Body {
         edge: u32,
         ends: [[f64; 3]; 2],
     },
+    /// The relief beside a bend's end: parameters, and which kind (a `Choice`: 0 the rule's,
+    /// 1 straight, 2 round, 3 torn).
+    BendRelief {
+        width: u32,
+        depth: u32,
+        shape: u32,
+    },
+    /// The number of the choice.
+    Choice(u32),
     /// One set: its edges are the items of `edges`.
     FlangeSet {
         edges: u32,
@@ -1680,6 +1694,18 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             let mut point = || Ok::<_, Error>([r.f64()?, r.f64()?, r.f64()?]);
             Body::FlangeStretch { edge, ends: [point()?, point()?] }
         }
+        BEND_RELIEF => {
+            r.head_b()?;
+            r.skip(4)?; // a boolean
+            Body::BendRelief { width: r.reference()?, depth: r.reference()?, shape: r.reference()? }
+        }
+        SHEET_RULE => {
+            r.head_as()?;
+            r.skip(8)?; // the thickness and the bend radius
+            let shape = r.reference()?;
+            Body::BendRelief { shape, width: r.reference()?, depth: r.reference()? }
+        }
+        CHOICE => Body::Choice(r.at_end(4)?.u32()? >> 16),
         FLANGE_EDGES => {
             r.head_b()?;
             Body::FlangeSet {
@@ -2409,7 +2435,10 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 101] = [
+        const KNOWN: [&str; 104] = [
+            BEND_RELIEF,
+            SHEET_RULE,
+            CHOICE,
             BLOCK_ENTITY,
             BLOCK,
             PLACED_BLOCK,
@@ -3155,6 +3184,15 @@ mod tests {
             panic!("no stretch");
         };
         assert!((ends[0][2] - 26.9).abs() < 1e-9 && (ends[1][2] - 3.0).abs() < 1e-9, "{ends:?}");
+        // `Alu C 1x2x1x2 Cut.ipt`: the relief of a flange; `DimpleComplex_Inch.ipt`: a sheet's rule
+        let relief = "000000005d07000000000002000000000000030000809d000000ffffffff920a0000940000808b00\
+                      00808e000080950000809100008037000080";
+        assert_eq!(read(BEND_RELIEF, relief), Body::BendRelief { width: 139, depth: 142, shape: 149 });
+        let rule = "000000001a000000000000000000000000000100008002000080000000001f000080200000802600\
+                    0080220000802400008029000080270000802a00";
+        assert_eq!(read(SHEET_RULE, rule), Body::BendRelief { width: 34, depth: 36, shape: 38 });
+        let round = "0000000065000000000000020200030000801300000030010200";
+        assert_eq!(read(CHOICE, round), Body::Choice(2));
         assert!(crate::kinds::is_bend_or_corner("f258f74c"));
         assert!(!crate::kinds::is_bend_or_corner("c65f5855"));
     }
