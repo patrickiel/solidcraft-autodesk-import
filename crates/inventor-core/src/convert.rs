@@ -16271,6 +16271,16 @@ impl<'a> Converter<'a> {
             }
             points = Some((st.name.clone(), ids));
             flats = Some((slot, seen));
+        } else if let Some(Body::FoldLines { lines }) =
+            self.prop(properties, 25, n::FOLD_LINES).map(|r| &r.body)
+        {
+            // points of the part, not of a flat sketch
+            centres = lines
+                .iter()
+                .map(|&p| m.work_point(p).map(|p| mul(p, 10.0)))
+                .collect::<Option<Vec<_>>>()
+                .filter(|c| !c.is_empty())
+                .ok_or("its centre points could not be read")?;
         } else if m.type_of(at(21)) != Some(n::HOLE_PLACEMENT) {
             return Err("it has neither centre points nor a placement".into());
         }
@@ -16989,8 +16999,7 @@ impl<'a> Converter<'a> {
             HoleForm::Counterbore { .. } if tip_angle.is_none() => vec![bore, wide],
             _ => Vec::new(),
         };
-        let known = if points.is_none() { 1 } else { centres.len() };
-        for &centre in &centres[..known] {
+        for &centre in &centres {
             for &radius in &radii {
                 self.hole_walls.push((centre, direction, radius));
             }
@@ -17023,7 +17032,13 @@ impl<'a> Converter<'a> {
         // a hole placed by other geometry has no sketch to cut from, and SolidCraft wants its
         // position on a face: a plain one through all starts where its axis enters the body
         let mut outside = start;
-        if back && points.is_none() && plain && end == HoleEnd::Through && !behind {
+        if back
+            && points.is_none()
+            && centres.len() == 1
+            && plain
+            && end == HoleEnd::Through
+            && !behind
+        {
             let far = add(start, mul(direction, near_end - 10.0));
             match self.hole_starts(number, &[far], direction, bore).as_deref() {
                 Some(
@@ -17098,6 +17113,11 @@ impl<'a> Converter<'a> {
                 self.out
                     .steps
                     .push(make(name.to_string(), None, false, outside));
+                for (i, &at) in centres.iter().enumerate().skip(1) {
+                    let part = format!("{name}_{}", i + 1);
+                    b.more.push(part.clone());
+                    self.out.steps.push(make(part, None, false, at));
+                }
             }
             Some((sketch, ids)) if ids.len() == 1 => {
                 self.out

@@ -2156,6 +2156,7 @@ distances are close to the parameter but not equal (`screw.ipt`: 0.12695 and 0.1
 | 20 | parameter: depth of the thread, missing in 65 holes |
 | 21 | placement `7256922c`, when there are no centres (below) |
 | 22, 23 | parameters of a tapered pipe thread: its taper and the diameter at its end (below, *Tapered thread*); they stay behind when the hole is made another kind |
+| 25 | `833d1b91`: the centres as points `ce52df3e` of the part (cm), in place of 7 and 21; 8 holds the direction and one point of the plane, not a centre (`FAB-OX0010-AlignmentTool.70mm.ipt` `Hole2`, `FAB-OX0017.ipt` `2.5H7`: the stored solid has the cylinder at each) |
 | 26, 27 | in files of 2019 and later: booleans. 26 = *both ways* (below); 27 = *the start is extended* (below) |
 
 The other positions are null. All parameters are always there; the kind says which count
