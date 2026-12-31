@@ -430,6 +430,8 @@ pub enum Body {
     EntityAttribute {
         owner: u32,
         entity_number: u32,
+        /// It numbers a point; points and curves are numbered apart.
+        point: bool,
     },
     /// A sketch block: what is drawn in it.
     Block {
@@ -440,10 +442,11 @@ pub enum Body {
         block: u32,
         matrix: [[f64; 3]; 3],
     },
-    /// `entries`: a `BLOCK_NUMBER` and the number the sketch gives that entity.
+    /// `entries`: a `BLOCK_NUMBER`, the number the sketch gives that entity and whether it is
+    /// a point.
     BlockNumbers {
         sketch: u32,
-        entries: Vec<(u32, u32)>,
+        entries: Vec<(u32, u32, bool)>,
     },
     /// The numbers of the placed blocks an entity is in, the outermost first, then its own
     /// number in the innermost.
@@ -1253,6 +1256,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             Body::EntityAttribute {
                 owner,
                 entity_number: r.at_end(8)?.u32()?,
+                point: r.at_end(4)?.u32()? == 1,
             }
         }
         BLOCK => {
@@ -1293,8 +1297,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             for _ in 0..count {
                 let entry = r.reference()?;
                 r.skip(4)?;
-                entries.push((entry, r.u32()?));
-                r.skip(4)?;
+                entries.push((entry, r.u32()?, r.u32()? == 1));
             }
             Body::BlockNumbers { sketch, entries }
         }
@@ -3213,6 +3216,24 @@ mod tests {
         assert_eq!(m.get(1).map(|r| &r.body), Some(&Body::Enum { value: 2 }));
         assert!(crate::kinds::is_plate("c65f5855"));
         assert!(!crate::kinds::is_plate("f258f74c"));
+    }
+
+    /// `elid.ipt`, Sketch1: a point and an arc that both have the number 52.
+    #[test]
+    fn points_and_curves_are_numbered_apart() {
+        for (data, owner, point) in [
+            ("00000000ba0000000000000000005000008000000000fb020080000000003400000001000000", 80, true),
+            ("00000000f60e0000000000000000e8000080000000006f030080000000003400000002000000", 232, false),
+        ] {
+            let raw = [node(ENTITY_ATTRIBUTE, data)];
+            let layout = Layout::for_year(2017);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{:?}", m.failed);
+            assert_eq!(
+                m.get(1).map(|r| &r.body),
+                Some(&Body::EntityAttribute { owner, entity_number: 52, point })
+            );
+        }
     }
 
     /// `CE-8.2.2-01-001.ipt`: a flange on three edges, 90 degrees, bent inside the edges.

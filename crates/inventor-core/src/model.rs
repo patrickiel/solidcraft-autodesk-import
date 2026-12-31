@@ -136,6 +136,7 @@ impl Loss {
             "feature-kind" => "Feature kind not carried over",
             "body-import" => "Body brought in whole, without its source",
             "profile-sliver" => "Thin region left out of a profile",
+            "construction" => "Construction curve drawn as an ordinary one, since a profile uses it",
             "pattern-points" => "Pattern no longer follows the points of its sketch",
             "pattern-count" => "Pattern count no longer follows its parameter",
             "sketch-onto-wall" => "Sketch moved onto the wall it is wrapped around",

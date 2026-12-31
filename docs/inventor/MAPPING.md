@@ -171,6 +171,9 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
 1. **Lines** → `sketch.line {points: [a, b], construction?: true}`; ids `l1`, `l2`, ...; end points
    are `l1.start`, `l1.end`. A point is given as `[x, y]` the first time and by the id it received
    when another line already created it (this is how shared corners stay shared).
+   A curve of any kind the file marks as construction is one here too, unless a profile runs along
+   it: then it is an ordinary curve (loss `construction`, degraded), since a construction curve
+   bounds no region in SolidCraft.
    A line of length zero: loss `sketch-entity`; a profile or path that names it is the one of its
    other curves.
    A reference line (flag 0x40 or having a projection link) → `sketch.project {refs: [{edge: [x, y, z]}]}`

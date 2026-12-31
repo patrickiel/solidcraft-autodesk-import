@@ -636,8 +636,8 @@ pub(crate) struct Converter<'a> {
     by_index: HashMap<(bool, u32), u32>,
     /// index of a face id -> (its name table node number, its key)
     face_ids: HashMap<u32, (u32, u32)>,
-    /// (sketch number, entity number) -> entity node number
-    attributes: HashMap<(u32, u32), u32>,
+    /// (sketch number, whether it is a point, entity number) -> entity node number
+    attributes: HashMap<(u32, bool, u32), u32>,
     has_attribute: HashSet<u32>,
     /// name table: key -> entry node number
     names: HashMap<u32, u32>,
@@ -1505,9 +1505,9 @@ impl<'a> Converter<'a> {
                 ..
             } = r.body
             {
-                if let Some(&node) = c.attributes.get(&(sketch, entity)) {
+                if let Some(node) = c.sketch_curve(sketch, entity) {
                     c.profile_curves.insert(node);
-                    let ends = [start, end].map(|e| c.attributes.get(&(sketch, e)).copied());
+                    let ends = [start, end].map(|e| c.sketch_point(sketch, e));
                     let ends = ends.into_iter().flatten().filter(|&p| p != 0);
                     c.profile_ends.entry(node).or_default().extend(ends);
                 }
@@ -1578,12 +1578,13 @@ impl<'a> Converter<'a> {
                 Body::EntityAttribute {
                     owner,
                     entity_number,
+                    point,
                 } => {
                     self.has_attribute.insert(*owner);
                     if let Some(sk) = self.sketch_of(*owner) {
                         if sk != 0 {
                             self.attributes
-                                .entry((sk, *entity_number))
+                                .entry((sk, *point, *entity_number))
                                 .or_insert(*owner);
                         }
                     }
@@ -3003,7 +3004,7 @@ impl<'a> Converter<'a> {
             let stand_in = drawn.remove(&ln.number);
             let as_construction = match stand_in {
                 Some(_) => !bound.contains(&ln.number),
-                None => ln.construction,
+                None => ln.construction && !self.bounds_all_the_same(st, ln.number),
             };
             if ln.points.len() < 2 {
                 return Err("a line without end points".into());
@@ -3147,7 +3148,7 @@ impl<'a> Converter<'a> {
             }
             let as_construction = match stand_in {
                 Some(_) => !bound.contains(&c.number),
-                None => c.construction,
+                None => c.construction && !self.bounds_all_the_same(st, c.number),
             };
             let (center, center_at) = place(self, st, c.center)?;
             count += 1;
@@ -3197,7 +3198,7 @@ impl<'a> Converter<'a> {
             let stand_in = drawn.remove(&c.number);
             let as_construction = match stand_in {
                 Some(_) => !bound.contains(&c.number),
-                None => c.construction,
+                None => c.construction && !self.bounds_all_the_same(st, c.number),
             };
             let read = match c.ends {
                 [a, b, ..] if *a != 0 && *b != 0 && a != b => self
@@ -3282,7 +3283,7 @@ impl<'a> Converter<'a> {
             let construction = if free.projected {
                 !self.profile_curves.contains(&e)
             } else {
-                free.construction
+                free.construction && !self.bounds_all_the_same(st, e)
             };
             let id = match free.ellipse {
                 Some((centre, at, major, minor)) => {
@@ -3571,6 +3572,24 @@ impl<'a> Converter<'a> {
             ),
             "projection",
         );
+    }
+
+    /// Whether a profile runs along the construction curve `number`. In the file it bounds the
+    /// profile, in SolidCraft a construction curve never does: it is written as an ordinary one.
+    fn bounds_all_the_same(&mut self, st: &SketchState, number: u32) -> bool {
+        let bounds = self.profile_curves.contains(&number);
+        if bounds {
+            self.lose(
+                "degraded",
+                &st.name,
+                format!(
+                    "a construction curve in sketch {} is an ordinary curve here, since a profile runs along it",
+                    st.name
+                ),
+                "construction",
+            );
+        }
+        bounds
     }
 
     fn stored_line(&self, ln: &Line) -> Option<Stored> {
@@ -5731,7 +5750,11 @@ impl<'a> Converter<'a> {
                 continue;
             };
             let Some(frame) = b.frame else { continue };
-            let node = self.attributes.get(&(b.sketch, *entity)).copied();
+            let node = if *kind == 18 {
+                self.sketch_point(b.sketch, *entity)
+            } else {
+                self.sketch_curve(b.sketch, *entity)
+            };
             if *kind == 18 {
                 let Some(p) = node.and_then(|e| self.point(e)) else {
                     why.1 = "the sketch point that made the edge was not found".into();
@@ -10632,7 +10655,7 @@ impl<'a> Converter<'a> {
         for (&item, piece) in items.iter().zip(pieces) {
             let node = match self.m.get_as(item, n::ENTITY_REFERENCE).map(|r| &r.body) {
                 Some(Body::EntityReference { entity, .. }) => {
-                    self.attributes.get(&(ps.number, *entity)).copied()
+                    self.sketch_curve(ps.number, *entity)
                 }
                 _ => None,
             };
@@ -11544,7 +11567,7 @@ impl<'a> Converter<'a> {
             Some(Body::Loop { items, .. }) => match items[..] {
                 [one] => match self.m.get_as(one, n::ENTITY_REFERENCE).map(|r| &r.body) {
                     Some(Body::EntityReference { entity, .. }) => {
-                        self.attributes.get(&(sketch, *entity)).copied()
+                        self.sketch_curve(sketch, *entity)
                     }
                     _ => None,
                 },
@@ -13462,6 +13485,19 @@ impl<'a> Converter<'a> {
         ends.is_some_and(|(a, b)| hypot(a.x - b.x, a.y - b.y) < 1e-9)
     }
 
+    /// The curve a sketch numbers `entity`. Its points are numbered apart: one that has the
+    /// number is given only when no curve has it.
+    fn sketch_curve(&self, sketch: u32, entity: u32) -> Option<u32> {
+        let of = |point| self.attributes.get(&(sketch, point, entity)).copied();
+        of(false).or_else(|| of(true))
+    }
+
+    /// The point a sketch numbers `entity`, as [`Self::sketch_curve`] gives a curve.
+    fn sketch_point(&self, sketch: u32, entity: u32) -> Option<u32> {
+        let of = |point| self.attributes.get(&(sketch, point, entity)).copied();
+        of(true).or_else(|| of(false))
+    }
+
     /// One loop of a profile (`what`), or the chain of curves of a path: its pieces end to end
     /// and, of a profile, as a polygon (both in stored sketch mm). `lines` gets the end
     /// points of its lines.
@@ -13486,7 +13522,7 @@ impl<'a> Converter<'a> {
             else {
                 return Err(format!("a part of its {what} could not be read"));
             };
-            let Some(&node) = self.attributes.get(&(st.number, *entity)) else {
+            let Some(node) = self.sketch_curve(st.number, *entity) else {
                 return Err(format!(
                     "a curve of its {what} was not found in sketch {}",
                     st.name
@@ -13517,9 +13553,7 @@ impl<'a> Converter<'a> {
             }
             // the piece of the curve the loop runs along: between two points of the sketch
             let found = |e: u32| {
-                self.attributes
-                    .get(&(st.number, e))
-                    .copied()
+                self.sketch_point(st.number, e)
                     .filter(|&p| p != 0)
             };
             let mut ends = found(*start).zip(found(*end));
@@ -14516,7 +14550,7 @@ impl<'a> Converter<'a> {
             4 if entity == 0 => Some(cap(start)),
             4108 if entity == 0 => Some(cap(b.low)),
             20 | 4116 => {
-                let node = self.attributes.get(&(b.sketch, entity)).copied()?;
+                let node = self.sketch_curve(b.sketch, entity)?;
                 if let Some(c) = self.circle(node) {
                     let centre = self.point(c.center)?;
                     let radius = c.radius * 10.0;
