@@ -148,7 +148,7 @@ What reading alone holds is spread thin: no kind holds more than 3 files by itse
 |---|---|---|---|---|
 | `5906 Proto Doubler PiCowBell.f3d` | nothing | builds exactly the stored solids | **read**, whole file | done |
 | `3D Label_CAM.f3d`, `3D Label.f3d`, `3D Label _ Challenge Exercise_CAM.f3d` | nothing | builds exactly the stored solids | **read**, all three whole; Extrude8 has a fixed length, Arrange is not imported | done |
-| `3-8 Sample File.f3d`, `Switch` | Fillet1 13185, whose selections keep no copy of the edge | r 5 on the top edge is the stored solid | worth decoding, one component | small |
+| `3-8 Sample File.f3d`, `Switch` | nothing | r 5 on the end face's edge is the stored solid | **read**, one component; `Neck` and `Base` stay | done |
 | `Extruder Swiveling Drag Chain v15.f3z` | nothing | refuses Fillet2 (8 mm) and Chamfer6 | refused | |
 | `Raspberry Pi 5 Case.f3z` | header of Chamfer1, then only names | the chamfer builds and all up to Fillet4; refuses Fillet5 | refused | |
 | `SocketForLegProsthesis.f3d` | four ReplaceFace | refuses all four | refused | |
@@ -256,8 +256,8 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   `Carrot_Patch_V1.1 2.5kg version.f3d` and the main one of `macro keyboard v2.f3z`; `Spoon.f3d`, `Jig`
   (`Air_Quality_Sensor_Assembly.f3z`), `Gripper v0`, `Desk` of `TinyEngineer.f3d` and `Case_Revision 1` v14, v15
   are read and stop at a refusal (`docs/fusion/REFUSALS.md` "Behind a named piece of a cut"), as do `mcu_base_einsy`
-  (`Prusawire`) and `Claw_Undermount` (`CENTERSTAGE`): SolidCraft's, cases 7 and 8 there. `TinyEngineer.f3d` takes 924 s
-  instead of 419 s for it, all of it `Desk`. Left of a
+  (`Prusawire`) and `Claw_Undermount` (`CENTERSTAGE`): SolidCraft's, cases 7 and 8 there. `TinyEngineer.f3d` takes 479 s
+  (plugin 436 s, alone on the machine). Left of a
   later feature that names a body not followed back: the lumps of a joining Combine (16 components of
   `Dropbear`), which SolidCraft keeps in one body; a Combine into a new component (three shells of
   `HapCompass`, held by a Split too); a selection of two body records (`Case_Revision 1` v19 to v52, "body not

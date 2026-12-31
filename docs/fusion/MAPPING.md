@@ -1750,7 +1750,11 @@ component stays its solids):
   Refused: other faces, edges that are not two parallel lines, a side above the
   middle face (`full round of other faces`), a face of the pick that is not found.
   **A rule fillet** is a fillet of the copies its pick keeps, with its item's parameter as the
-  radius, whether it has a set or not; loss `rule-fillet-edges` (degraded).
+  radius, whether it has a set or not; loss `rule-fillet-edges` (degraded). A pick that keeps no
+  copy is on every edge of the faces of its rule, when the rule is of the kind `0, 2`, as the
+  model blobs keep these faces, in a body or alone (loss `edges-of-faces` too). Refused
+  (`fillet-selection`): a face kept with two outlines (`several copies of the face`), one that
+  is not kept or not read, and any other rule (`edge not stored`).
 - **Chamfer** → one chamfer for each set, seldom more (below) (FORMAT.md "Chamfer"), placed and named as a
   fillet's sets are: `edges` and `body` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written), the tangent chain SolidCraft's default. Kind 2 adds
@@ -2944,6 +2948,17 @@ blend, 5 to 45 s each time (docs/WORKING-NOTES.md "Limits and `evaluate`"). So:
   such a design whole as it opens, wherever the marker is, and would build it twice (`Adjust_screw.f3d`);
 - a design refused once in an import is not asked again (`Host::refused`).
 
+Most ways differ in the refused blend alone, and SolidCraft builds everything before it again for each
+design (`docs/WORKING-NOTES.md` "Nothing is kept from one staged design to the next"). So the blends of
+these ways are **tried one behind the other in one design** (`Ways`, `Host::tried`, `selfcheck::tries`): the
+features before the blend, then each way's blend, the marker moved over them to the first that
+stands. A refused feature leaves the model as it was, so each is built on what its own design would build it on.
+- A refusal there is the way's own. One that stands is asked for in its own design, but for a question that
+  ends at the blend, which is answered. Nothing else of the design is used.
+- The first way is asked for alone, for it is mostly the one that builds; so is the second where it
+  stood for the same blend in an earlier history of the component. Behind a way that differs before the blend at
+  most four are tried ahead (`TRIED_AHEAD`).
+
 With the chain off SolidCraft builds the picked edges and warns of those they run on into ("N edges
 that the picked edges run on into smoothly are still sharp because tangent_chain: false ..."). That
 refuses no history (`selfcheck::chain_left_sharp`): Fusion leaves them sharp too, and the bodies are
@@ -2952,7 +2967,8 @@ compared (loss `chain-left-sharp`, degraded).
 **The sets as one feature** (`selfcheck::sets_as_one`, `History::sets_as_one`): Fusion blends all sets at
 once, and SolidCraft's fillet takes a radius for each edge (`edge_radii`, `docs/WORKING-NOTES.md`
 "Fillets"). With it the chain is off, so the edges the chains run on into are named as well:
-`model.edges` lists the edges of the body before the fillet, and `chain::beyond` follows each
+`model.edges` lists the edges of the body before the fillet (in the refused design, rolled back, while it
+is open: `Host::edges_after`), and `chain::beyond` follows each
 pick over lines and arcs that meet in one tangent; a picked edge keeps the radius of its own set,
 and a set whose chain the file has off is not followed. When that is refused, the picks alone. Three
 openings up to the feature at most, two when no chain runs on. The feature has the first set's name and place, the ids
