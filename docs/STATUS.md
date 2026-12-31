@@ -89,8 +89,8 @@ only after minutes). It is a TIMEOUT in a full run.
 
 **Slower since run 17**, over or near the check's 300 s on the command line: `Adjust_screw.f3d` (544 s
 alone, most of them SolidCraft refusing OffsetFaces1; exact solids), and, measured two at a time beside
-other work: `the-circuit-graver-ii v42.f3z` (about 620 s), `ba_drive_units.f3d` (440 s), `Case_Revision 1`
-`v51` and `v39` (350 s and 285 s), `Annelise.f3z` (290 s; 4 of 6 components have their history),
+other work: `the-circuit-graver-ii v42.f3z` (about 600 s), `ba_drive_units.f3d` (440 s), `Case_Revision 1`
+`v51` and `v39` (340 s and 320 s), `Annelise.f3z` (290 s; 4 of 6 components have their history),
 `z_carriage_front.f3d` (250 s). A new TIMEOUT of one of them in the next full run is that. Ask
 `Adjust_screw` again on the next SolidCraft. Alone on the machine, since a history is asked for step by
 step (`docs/fusion/MAPPING.md`): `sr42-keyboard.f3d` 116 s, `z_carriage_rear.f3d` 132 s, `xy_joints.f3d`
