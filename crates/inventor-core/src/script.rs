@@ -540,7 +540,13 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 if let Some(t) = &e.taper {
                     params.insert("taper".into(), json!(t));
                 }
-                if e.operation == Operation::Join && on_face.contains(&e.sketch.as_str()) {
+                // SolidCraft measures how far through all goes on the bodies `targets` names, and
+                // finds none called "*": the join is refused
+                let through_all = e.distance.is_none() && e.to.is_none();
+                if e.operation == Operation::Join
+                    && !through_all
+                    && on_face.contains(&e.sketch.as_str())
+                {
                     params.insert("targets".into(), every_body());
                 }
                 bodies(part, &e.name, &mut params);
@@ -990,6 +996,22 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                             params.insert("alignment".into(), json!("center"));
                         }
                         "solid.pattern.rectangular"
+                    }
+                    PatternKind::Path {
+                        sketch,
+                        path,
+                        count,
+                        spacing,
+                        turned,
+                    } => {
+                        params.insert("path_sketch".into(), json!(sketch));
+                        params.insert("path".into(), json!(path));
+                        params.insert("count".into(), json!(count));
+                        params.insert("spacing".into(), json!(spacing));
+                        if *turned {
+                            params.insert("orientation".into(), json!("path"));
+                        }
+                        "solid.pattern.path"
                     }
                     PatternKind::Circular {
                         origin,
@@ -1814,6 +1836,14 @@ mod tests {
         assert_eq!(last(&part)["params"]["targets"], json!(["*"]));
         part.bodies.clear();
         // not a cut, and not a join from a sketch on a plane
+        // through all, SolidCraft finds no body called "*" to measure
+        let mut through = extrude("Sketch2", Operation::Join);
+        if let Step::Extrude(e) = &mut through {
+            e.distance = None;
+        }
+        part.steps.push(through);
+        assert_eq!(last(&part)["params"]["through_all"], json!(true));
+        assert!(last(&part)["params"].get("targets").is_none());
         part.steps.push(extrude("Sketch2", Operation::Cut));
         assert!(last(&part)["params"].get("targets").is_none());
         part.steps.push(extrude("Sketch1", Operation::Join));

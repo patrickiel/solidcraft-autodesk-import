@@ -113,6 +113,8 @@ pub const INT_PARAMETER: &str = "bb1dd5df";
 pub const INT_LINK: &str = "17b3e814";
 /// A pattern direction taken from an edge.
 pub const EDGE_DIRECTION: &str = "a244457b";
+/// A pattern direction taken from a chain of curves: the path its copies stand along.
+pub const PATTERN_PATH: &str = "a5977baa";
 pub const PLANE: &str = "ce52df42";
 pub const CYLINDER: &str = "528a064a";
 pub const FACE_SURFACE: &str = "151280f0";
@@ -317,6 +319,29 @@ pub fn is_dimension(type_id: &str) -> bool {
     )
 }
 
+/// The path of a pattern (cm): its curves end to end, and the point on it the original stands
+/// at. The copies follow the curves in their order, or against it when `reversed` holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatternPath {
+    pub reversed: u32,
+    pub curves: Vec<PathCurve>,
+    pub start: [f64; 3],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PathCurve {
+    /// `vector` runs from the start to the end.
+    Line { start: [f64; 3], vector: [f64; 3] },
+    /// The angles in `range` are counted from `x` about `axis`.
+    Arc {
+        centre: [f64; 3],
+        axis: [f64; 3],
+        x: [f64; 3],
+        radius: f64,
+        range: (f64, f64),
+    },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Body {
     /// A type without a decoder.
@@ -405,6 +430,8 @@ pub enum Body {
     EntityAttribute {
         owner: u32,
         entity_number: u32,
+        /// It numbers a point; points and curves are numbered apart.
+        point: bool,
     },
     /// A sketch block: what is drawn in it.
     Block {
@@ -415,10 +442,11 @@ pub enum Body {
         block: u32,
         matrix: [[f64; 3]; 3],
     },
-    /// `entries`: a `BLOCK_NUMBER` and the number the sketch gives that entity.
+    /// `entries`: a `BLOCK_NUMBER`, the number the sketch gives that entity and whether it is
+    /// a point.
     BlockNumbers {
         sketch: u32,
-        entries: Vec<(u32, u32)>,
+        entries: Vec<(u32, u32, bool)>,
     },
     /// The numbers of the placed blocks an entity is in, the outermost first, then its own
     /// number in the innermost.
@@ -1228,6 +1256,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             Body::EntityAttribute {
                 owner,
                 entity_number: r.at_end(8)?.u32()?,
+                point: r.at_end(4)?.u32()? == 1,
             }
         }
         BLOCK => {
@@ -1268,8 +1297,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             for _ in 0..count {
                 let entry = r.reference()?;
                 r.skip(4)?;
-                entries.push((entry, r.u32()?));
-                r.skip(4)?;
+                entries.push((entry, r.u32()?, r.u32()? == 1));
             }
             Body::BlockNumbers { sketch, entries }
         }
@@ -2325,6 +2353,57 @@ impl<'a> Model<'a> {
         Some(three(&v))
     }
 
+    /// The path a pattern's copies stand along (`a5977baa`).
+    pub fn pattern_path(&self, number: u32) -> Option<PatternPath> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != PATTERN_PATH {
+            return None;
+        }
+        // the header is four bytes longer in newer releases: the one that ends at the node's end
+        [4, 8].into_iter().find_map(|more| {
+            let mut r = Reader::new(&n.data, self.layout);
+            r.skip(self.layout.head_a() + more).ok()?;
+            self.pattern_path_at(&mut r).ok().flatten()
+        })
+    }
+
+    fn pattern_path_at(&self, r: &mut Reader) -> Result<Option<PatternPath>, Error> {
+        let reversed = r.reference()?;
+        r.reference()?; // the work point it starts at
+        let count = r.u32()?;
+        let mut curves = Vec::new();
+        for _ in 0..count {
+            r.skip(2)?;
+            let numbers = match r.u32()? {
+                0x17 => 6,
+                0x0b => 12,
+                _ => return Ok(None),
+            };
+            let v = (0..numbers).map(|_| r.f64()).collect::<Result<Vec<_>, _>>()?;
+            curves.push(match numbers {
+                6 => PathCurve::Line {
+                    start: three(&v),
+                    vector: three(&v[3..]),
+                },
+                _ => PathCurve::Arc {
+                    centre: three(&v),
+                    axis: three(&v[3..]),
+                    x: three(&v[6..]),
+                    radius: v[9],
+                    range: (v[10], v[11]),
+                },
+            });
+        }
+        let start = (0..3).map(|_| r.f64()).collect::<Result<Vec<_>, _>>()?;
+        r.skip(1)?;
+        r.reference()?; // the bound of the path in its sketch
+        Ok((r.skip(1).is_err() && !curves.is_empty()).then(|| PatternPath {
+            reversed,
+            curves,
+            start: three(&start),
+        }))
+    }
+
     /// The work point (`ce52df3e`) a feature is placed by, one that no sketch curve names: its
     /// position (cm).
     pub fn work_point(&self, number: u32) -> Option<[f64; 3]> {
@@ -3137,6 +3216,24 @@ mod tests {
         assert_eq!(m.get(1).map(|r| &r.body), Some(&Body::Enum { value: 2 }));
         assert!(crate::kinds::is_plate("c65f5855"));
         assert!(!crate::kinds::is_plate("f258f74c"));
+    }
+
+    /// `elid.ipt`, Sketch1: a point and an arc that both have the number 52.
+    #[test]
+    fn points_and_curves_are_numbered_apart() {
+        for (data, owner, point) in [
+            ("00000000ba0000000000000000005000008000000000fb020080000000003400000001000000", 80, true),
+            ("00000000f60e0000000000000000e8000080000000006f030080000000003400000002000000", 232, false),
+        ] {
+            let raw = [node(ENTITY_ATTRIBUTE, data)];
+            let layout = Layout::for_year(2017);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{:?}", m.failed);
+            assert_eq!(
+                m.get(1).map(|r| &r.body),
+                Some(&Body::EntityAttribute { owner, entity_number: 52, point })
+            );
+        }
     }
 
     /// `CE-8.2.2-01-001.ipt`: a flange on three edges, 90 degrees, bent inside the edges.

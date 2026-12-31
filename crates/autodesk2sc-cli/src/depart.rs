@@ -316,6 +316,10 @@ fn inputs(part: &Part, step: &Step) -> Value {
                 let row = |r: &inventor_core::model::PatternRow| json!({ "count": v(&r.count), "spacing": r.spacing, "direction": r.direction });
                 json!({ "features": p.features, "pattern": "rectangular", "first": row(first), "second": second.as_ref().map(row) })
             }
+            PatternKind::Path { path, count, spacing, turned, .. } => {
+                json!({ "features": p.features, "pattern": "path", "count": v(count),
+                        "spacing": spacing, "curves": path.len(), "turned": turned })
+            }
             PatternKind::Circular {
                 count,
                 angle,

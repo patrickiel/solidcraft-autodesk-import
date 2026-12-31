@@ -967,8 +967,21 @@ What the fields mean, from the places of the copies in the stored solid (a face 
 k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
 
 - A direction is a `ce52df40` (the copies run along its vector: 19 of 19) or an `a244457b`
-  (along `vector`, against it when `reversed` is set: 42 of 42). One pattern has a direction
-  of type `d2d440c0`, not read.
+  (along `vector`, against it when `reversed` is set: 42 of 42), or an `a5977baa` (a path,
+  below). One pattern has a direction of type `d2d440c0`, not read
+  (`winding_staircase.ipt`: a helix, with a reference to a `603428ae`).
+- **A path as direction, `a5977baa`** (found 2026-12-31; 9 parts): header A, u32 (from 2018 on
+  one u32 more), reference to the boolean *reversed*, reference to the work point `ce52df3e`
+  the original stands at, u32 count, then for each curve u16 0, u32 kind and its numbers (f64,
+  cm): kind 0x17, a line: start, vector to its end; kind 0x0b, an arc: centre, axis, x
+  direction (unit vectors), radius, start and end angle, counted from x about the axis. After
+  the curves the start point again (3 × f64), u8 1, and a reference to the path's bound
+  `424eb7d7`, as of a sweep's path. The copies follow the curves in their order from the start
+  point, against it when *reversed* (the start point is the path's end then:
+  `GalvanisedStairs.ipt`). On a closed path the start point may lie in the middle of a line
+  (the three timing belts, `HTD 5M-15 Belt 670mm.ipt`). A straight path may be shorter than the
+  row: the copies go on along the line (`GalvanisedStairs.ipt`, 9 steps of 324.05 mm on
+  2902 mm).
 - First boolean of a direction: 0, the parameter is the distance from one copy to the next;
   1, it is the whole length, and the step is value / (count − 1) (13 of 13).
 - **Fourth boolean of a direction** (found 2026-12-25): the copies stand on both sides of the
@@ -978,7 +991,11 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
   Plate.ipt`: 19 × 7 with the second alone, 3 × 2 with the first alone, both exact);
   even counts: `00_96_LED_IR_PCB.ipt`, 8 × 12 with both. 17 of the 34 different parts that
   set it (or the circular one below) rebuild exactly; those left differ by other features.
-- Second and third boolean of a direction: 0 in all but one pattern (`GlassLinedSteelTank.ipt`
+- Second boolean of a direction, along a path: the copies share out the whole path, a closed
+  one in `count` steps; the pattern has no spacing parameter then. Third: the copies turn with
+  the path. Both, and the first, are set in the three timing belts (134, 148 and 122 teeth,
+  exact so); no path with bends has the third clear.
+- Without a path the second and third are 0 in all but one pattern (`GlassLinedSteelTank.ipt`
   `Vertical Bolt spots`: the third; 18 copies and a parameter of 1571 mm, half the rim of a circle of
   radius 500, with an edge as the direction, so probably copies along a path); not read.
 - A hole drawn beside the plate that cuts nothing is not repeated, though a copy of it would
@@ -2105,7 +2122,11 @@ on 23 (`Cover.ipt` of the Switch mold samples, `BUSS-COVER.ipt`) neither face be
 carries the id: the chamfer has several edges in a chain and the named face lies beside
 another of them (the first face of such an edge continues the named face smoothly: a flat
 face that runs on from the named cylinder); on 1 (`Arm - effector joint.ipt` `Chamfer7`) no
-pair of faces gives the stored distances. Booleans 5 and 6 are true in all, boolean 9 is true
+pair of faces gives the stored distances: the cut (5.3 × 1.5 mm) takes the face of the first
+distance away whole, so the face left beside it is another one. When the cut takes **both** faces
+of its edge away whole, the two faces left beside it meet at the opposite corner: on a lip with
+square corners the cut reaches the same two distances there, the other way round (`Akkuhalter.ipt`
+`Fase1`, 2 and 1 mm on a lip of 2 × 1 mm; the named face has the first distance here too). Booleans 5 and 6 are true in all, boolean 9 is true
 in 35 of the 411 and in 367 of kind 0; no link with the first face was found.
 
 **The edge chain.** Property 5 true: the cut runs on along the edges that go on smoothly from
@@ -2150,11 +2171,12 @@ distances are close to the parameter but not equal (`screw.ipt`: 0.12695 and 0.1
 | 14 | with extent 7 in place of 13: a face item `509fb5cc` ("Faces that a feature refers to"), the face where the hole ends |
 | 15 | with extent 7: a `3d8924fd` (not decoded) |
 | 16 | direction `ce52df40`: equal to the normal of the transform (8) in all 1588 holes |
-| 17 | boolean *flip*: false = the hole runs **against** that normal, true = along it |
+| 17 | boolean *flip*: false = the hole runs **against** that normal, true = along it. With extent 7 the end decides: the hole runs towards the plane or face, also against this flag (`guide_attache.ipt` `Perçage1`, `FAB-P0029- Filter Cube Support-Upper.ipt` `M6CBore2`, `Lensagon1.2x-XT66P2M.ipt` `Hole2`) |
 | 19, 24 | `d83ef271`, `0e6870ae` as in other features |
 | 20 | parameter: depth of the thread, missing in 65 holes |
 | 21 | placement `7256922c`, when there are no centres (below) |
 | 22, 23 | parameters of a tapered pipe thread: its taper and the diameter at its end (below, *Tapered thread*); they stay behind when the hole is made another kind |
+| 25 | `833d1b91`: the centres as points `ce52df3e` of the part (cm), in place of 7 and 21; 8 holds the direction and one point of the plane, not a centre (`FAB-OX0010-AlignmentTool.70mm.ipt` `Hole2`, `FAB-OX0017.ipt` `2.5H7`: the stored solid has the cylinder at each) |
 | 26, 27 | in files of 2019 and later: booleans. 26 = *both ways* (below); 27 = *the start is extended* (below) |
 
 The other positions are null. All parameters are always there; the kind says which count
@@ -2598,7 +2620,7 @@ Profile of an extrude:
 | `22947391` boundary patch | referenced by the feature and by its bounds |
 | `f9884c43` bound | header AS; list (kind 2) of references `loops`; list (kind 2) of the outlines of texts `19f763cb` ("Text in a sketch"); list (kind 2) of the texts `1fbb3c01` those belong to; two u32 (1, 1 with loops, 2, 0 with a text: `472-3518.ipt` #90 and #250); from the end: reference `sketch` at −8 (not in 2011, "Release-dependent sizes"), reference `patch` at −4. All bounds whose `patch` is the feature's boundary patch form the profile (one bound in every feature seen). |
 | `a3277869` loop | header A without its last two fields: 6 bytes; reference; u32 `flags` (at offset 10); `C` bytes; then a list of references to entity references; u32 `position` (0 for the first loop of its bound, 1 for the next, ...); u32 |
-| `90874d13` entity reference | at offset 18 + C: u32 `entity` , u32, u32, u32 `start`, u32, u32, u32 `end`, u32, u8 `forward`, reference sketch. `entity`, `start` and `end` are entity-attribute numbers in that sketch: the curve and the two points between which the loop runs along it. |
+| `90874d13` entity reference | at offset 18 + C: u32 `entity` , u32, u32, u32 `start`, u32, u32, u32 `end`, u32, u8 `forward`, reference sketch. `entity`, `start` and `end` are entity-attribute numbers in that sketch: the curve and the two points between which the loop runs along it. The u32 after each is its kind, 1 a point, 2 a curve, as the last u32 of the attribute `90874d15` says it too (its number is the u32 before). Points and curves are numbered apart: one number can name a point and a curve of the same sketch (52 in `Sketch1` of `elid.ipt`). |
 
 **Loops.** A loop is a closed chain: each entity reference is one piece of a sketch curve, from
 its `start` point to its `end` point, and the next piece starts where it ends (5306 of 5313 loops
@@ -3705,6 +3727,13 @@ steps show:
   it (among them `Frame Support.ipt`, a sweep in `Aluminum Tube Bent 0.500 OD 0.436 ID.ipt`,
   a pattern in `3030 extrusion 450mm.ipt`), and none that was equal before needs them apart.
   The mirror node (`fad9a9b5`) has no field that was found to say it.
+- **A feature that only takes faces away has a step without its name.** A join that fills a
+  hole flush or a cut that takes a lid away makes no face, so no name carries its `index`,
+  neither in a step nor on the final body. Its change shows between its neighbours: the body
+  after the step of the feature before it has more faces than the body before the step of the
+  next (`Hot_Pot.ipt` `Extrusion2`, a cut: 6 and 5, the lid of a closed shell;
+  `Tuned Pipe 2.ipt` `Extrusion6`, a join: 35 and 34; `Cartridge Seat Retainer.ipt`
+  `Extrusion13` 52 and 51; `472-5356.ipt` `Extrusion4` 16 and 14).
 - Between them lie steps that touch only attributes (`NMx_Matched_Entity`: sketches that
   project edges, and the `TaggingFeature`), and steps that only add the curves of tolerant
   coedges (3 parts).

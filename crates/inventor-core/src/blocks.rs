@@ -54,22 +54,23 @@ pub(crate) fn added(model: &Model, first: u32) -> Added {
             Body::EntityAttribute {
                 owner,
                 entity_number,
+                ..
             } => Some((owner, entity_number)),
             _ => None,
         })
         .collect();
     let reader = Reader { model, numbers };
-    // sketch -> (path, number in the innermost block) -> number in the sketch
-    let mut used: HashMap<u32, HashMap<Vec<u32>, u32>> = HashMap::new();
+    // sketch -> (path with the number in the innermost block, whether it is a point) -> number in the sketch
+    let mut used: HashMap<u32, HashMap<(Vec<u32>, bool), u32>> = HashMap::new();
     for r in model.records() {
         let Body::BlockNumbers { sketch, entries } = &r.body else {
             continue;
         };
-        for &(entry, number) in entries {
+        for &(entry, number, point) in entries {
             if let Some(Body::BlockNumber { path }) = model.get(entry).map(|r| &r.body) {
                 used.entry(*sketch)
                     .or_default()
-                    .insert(path.clone(), number);
+                    .insert((path.clone(), point), number);
             }
         }
     }
@@ -205,7 +206,7 @@ impl Reader<'_, '_> {
         &self,
         sketch: u32,
         found: &[Found],
-        used: Option<&HashMap<Vec<u32>, u32>>,
+        used: Option<&HashMap<(Vec<u32>, bool), u32>>,
         next: u32,
     ) -> Option<Vec<Record>> {
         let new: HashMap<(&[u32], u32), u32> = found
@@ -232,7 +233,7 @@ impl Reader<'_, '_> {
             let number = f.number.and_then(|n| {
                 let mut key = f.path.clone();
                 key.push(n);
-                used?.get(&key).copied()
+                used?.get(&(key, matches!(self.model.get(f.node)?.body, Body::Point { .. }))).copied()
             });
             // a curve a profile may name is no construction curve
             let aside = |construction: bool, reference: bool| {
@@ -317,15 +318,16 @@ impl Reader<'_, '_> {
                 _ => return None,
             };
             let node = next + out.len() as u32;
+            let point = matches!(body, Body::Point { .. });
             out.push(Record {
                 number: node,
                 type_id: record.type_id.clone(),
                 index: None,
                 body,
             });
-            attributes.extend(number.map(|n| (node, n)));
+            attributes.extend(number.map(|n| (node, n, point)));
         }
-        for (owner, entity_number) in attributes {
+        for (owner, entity_number, point) in attributes {
             out.push(Record {
                 number: next + out.len() as u32,
                 type_id: ENTITY_ATTRIBUTE.into(),
@@ -333,6 +335,7 @@ impl Reader<'_, '_> {
                 body: Body::EntityAttribute {
                     owner,
                     entity_number,
+                    point,
                 },
             });
         }

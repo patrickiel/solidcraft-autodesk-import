@@ -160,7 +160,8 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
 
 0. **Projected arcs.** A reference arc (flag 0x40 or having a projection link, `closed` = 0)
    whose place exactly one drawn arc of another sketch takes (same centre, radius and end points,
-   on a parallel plane): that sketch is emitted first, and the arc becomes
+   on a parallel plane, and the same side of the circle: `HA09.ipt` projects the edge that is
+   left of a circle, whose other part is an arc of `Sketch1` with the same ends): that sketch is emitted first, and the arc becomes
    `sketch.project {refs: [{sketch: name, curve: id}]}`. Otherwise, when its source edge is found
    (see *Projected curves* below): `sketch.project {refs: [{edge: [x, y, z]}]}`. Either takes the
    next arc id; its points are `p<n>`, `p<n+1>`, `p<n+2>` (centre, start, end counter-clockwise
@@ -171,6 +172,9 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
 1. **Lines** → `sketch.line {points: [a, b], construction?: true}`; ids `l1`, `l2`, ...; end points
    are `l1.start`, `l1.end`. A point is given as `[x, y]` the first time and by the id it received
    when another line already created it (this is how shared corners stay shared).
+   A curve of any kind the file marks as construction is one here too, unless a profile runs along
+   it: then it is an ordinary curve (loss `construction`, degraded), since a construction curve
+   bounds no region in SolidCraft.
    A line of length zero: loss `sketch-entity`; a profile or path that names it is the one of its
    other curves.
    A reference line (flag 0x40 or having a projection link) → `sketch.project {refs: [{edge: [x, y, z]}]}`
@@ -836,6 +840,9 @@ The points are then converted into the frame of the SolidCraft sketch. No region
   and takes it for the others). Checked on three boxes: with `["*"]`, with every body named
   and as a document feature without `targets` the join gives the same bodies, and a body
   it does not reach is left alone. A cut reaches every body in both; a `single` hole too.
+  A join through all goes without it in a command: SolidCraft measures the reach on a body
+  called `*`, finds none and refuses ("through all needs a body to cut"). It then joins the
+  face's body alone (`474-2336.ipt` `Extrusion6`).
 - extent 1 or 2 → `distance` = the parameter's name; extent 5 → `through_all: true` (in the
   document with `through_all_to_corner: true`, as SolidCraft's own command writes it: without it a
   join can end elsewhere, `cage2table-mount-M4(top)-M6(bottom)-H50mm.ipt` Extrusion5).
@@ -964,6 +971,14 @@ The points are then converted into the frame of the SolidCraft sketch. No region
     more than 300 s with it (TIMEOUT); its history differed before and does alone. Not the same where regions of one profile end at heights with
     something else between (`Fabrication Control Panel Support.ipt` `Extrusion3`: one extrude
     for each region would do);
+  - no step of the feature in the history, because it left no face of its own (FORMAT.md "The
+    history behind the model") → `to` = the plane at the farthest place of the material it
+    changed (`unnamed_end`): on lines through the profile (its picks, and points beside its
+    corners) the body before the next feature's step is compared with the one after the
+    feature before it. Where the lines end at different heights the plane lies a little
+    further, no further than the material (a cut: the air) goes on behind all of them. Loss
+    as above, "... at the farthest place the material it changed reaches in the file ..."
+    (`Hot_Pot.ipt`, `Tuned Pipe 2.ipt`);
   - else (the walls are not read) through all plus loss `extrude-extent` (degraded), "NAME
     ends at the next face of the body, and where that is cannot be given to SolidCraft (WHY);
     it now goes through all". This is a stand-in, not a rule, and never counts as carried over: through all
@@ -1032,8 +1047,7 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   or a corner, are one piece in the file but bodies of their own in SolidCraft:
   `22.10.2025-01.ipt` `Wyciągnięcie proste1`, four regions round a circle, four bodies;
   SolidCraft makes each piece of a new body a body of its own,
-  `NAME`, `NAME (2)`, ..., and refuses a `targets` with a name that does not exist), and no
-  join of several named bodies has taken it since, and no step that worked on it left the
+  `NAME`, `NAME (2)`, ..., and refuses a `targets` with a name that does not exist), and no step that worked on it left the
   bodies in more pieces than it found them (the solids just before and after the step in the
   history kept with the stored solid: a cut that divides the body, a join whose piece does not
   touch it; SolidCraft makes each such piece a body of its own, `NAME (1)`, ..., and a later
@@ -1043,6 +1057,18 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   around a step and costs the plugin work). Where it cannot be read, the step is taken as
   leaving the body in one piece. Else the feature is written without `targets` (it works on
   every body it reaches) with the loss item `feature-bodies` (degraded).
+- A body made in several pieces is named by all of them (`NAME`, `NAME (2)`, ...), as many as
+  the history shows the making step added, while a body in that many pieces is there before
+  the step that names it (`Motor Connector Plug.ipt` `Extrusion6`: six pins).
+- **A join that makes one body of several** leaves it the name of the first one in `targets`
+  (tested with both orders); a later feature that names any of them gets that name. Only when
+  the history shows one piece in the place of all (`GearedStepper_RotBase_B.ipt`
+  `Extrusion2`); else the names are dropped. A cut or hole through several bodies leaves each
+  its name (`Arm - forearm v2.ipt` `Hole4`).
+- A mirror or pattern copies the `targets` of its sources along. When the history shows that
+  the copies changed only bodies the source did not change, the source is written without
+  `targets`, with the loss `feature-bodies` (`Arm - forearm v2.ipt` `Mirror2`: the boss joins
+  `Main`, its image `Manifold`); not in general: `Arm - base v3.ipt` `Mirror1` needs them.
 - A join right after a pattern or mirror, while the features so far name one body only, is
   written without `targets` and without a loss: the copies of a cut can leave the body in loose
   pieces (the teeth of a bevel gear, `22.10.2025-p3 -p3.ipt`), of which the name stands for one.
@@ -1641,9 +1667,15 @@ it rolls on).
   the chamfer's own step** (`brep::read_around`), which has every such face whole, and only
   then on the final body, where later features may have removed it or cut its neighbours back.
   The measured values must be what the parameters give (within 1e-6 relative; the angle within
-  1e-6 rad), with one of the faces as the first: else loss `edge-kind` for that edge ("the cut
-  in the file's body ... is not what its parameters give"; SolidCraft then builds another cut
-  than the file has, `screw.ipt`: volume -0.02 %).
+  1e-6 rad), with one of the faces as the first. When no pair of faces fits, the cut was measured
+  against a face that is not the edge's: the chamfer took a face beside the edge away whole
+  (`Arm - effector joint.ipt` `Chamfer7`), or a face is curved there. A cut that fits is refused
+  the same way when no edge rule 0 gave lies on both faces it was measured against (kinds 1 and
+  2, two different values, and the face the feature names is found beside the edge): the chamfer
+  took both faces of its edge away (`Akkuhalter.ipt` `Fase1`). An edge that rule 0 gave is
+  then cut as one whose cut cannot be measured (below), and the check of the solid decides
+  (`screw.ipt`, `PiHolder.ipt` and 12 more parts exact); any other is lost (`edge-kind`: "the cut
+  in the file's body ... is not what its parameters give").
 - **Which face is the first.** Kind 0 needs none. With kinds 1 and 2: the face that fits as
   the first in the measured cut; when both fit (equal distances, 45°) no face needs to be the
   first. When the cut cannot be measured (the face it left has a name of another kind, or the
@@ -1733,14 +1765,16 @@ starts*, below, says; a revolved cut never.
   `"counterbore"` too; a blind one has as `depth` the sum of its depth and the spotface's
   (`d2 + d6`), because Inventor counts it from the floor and SolidCraft from the start.
 - extent 5 → no `depth`; extent 1 → `depth` = the depth parameter's name; extent 7 with a plane
-  across the axis in front of the start → `to: [x, y, z]`, the point where the axis of the
+  across the axis → `to: [x, y, z]`, the point where the axis of the
   first centre meets that plane (SolidCraft ends every hole of the feature in the plane
   through that point across the axis), plus loss `hole-extent` (degraded: the plane is not
-  referred to, only a point of it). A plane that does not lie across the axis, any other
-  extent: `feature-error`. Extent 7 with a face in place of the plane:
+  referred to, only a point of it). The hole runs to the side the plane or face lies on,
+  whatever property 17 says; for one that does not lie across the axis, to the side where the
+  walls of its own step are, the side of property 17 asked first. Any other extent:
+  `feature-error`. Extent 7 with a face in place of the plane, or a slanted plane:
   - the face is flat and lies across the axis (found by its ids on the bodies the file had
     just before the hole) → `to` as for a plane.
-  - any other face (slanted, round, several planes, not found there): Inventor's cylinder ends
+  - any other face or plane (slanted, round, several planes, not found there): Inventor's cylinder ends
     on the face, a SolidCraft hole `to` a point on it is cut flat there or drilled on to the
     far side of the bore. The hole ends flat in the air behind the face instead, which is the
     same body: `wall` = the farthest edge point of the round walls of the bore's radius about
@@ -1788,7 +1822,8 @@ starts*, below, says; a revolved cut never.
     the stored one.
 - **No sketch** (a placement by distances from edges, concentric, or on a point) →
   `position` = the origin of the hole's frame and `direction`, plus loss `hole-placement`
-  (degraded): the hole is fixed where it was and no longer follows the edges. SolidCraft's
+  (degraded): the hole is fixed where it was and no longer follows the edges. Several work
+  points (property 25) are as many holes, `NAME`, `NAME_2`, ... SolidCraft's
   command wants that point on a face of a body; a design document needs none. When the command
   refuses it ("`position` ... is not on a face of a body": the centre is in a bore made
   before), the script route drills the hole at the point of a sketch made for it, `NAME centre`,
@@ -2193,7 +2228,16 @@ split in a pattern (`3inch OmniWheel.ipt`).
   vector of the direction node (turned round when an edge direction is `reversed`). `spacing`
   is the spacing parameter; when the file gives the whole length of the row instead, the
   expression `length / (count - 1)`. A negative spacing turns `dir` round and is written `-NAME`.
-  A direction with a count of 1 and no positive spacing copies nothing and SolidCraft refuses it: it is
+  A path (`a5977baa`) whose copies all stand on the line it starts with is such a direction too.
+- Along a path with bends → `solid.pattern.path {features, path_sketch, path: [curve ids],
+  count, spacing, orientation?: "path", name}`; in the document `"pattern": {"type": "path",
+  "path_sketch", "path", "count", "spacing", "orient"?, "follow_frame": true}`. The path is drawn
+  as the hidden sketch `NAME_path` from the curves the pattern stores, beginning at the start
+  point (a line of a closed path is cut in two there), loss `pattern-path` (degraded: it does
+  not follow the sketch it comes from). Copies that share out the whole path: `length / count`
+  on a closed one, `length / (count - 1)` on an open one. A second direction beside it, or
+  copies on both sides, is refused.
+- A direction with a count of 1 and no positive spacing copies nothing and SolidCraft refuses it: it is
   left out, loss `pattern-count` (degraded).
 - Circular → `solid.pattern.circular {features, axis: {origin, dir}, count, angle?,
   reversed?, name}`; in the document `"pattern": {"type": "circular", "origin", "axis",

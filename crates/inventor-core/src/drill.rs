@@ -540,6 +540,26 @@ impl Bodies {
         Bodies { faces }
     }
 
+    /// The heights along `d` (unit) from `c` between which the line through `c` runs in the
+    /// material, from the lowest up. `None` when something on the line hides where that is.
+    pub fn material(&self, c: V3, d: V3) -> Option<Vec<(f64, f64)>> {
+        let mut events = self.trace(c, d);
+        events.sort_by(|a, b| a.from.total_cmp(&b.from).then(a.order().cmp(&b.order())));
+        let mut runs = Vec::new();
+        let mut since = None;
+        for e in events {
+            match (e.meets, since) {
+                (Meets::Through { into: true, .. }, None) => since = Some(e.from),
+                (Meets::Through { into: false, .. }, Some(from)) => {
+                    runs.push((from, e.from));
+                    since = None;
+                }
+                _ => return None,
+            }
+        }
+        since.is_none().then_some(runs)
+    }
+
     /// What the line through `c` along `d` (unit) meets, each with its heights along the line.
     fn trace(&self, c: V3, d: V3) -> Vec<Event> {
         let mut events: Vec<Event> = Vec::new();
