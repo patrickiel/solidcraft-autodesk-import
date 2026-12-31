@@ -3800,17 +3800,16 @@ its own STEP export writes its largest gap as u. So the writer does the same:
   came in as open surfaces, with 5.E-5 to 1.E-4 as a closed body that "needs repair", with
   3.E-5 as with 1.E-5. Also when u reaches a face's narrowest band, the height of a face on a
   cone or the centre radius of a torus (*Thin faces*, below).
-- u = 0.1 mm where 3 · d is above it and a face on a closed spline surface has a rim (one
-  closed spline edge) whose vertex lies more than 0.1 mm from the start of the rim's curve; the
-  limits by the smallest edge and face hold as above. SolidCraft completes the seam of such a
-  face from the rim, and with 1.E-5 it can refuse the solid: "not imported: the seams of faces
-  on closed surfaces were not completed (... pcurve start lifts off its edge's curve ...)".
-  `Neck` of Fusion's `3-8 Sample File.f3d` (three such faces, edges up to 0.07 mm off the
-  stored approximations) is refused with 1.E-5 and read as a closed solid with every u tried
-  from 1.E-4 to 0.5 (0.72.1; volume 1053484.936 mm³ with each; from 7.E-2 the seams are split
-  in, one test of SMLib's check is left, "needs repair"). Not for every solid above the limit:
-  with 0.1 a sliver face of Inventor's `Oil Pan.ipt` is healed away, and the stored solid is no
-  reference any more ("leaves faces of the stored solid out").
+- Where one of these limits holds and d is 0.003 mm or more, u is not 1.E-5 but the most the
+  limits allow: 0.1 mm, half the smallest edge or vertex distance, half the thinnest face, a
+  sliver as below; rounded down to two digits. SolidCraft 0.72.1 does not take such an edge at
+  1.E-5 ("N edges lie off their faces, n of them by 3.33e-3 mm or more, too far for a part
+  accurate to 0.00001 mm") and leaves faces out: Fusion's `474-2110_2` (0.0032 written;
+  open with 1.E-4, whole from 3.E-4) and `472-1111` (whole from 1.E-4). The same for a face on
+  a closed spline surface with a rim whose vertex lies off the start of its curve ("the seams
+  of faces on closed surfaces were not completed"): `Neck` of Fusion's `3-8 Sample File.f3d`
+  is read with every u from 1.E-4 to 0.5 (volume 1053484.936 mm³ with each). `Oil Pan.ipt`,
+  whose sliver u = 0.1 healed away, gets 0.0076 and keeps all its faces.
 - Nothing else in the text changes, and a solid whose edges lie on its faces gives the same
   bytes as with 1.E-5 (three exact fixtures read with 1.E-3, 0.1 and 10. measured the same to
   the last digit: an exact body does not depend on u).
@@ -3878,7 +3877,8 @@ and are written as stored.
 **Thin faces** (measured on 0.49.1). With a raised u SolidCraft read 7 corpus stored solids
 open ("left out: face #N") and moved the volume of one (`Tapa de botones.ipt`, +0.0018 %);
 each read right with the same text and 1.E-5. Read with u stepped from 2.E-5 upwards, each
-broke at a u near one size of one face, so u is also kept at 1.E-5 when u reaches:
+broke at a u near one size of one face, so u is also held (at 1.E-5, or at half the size where
+an edge is 0.003 mm off, above) when u reaches:
 
 - the narrowest **band** of a face (`Solid::band`): the smallest distance two edges of one
   face that share no vertex keep over three points in a row of 64 even pieces of the one,

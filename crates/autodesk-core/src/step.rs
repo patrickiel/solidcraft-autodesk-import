@@ -1315,10 +1315,10 @@ const GAP_PER_UNCERTAINTY: f64 = 100.0;
 /// The length (mm) written as the file's uncertainty (docs/inventor/MAPPING.md "The uncertainty
 /// written"): three times the largest distance found between an edge and a face it bounds
 /// ([`Solid::edge_off`]), rounded up to two digits, so that SolidCraft counts every edge as
-/// lying on its faces. [`UNCERTAINTY`] as before when no edge is that far off, when that
-/// length is above [`UNCERTAINTY_MOST`] (but that most on a solid [`rim_off_its_start`] holds
-/// for, which SolidCraft does not read otherwise) or not well below the solid's smallest edge, when it
-/// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]); below a sliver
+/// lying on its faces. [`UNCERTAINTY`] when no edge is that far off, or when that length is
+/// above [`UNCERTAINTY_MOST`], not well below the solid's smallest edge or not below a thin
+/// face ([`Solid::band`], [`thinnest_face`]); but the most these allow where an edge is so far
+/// off that SolidCraft does not take it then ([`FAR_EDGE`]). Below a sliver
 /// ([`below_slivers`]). The vertices of faces
 /// written in pieces (`winding.rs`) count as the stored ones do.
 pub fn uncertainty(solid: &Solid) -> f64 {
@@ -1343,16 +1343,33 @@ fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let up = (gap / digit).ceil() * digit;
     // the product as a short decimal: 2.5e-4, not 0.00025000000000000001
     let up: f64 = format!("{up:.1e}").parse().unwrap_or(up);
-    let up = if rim_off_its_start(solid) {
-        up.min(UNCERTAINTY_MOST)
-    } else {
-        up
-    };
     let (smallest, thinnest) = smallest_sizes(solid, plan);
-    if up > UNCERTAINTY_MOST || up * SMALLEST_PER_UNCERTAINTY > smallest || up >= thinnest {
-        return UNCERTAINTY;
+    if !takes_whole(up, smallest, thinnest) {
+        if solid.edge_off < FAR_EDGE {
+            return UNCERTAINTY;
+        }
+        let most = (smallest / SMALLEST_PER_UNCERTAINTY).min(thinnest * SLIVER_PER_UNCERTAINTY);
+        return below_slivers(solid, two_digits_down(most.min(UNCERTAINTY_MOST)));
     }
     below_slivers(solid, up)
+}
+
+/// Whether a solid of these [`smallest_sizes`] is read right with the uncertainty `up`.
+fn takes_whole(up: f64, smallest: f64, thinnest: f64) -> bool {
+    up <= UNCERTAINTY_MOST && up * SMALLEST_PER_UNCERTAINTY <= smallest && up < thinnest
+}
+
+/// How far (mm) off its face an edge lies at least for a file that states 1.E-5 to be too coarse
+/// for SolidCraft ("too far for a part accurate to 0.00001 mm": from 3.33e-3 on by its own
+/// measure, which finds a little more than the reader's points do).
+const FAR_EDGE: f64 = 3e-3;
+
+/// `most` rounded down to two digits, never below [`UNCERTAINTY`].
+fn two_digits_down(most: f64) -> f64 {
+    let digit = 10f64.powf(most.log10().floor() - 1.0);
+    let down = (most / digit).floor() * digit;
+    let down: f64 = format!("{down:.1e}").parse().unwrap_or(down);
+    down.max(UNCERTAINTY)
 }
 
 /// `up`, or the most that leaves a sliver ([`Solid::sliver`]) a face: SolidCraft takes a face
@@ -1362,11 +1379,7 @@ fn below_slivers(solid: &Solid, up: f64) -> f64 {
     if solid.sliver == 0.0 || up < solid.sliver * SLIVER_PER_UNCERTAINTY {
         return up;
     }
-    let most = solid.sliver * SLIVER_PER_UNCERTAINTY;
-    let digit = 10f64.powf(most.log10().floor() - 1.0);
-    let down = (most / digit).floor() * digit;
-    let down: f64 = format!("{down:.1e}").parse().unwrap_or(down);
-    down.max(UNCERTAINTY)
+    two_digits_down(solid.sliver * SLIVER_PER_UNCERTAINTY)
 }
 
 /// The length (mm) of edge `e` when it is a line shorter than [`SHORT_LINE`] on a face given
@@ -1414,49 +1427,21 @@ fn smallest_sizes(solid: &Solid, plan: &crate::winding::Plan) -> (f64, f64) {
     )
 }
 
-/// [`wanted_uncertainty`], but where that is [`UNCERTAINTY`] although edges are too far off for
-/// it: a [`GAP_PER_UNCERTAINTY`]th of the largest gap, which leaves each edge its own tolerance
+/// [`wanted_uncertainty`], but where a small edge or thin face does not allow the whole: a [`GAP_PER_UNCERTAINTY`]th of the largest gap, which leaves each edge its own tolerance
 /// and is far below the small edge or thin face that allows no more.
 fn operand_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let wanted = wanted_uncertainty(solid, plan);
-    let up = GAP_PER_DISTANCE * solid.edge_off / GAP_PER_UNCERTAINTY;
-    if wanted != UNCERTAINTY || !(up.is_finite() && up > GAP_REFUSED / GAP_PER_UNCERTAINTY) {
+    let gap = GAP_PER_DISTANCE * solid.edge_off;
+    let (smallest, thinnest) = smallest_sizes(solid, plan);
+    if !gap.is_finite() || gap <= GAP_REFUSED || takes_whole(gap, smallest, thinnest) {
         return wanted;
     }
+    let up = gap / GAP_PER_UNCERTAINTY;
     let up: f64 = format!("{up:.1e}").parse().unwrap_or(up);
-    let (smallest, thinnest) = smallest_sizes(solid, plan);
-    if up * SMALLEST_PER_UNCERTAINTY > smallest || up >= thinnest {
+    if up >= wanted && wanted != UNCERTAINTY || !takes_whole(up, smallest, thinnest) {
         return wanted;
     }
     up
-}
-
-/// Whether a face on a closed spline surface has a rim, one closed spline edge, whose vertex
-/// is not where the edge's curve starts. SolidCraft completes the seam of such a face by a
-/// curve from the rim's start; with an uncertainty far below the gaps of the edges that curve
-/// is off the rim for it and it does not read the solid.
-fn rim_off_its_start(solid: &Solid) -> bool {
-    let off = |&(e, _): &(usize, bool)| {
-        let edge = &solid.edges[e];
-        let curve = &solid.curves[edge.curve];
-        let Curve::Spline { knots, .. } = curve else {
-            return false;
-        };
-        edge.start == edge.end
-            && knots
-                .first()
-                .and_then(|t| curve.spline_point(*t))
-                .is_some_and(|p| {
-                    let d = sub(p, solid.points[edge.start]);
-                    dot(d, d).sqrt() > UNCERTAINTY_MOST
-                })
-    };
-    solid.faces.iter().any(|f| {
-        matches!(&solid.surfaces[f.surface], Surface::Spline(net) if net.closed.contains(&true))
-            && f.loops
-                .iter()
-                .any(|l| matches!(l, Loop::Edges(uses) if uses.iter().any(off)))
-    })
 }
 
 /// The smallest size (mm) of a face on a cone or torus that the uncertainty must stay below
@@ -2895,11 +2880,19 @@ mod tests {
                 .filter(|l| !l.contains("UNCERTAINTY_MEASURE"))
                 .collect::<Vec<_>>()
         );
-        // more than the most, or a distance that is no number: as before, never a part of it
+        // never more than the most
         s.edge_off = 0.0334;
-        assert_eq!(uncertainty(&s), 1e-5);
+        assert_eq!(uncertainty(&s), 0.1);
         s.edge_off = 0.0333;
         assert_eq!(uncertainty(&s), 0.1);
+        // a small edge allows not the whole: 1.E-5, but half that edge where an edge is so far
+        // off that SolidCraft does not take it at 1.E-5
+        s.shortest_edge = 2.17e-4;
+        assert_eq!(uncertainty(&s), 1e-4);
+        s.edge_off = 0.0029;
+        assert_eq!(uncertainty(&s), 1e-5);
+        s.shortest_edge = 0.0;
+        // a distance that is no number
         s.edge_off = f64::NAN;
         assert_eq!(uncertainty(&s), 1e-5);
     }
@@ -2936,12 +2929,9 @@ mod tests {
         let mut net = crate::brep::ruled_between_arcs();
         net.closed[0] = true;
         let surface = s.faces[face].surface;
-        s.surfaces[surface] = Surface::Spline(net.clone());
+        s.surfaces[surface] = Surface::Spline(net);
         s.edge_off = 0.0694;
         let curve = s.edges[edge].curve;
-        // the vertex at the start of the curve: as before
-        s.curves[curve] = round(0);
-        assert_eq!(uncertainty(&s), 1e-5);
         s.curves[curve] = round(1);
         assert_eq!(uncertainty(&s), 0.1);
         // its own gap where that is below the most, and nothing near the smallest edge
@@ -2949,12 +2939,7 @@ mod tests {
         assert_eq!(uncertainty(&s), 0.006);
         s.edge_off = 0.0694;
         s.shortest_edge = 0.19;
-        assert_eq!(uncertainty(&s), 1e-5);
-        s.shortest_edge = 0.0;
-        // on a surface that is not closed: as before
-        net.closed[0] = false;
-        s.surfaces[surface] = Surface::Spline(net);
-        assert_eq!(uncertainty(&s), 1e-5);
+        assert_eq!(uncertainty(&s), 0.095);
     }
 
     /// A solid later features change says a hundredth of its largest gap where a small edge
@@ -2968,16 +2953,16 @@ mod tests {
         s.shortest_edge = 1.0;
         assert_eq!(write_operand(&s, "tube"), None);
         s.shortest_edge = 0.02;
-        assert_eq!(wanted_uncertainty(&s, &whole), 1e-5);
+        assert_eq!(wanted_uncertainty(&s, &whole), 0.01);
         assert_eq!(operand_uncertainty(&s, &whole), 2.7e-4);
-        assert!(write(&s, "tube").contains("LENGTH_MEASURE(1.E-5),"));
+        assert!(write(&s, "tube").contains("LENGTH_MEASURE(0.01),"));
         assert!(write_operand(&s, "tube").unwrap().contains("LENGTH_MEASURE(0.00027),"));
         // too near a thin face or the small edge, and a gap SolidCraft takes
         s.band = 2e-4;
-        assert_eq!(operand_uncertainty(&s, &whole), 1e-5);
+        assert_eq!(operand_uncertainty(&s, &whole), 1e-4);
         s.band = 0.0;
         s.shortest_edge = 5e-4;
-        assert_eq!(operand_uncertainty(&s, &whole), 1e-5);
+        assert_eq!(operand_uncertainty(&s, &whole), 2.5e-4);
         s.edge_off = 0.0016;
         s.shortest_edge = 0.005;
         assert_eq!(operand_uncertainty(&s, &whole), 1e-5);
@@ -3732,8 +3717,8 @@ mod tests {
         let two = without_rims_in_loops(&s);
         let wall = two.faces.iter().find(|f| f.surface == 2).unwrap();
         assert_eq!(wall.loops, [Loop::Edges(groove), Loop::Edges(vec![(1, false)])]);
-        // where a line from rim to rim is free the face is read as it is
-        assert!(matches!(without_rims_in_loops(&thread(1.2).0), Cow::Borrowed(_)));
+        // where the groove hardly passes one turn the face is read as it is
+        assert!(matches!(without_rims_in_loops(&thread(1.05).0), Cow::Borrowed(_)));
     }
 
     /// An edge's curve that runs far out of the solid is written between its ends.
