@@ -1072,6 +1072,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     (`Adjust_screw.f3d`: opened after 800 s, then the same again).
   - The words of a refusal can differ between two runs of one design ("(failing edge: pick #9/16 at
     ...)" there or not, `front_idler.f3d`, also with one build of the importer): compare reports of two builds without them.
+  - **Nothing is kept from one staged design to the next**, nor from one opened document to the
+    next: built features live in the session (`EvalCache`), `evaluate` makes a new session of each
+    staged design, and only a whole design opened from the same file is found again. Leading
+    features are shared only within one design, by rolling. A feature that ends in an error leaves
+    the model as it was, so several forms of one refused feature can stand one behind the other in
+    a design, each built on the same model (its `crates/doc/src/eval.rs`). In `Desk` of
+    `TinyEngineer.f3d` three quarters of each 10 s opening were features built before.
 - **The manifest's limits** (`/usr/share/doc/solidcraft/README.md` "User resource ceilings").
   SolidCraft 0.54 does not enforce them for an importer ("SolidCraft 0.54.1 against 0.52.0"),
   and the plugin sets itself none; `plugin check` and Install still judge the manifest by them:

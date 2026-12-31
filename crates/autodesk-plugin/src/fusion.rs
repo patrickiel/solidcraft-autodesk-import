@@ -20,6 +20,26 @@ use crate::{beyond_memory, measure_bodies, read_file, refuse, run};
 #[derive(Default)]
 struct Evaluate {
     refused: selfcheck::Refused,
+    /// The design stepped through last, by the hash of its text, while it is staged.
+    staged: Option<u64>,
+}
+
+impl Evaluate {
+    /// [`stage`], and no design stepped through is staged any more.
+    fn stage(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<(), String> {
+        self.staged = None;
+        stage(design)
+    }
+}
+
+/// The hash of the text `design` writes.
+fn text_of(design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Option<u64> {
+    use std::hash::Hasher;
+    let mut bytes = Vec::new();
+    design(&mut bytes).ok()?;
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    hash.write(&bytes);
+    Some(hash.finish())
 }
 
 /// Stages the design that `design` writes in place of the one before.
@@ -61,7 +81,7 @@ impl selfcheck::Host for Evaluate {
         &mut self,
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Value, String> {
-        stage(design)?;
+        self.stage(design)?;
         looked(inspected()?)
     }
 
@@ -73,8 +93,30 @@ impl selfcheck::Host for Evaluate {
             }
             inspected()
         };
-        let stepped = stage(design).and_then(|()| selfcheck::steps(self, features, silent, roll, |_, reply| looked(reply), Ok));
+        let stepped = self.stage(design).and_then(|()| selfcheck::steps(self, features, silent, roll, |_, reply| looked(reply), Ok));
+        self.staged = text_of(design);
         Some(stepped.unwrap_or_else(|e| Stepped::NotSilent(Err(e))))
+    }
+
+    fn tried(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, places: &[usize]) -> Option<Vec<Value>> {
+        self.stage(design).ok()?;
+        // the design is opened at the first of them
+        let mut open = true;
+        let roll = |to: usize| {
+            if !std::mem::take(&mut open) {
+                run("timeline.roll_to", &json!({ "position": to }).to_string())?;
+            }
+            inspected()
+        };
+        selfcheck::tries(places, roll).ok()
+    }
+
+    fn edges_after(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, after: u64) -> Option<Listed> {
+        if self.staged.is_none() || self.staged != text_of(design) {
+            return None;
+        }
+        run("timeline.roll_to", &json!({ "feature": after }).to_string()).ok()?;
+        of_each_body("model.edges", "edges").ok()
     }
 
     fn refused(&mut self) -> Option<&mut selfcheck::Refused> {
@@ -91,7 +133,7 @@ impl selfcheck::Host for Evaluate {
         &mut self,
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Vec<(String, Vec<Value>)>, String> {
-        stage(design)?;
+        self.stage(design)?;
         of_each_body("model.edges", "edges")
     }
 
@@ -99,12 +141,12 @@ impl selfcheck::Host for Evaluate {
         &mut self,
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Vec<(String, Vec<Value>)>, String> {
-        stage(design)?;
+        self.stage(design)?;
         of_each_body("model.faces", "faces")
     }
 
     fn rolled(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, after: &[u64]) -> Option<Vec<(Listed, Listed)>> {
-        stage(design).ok()?;
+        self.stage(design).ok()?;
         let each = after.iter().map(|id| {
             run("timeline.roll_to", &json!({ "feature": id }).to_string()).ok()?;
             Some((of_each_body("model.faces", "faces").ok()?, of_each_body("model.edges", "edges").ok()?))
