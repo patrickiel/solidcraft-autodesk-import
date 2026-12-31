@@ -833,7 +833,7 @@ pub fn spline_between(curve: &Curve, a: f64, b: f64) -> Option<Curve> {
 }
 
 /// [`spline_between`] for parameters inside the knot range.
-fn spline_inside(curve: &Curve, a: f64, b: f64) -> Option<Curve> {
+pub(crate) fn spline_inside(curve: &Curve, a: f64, b: f64) -> Option<Curve> {
     let Curve::Spline {
         degree,
         knots,

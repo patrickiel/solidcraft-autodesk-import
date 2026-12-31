@@ -3926,6 +3926,18 @@ apart. So that guard is not written: it would return 3 parts' references and 3 a
 that none of these sizes catches (a sliver between two faces, not between two edges) is not
 covered either; the full corpus run is the check.
 
+**The seam of a closed spline surface** (`reseam.rs`). SolidCraft 0.72.1 cuts a face on a net
+closed in one direction where its edges cross the net's seam, and refuses some of them ("the
+imported face's seam edit left a trim crossing the base period, though the seam classification
+split its boundary"; "the seams of faces on closed surfaces were not completed"). Where an edge
+runs across the seam (more than a thousandth of the way round on both sides) and no loop goes
+round, the net is written from another parameter on: the middle of the widest part the loops
+leave free, on a knot when one is near. It is the same surface: the knot there is inserted
+until the net passes through it, the two parts are joined at the stored seam with a knot of the
+net's degree. A face that goes round, one that leaves less than 2 % free, and a net closed in
+both directions stay as stored. `Spring Bracket L.ipt` and `R` (an arm's round, half way about)
+and Fusion's `OpenHornet Canopy Bow.f3z` come in whole.
+
 **Winding faces in half turns** (decided 2026-11-23; `winding.rs`, written by `step.rs`). A
 face on a circular cylinder or cone whose boundary reaches round the axis more than one turn (a
 thread's root or crest, the wall of a coil: a band between two helices) is written as pieces of
