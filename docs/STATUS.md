@@ -256,8 +256,8 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   `Carrot_Patch_V1.1 2.5kg version.f3d` and the main one of `macro keyboard v2.f3z`; `Spoon.f3d`, `Jig`
   (`Air_Quality_Sensor_Assembly.f3z`), `Gripper v0`, `Desk` of `TinyEngineer.f3d` and `Case_Revision 1` v14, v15
   are read and stop at a refusal (`docs/fusion/REFUSALS.md` "Behind a named piece of a cut"), as do `mcu_base_einsy`
-  (`Prusawire`) and `Claw_Undermount` (`CENTERSTAGE`): SolidCraft's, cases 7 and 8 there. `TinyEngineer.f3d` takes 924 s
-  instead of 419 s for it, all of it `Desk`. Left of a
+  (`Prusawire`) and `Claw_Undermount` (`CENTERSTAGE`): SolidCraft's, cases 7 and 8 there. `TinyEngineer.f3d` takes 479 s
+  (plugin 436 s, alone on the machine). Left of a
   later feature that names a body not followed back: the lumps of a joining Combine (16 components of
   `Dropbear`), which SolidCraft keeps in one body; a Combine into a new component (three shells of
   `HapCompass`, held by a Split too); a selection of two body records (`Case_Revision 1` v19 to v52, "body not
