@@ -1,10 +1,13 @@
-//! A closed spline surface given another seam where edges of its face cross the stored one
-//! (docs/inventor/MAPPING.md "The seam of a closed spline surface").
+//! Seams led past the edges of their face: a closed spline surface given another seam where
+//! edges cross the stored one (docs/inventor/MAPPING.md "The seam of a closed spline surface"),
+//! and the vertex of a bend's round rim moved to where a seam from it is free ("The rims of a
+//! bend").
 
 use std::borrow::Cow;
+use std::f64::consts::{PI, TAU};
 
 use crate::brep::{Curve, Face, Loop, Solid, SplineSurface, Surface};
-use crate::geom::{near, V3};
+use crate::geom::{add, cross, dot, mul, near, sub, unit, V3};
 use crate::winding::{edge_points, spline_inside};
 
 /// How far past the seam an edge runs at least to cross it, as a part of the way round: less
@@ -217,11 +220,147 @@ fn from(net: &SplineSurface, d: usize, at: f64) -> Option<SplineSurface> {
     Some(out)
 }
 
+/// The solid with the vertex of a round rim moved along its circle where a face round the tube
+/// of a torus, a bend, has other loops in the way of a seam from every vertex of its two rims.
+/// The rim must be one whole circle whose vertex no other edge has, so it is the same edge.
+pub fn rims_turned(solid: &Solid) -> Cow<'_, Solid> {
+    let mut out = Cow::Borrowed(solid);
+    for face in &solid.faces {
+        if let Some((vertex, p)) = turned_rim(solid, face) {
+            out.to_mut().points[vertex] = p;
+        }
+    }
+    out
+}
+
+/// The vertex to move and where to, for one face.
+fn turned_rim(solid: &Solid, face: &Face) -> Option<(usize, V3)> {
+    let Surface::Torus {
+        centre,
+        axis,
+        u,
+        major,
+        minor,
+        ..
+    } = solid.surfaces[face.surface]
+    else {
+        return None;
+    };
+    if major <= minor || face.loops.len() < 3 {
+        return None;
+    }
+    let x = unit(sub(u, mul(axis, dot(u, axis))))?;
+    let y = cross(axis, x);
+    // the direction away from the axis at a point, and the angle round the tube
+    let away = |p: V3| {
+        let d = sub(p, centre);
+        unit(add(mul(x, dot(d, x)), mul(y, dot(d, y))))
+    };
+    let angle = |p: V3| {
+        let d = sub(p, centre);
+        let out = dot(d, x).hypot(dot(d, y));
+        dot(d, axis).atan2(out - major)
+    };
+    let mut rims = Vec::new();
+    let mut taken: Vec<[f64; 2]> = Vec::new();
+    for l in &face.loops {
+        let Loop::Edges(uses) = l else {
+            return None;
+        };
+        let mut angles: Vec<f64> = Vec::new();
+        for &(e, along) in uses {
+            let mut points = edge_points(solid, e)?;
+            if !along {
+                points.reverse();
+            }
+            for p in points {
+                let a = angle(p);
+                let near = angles.last().copied().unwrap_or(a);
+                angles.push(a + ((near - a) / TAU).round() * TAU);
+            }
+        }
+        if (angles.last()? - angles[0]).abs() > PI {
+            rims.push(uses);
+        } else {
+            let lo = angles.iter().copied().fold(f64::INFINITY, f64::min);
+            let hi = angles.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            taken.push([lo, hi]);
+        }
+    }
+    if rims.len() != 2 {
+        return None;
+    }
+    let inside = |a: f64| {
+        taken
+            .iter()
+            .any(|t| (a - t[0]).rem_euclid(TAU) <= t[1] - t[0])
+    };
+    let free = rims.iter().flat_map(|r| r.iter()).any(|&(e, _)| {
+        let edge = &solid.edges[e];
+        [edge.start, edge.end]
+            .iter()
+            .any(|&v| !inside(angle(solid.points[v])))
+    });
+    if free {
+        return None;
+    }
+    // the middle of the widest angle that no loop takes
+    let gap = |t: &[f64; 2]| {
+        let next = taken.iter().map(|n| (n[0] - t[1]).rem_euclid(TAU));
+        (t[1], next.fold(TAU, f64::min))
+    };
+    let ends = taken.iter().filter(|t| {
+        // not an end that another loop covers
+        taken
+            .iter()
+            .all(|n| std::ptr::eq(*t, n) || (t[1] - n[0]).rem_euclid(TAU) > n[1] - n[0])
+    });
+    let (from, width) = ends.map(gap).max_by(|a, b| a.1.total_cmp(&b.1))?;
+    if width < FREE * TAU {
+        return None;
+    }
+    let to = from + width / 2.0;
+    rims.iter().find_map(|rim| {
+        let [(e, _)] = rim[..] else {
+            return None;
+        };
+        let edge = &solid.edges[e];
+        let v = edge.start;
+        let &Curve::Ellipse {
+            centre: middle,
+            normal,
+            radius,
+            ratio: 1.0,
+            ..
+        } = &solid.curves[edge.curve]
+        else {
+            return None;
+        };
+        let lone = edge.end == v
+            && solid
+                .edges
+                .iter()
+                .enumerate()
+                .all(|(i, o)| i == e || (o.start != v && o.end != v));
+        if !lone {
+            return None;
+        }
+        let out = away(solid.points[v])?;
+        let p = add(
+            add(centre, mul(out, major + minor * to.cos())),
+            mul(axis, minor * to.sin()),
+        );
+        // on the circle itself, from which the rim may lie off the torus by the file's rounding
+        let d = sub(p, middle);
+        let on = add(middle, mul(unit(sub(d, mul(normal, dot(d, normal))))?, radius));
+        near(on, p, 0.01).then_some((v, on))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::brep::Edge;
-    use crate::geom::{dot, sub};
 
     /// A tube wall of radius 10 from z = 0 to 10 as a rational net, its seam at angle 0; the
     /// way round is the net's direction `d`.
@@ -353,5 +492,91 @@ mod tests {
                 "{from} {to}"
             );
         }
+    }
+
+    /// A bend of a round bar, a quarter turn, its rims' vertices and a window at the given
+    /// angles round the tube.
+    fn bend(rims: [f64; 2], window: [f64; 2]) -> Solid {
+        let on = |u: f64, v: f64| {
+            let (u, v) = (u.to_radians(), v.to_radians());
+            let out = 30.0 + 5.0 * v.cos();
+            [out * u.cos(), out * u.sin(), 5.0 * v.sin()]
+        };
+        let mut s = Solid::default();
+        for (i, (u, v)) in [(0.0, rims[0]), (90.0, rims[1])].into_iter().enumerate() {
+            s.points.push(on(u, v));
+            let (sin, cos) = f64::to_radians(u).sin_cos();
+            s.curves.push(Curve::Ellipse {
+                centre: [30.0 * cos, 30.0 * sin, 0.0],
+                normal: [sin, -cos, 0.0],
+                major: [cos, sin, 0.0],
+                radius: 5.0,
+                ratio: 1.0,
+            });
+            s.edges.push(Edge {
+                start: i,
+                end: i,
+                curve: i,
+                forward: true,
+            });
+        }
+        let [a, b] = window;
+        let corners = [(30.0, a), (60.0, a), (60.0, b), (30.0, b)].map(|(u, v)| on(u, v));
+        for i in 0..4 {
+            s.points.push(corners[i]);
+            s.curves.push(Curve::Line {
+                origin: corners[i],
+                direction: unit(sub(corners[(i + 1) % 4], corners[i])).unwrap(),
+            });
+            s.edges.push(Edge {
+                start: 2 + i,
+                end: 2 + (i + 1) % 4,
+                curve: 2 + i,
+                forward: true,
+            });
+        }
+        s.surfaces = vec![Surface::Torus {
+            centre: [0.0; 3],
+            axis: [0.0, 0.0, 1.0],
+            u: [1.0, 0.0, 0.0],
+            major: 30.0,
+            minor: 5.0,
+            outward: true,
+        }];
+        s.faces = vec![Face {
+            surface: 0,
+            forward: true,
+            loops: vec![
+                Loop::Edges(vec![(0, true)]),
+                Loop::Edges(vec![(1, false)]),
+                Loop::Edges((2..6).map(|e| (e, true)).collect()),
+            ],
+            blends: Vec::new(),
+            made: Vec::new(),
+            matched: Vec::new(),
+        }];
+        s
+    }
+
+    /// A window between the vertices of both rims: one vertex goes to the other side of the bar.
+    #[test]
+    fn a_rim_starts_where_no_window_is_in_the_way() {
+        let solid = bend([0.0, 20.0], [-45.0, 45.0]);
+        let out = rims_turned(&solid);
+        assert!(near(out.points[0], [25.0, 0.0, 0.0], 1e-9), "{:?}", out.points[0]);
+        assert_eq!(out.points[1..], solid.points[1..]);
+        assert_eq!(out.edges, solid.edges);
+        assert!(matches!(rims_turned(&out), Cow::Borrowed(_)));
+        // one free vertex is enough
+        let solid = bend([0.0, 100.0], [-45.0, 45.0]);
+        assert!(matches!(rims_turned(&solid), Cow::Borrowed(_)));
+        // the vertex is another edge's end too
+        let mut solid = bend([0.0, 20.0], [-45.0, 45.0]);
+        for e in 0..2 {
+            let mut edge = solid.edges[2].clone();
+            (edge.start, edge.end) = (e, e);
+            solid.edges.push(edge);
+        }
+        assert!(matches!(rims_turned(&solid), Cow::Borrowed(_)));
     }
 }

@@ -1692,6 +1692,7 @@ fn write_as(
     let solid = &*without_bridges(solid);
     let solid = &*without_rims_in_loops(solid);
     let solid = &*crate::reseam::reseamed(solid);
+    let solid = &*crate::reseam::rims_turned(solid);
     let name = string(name);
     let mut w = Writer {
         text: String::new(),

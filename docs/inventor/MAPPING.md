@@ -3938,6 +3938,20 @@ net's degree. A face that goes round, one that leaves less than 2 % free, and a 
 both directions stay as stored. `Spring Bracket L.ipt` and `R` (an arm's round, half way about)
 and Fusion's `OpenHornet Canopy Bow.f3z` come in whole.
 
+**The rims of a bend** (measured on 0.72.1; `reseam::rims_turned`). A face round the tube of a
+torus (two rims round the tube, windows between them) gets its seam from a rim's vertex along
+the bar. When a window lies in the way from every vertex of both rims, SolidCraft refuses the
+face ("seam edit left a trim crossing the base period"). Then, and only then, the vertex of a
+rim that is one whole circle goes to the middle of the widest angle round the tube that no
+window takes: the same circle, begun elsewhere. No other edge may end in that vertex.
+`REV-11-2158_10.ipt` whole; the 225 solids of a member of `OpenHornet Canopy Bow.f3z` closed.
+
+**Round the tip of a lens** (measured on 0.72.1; `winding::lens_turned`). A face on the inner part
+of a self-cutting torus with its tip, one rim and windows is cut by SolidCraft on the ruling half
+a turn from the surface's reference direction, wherever the rim's vertex lies; a window across
+that ruling gives the same refusal. The surface is then written with the reference direction
+opposite the middle of the widest free angle (`Gas Sensor Robot v2.f3z`: 13715.7126 mm³).
+
 **Winding faces in half turns** (decided 2026-11-23; `winding.rs`, written by `step.rs`). A
 face on a circular cylinder or cone whose boundary reaches round the axis more than one turn (a
 thread's root or crest, the wall of a coil: a band between two helices) is written as pieces of
