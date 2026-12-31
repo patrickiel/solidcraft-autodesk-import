@@ -1054,6 +1054,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     `"marker": 1` opens in 0.1 s, `timeline.roll_to {"position": n}` builds what is between, and all
     steps together take as long as the whole. `mcp` refuses a parameter it does not know, which
     `run` lets pass (`document.inspect` with `sketches`).
+  - Not when a feature makes a body and has no `body_names`: the design is then built whole as it
+    opens, whatever its marker (`Session::pin_rolled_back_body_names`), and the steps come on top
+    (`Adjust_screw.f3d`: opened after 800 s, then the same again).
   - The words of a refusal can differ between two runs of one design ("(failing edge: pick #9/16 at
     ...)" there or not, `front_idler.f3d`, also with one build of the importer): compare reports of two builds without them.
 - **The manifest's limits** (`/usr/share/doc/solidcraft/README.md` "User resource ceilings").
