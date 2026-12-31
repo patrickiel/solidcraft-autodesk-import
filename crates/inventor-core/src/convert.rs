@@ -7194,7 +7194,8 @@ impl<'a> Converter<'a> {
             return;
         }
         if let [body] = named[..] {
-            if let Some(pieces) = self.pieces_of(body, number) {
+            let joins = steps.iter().all(|(_, o)| *o == Operation::Join);
+            if let Some(pieces) = self.pieces_of(body, number, joins) {
                 for (step, _) in &steps {
                     self.out.bodies.entry(step.clone()).or_default().works_on = pieces.clone();
                 }
@@ -7236,18 +7237,30 @@ impl<'a> Converter<'a> {
 
     /// The names here of the pieces of `body`, which was made in several, for the feature at
     /// `number` that works on it: known while the stored solid's history shows a body in that
-    /// many pieces before the feature's step. A step that changes how many there are ends it.
-    fn pieces_of(&mut self, body: u32, number: u32) -> Option<Vec<String>> {
+    /// many pieces before the feature's step. A step that changes how many there are ends it;
+    /// a join that makes one piece of them leaves the first name for all of it, as SolidCraft
+    /// keeps the name of the first body a join names.
+    fn pieces_of(&mut self, body: u32, number: u32, joins: bool) -> Option<Vec<String>> {
         let pieces = self.body_pieces.remove(&body)?;
         let index = self.m.get(number)?.index?;
         let around = (self.around)(index).ok()?;
-        let count = |solids: &[Solid]| solids.iter().filter(|s| s.solids.len() == pieces.len()).count();
-        let (before, after) = (count(&around.before), count(&around.after));
+        let count =
+            |solids: &[Solid], n: usize| solids.iter().filter(|s| s.solids.len() == n).count();
+        let (before, after) = (
+            count(&around.before, pieces.len()),
+            count(&around.after, pieces.len()),
+        );
         if before == 0 {
             return None;
         }
         if after == before {
             self.body_pieces.insert(body, pieces.clone());
+        } else if joins
+            && after + 1 == before
+            && count(&around.after, 1) == count(&around.before, 1) + 1
+        {
+            self.body_names.insert(body, pieces[0].clone());
+            self.worked_on.insert(body, number);
         }
         Some(pieces)
     }
