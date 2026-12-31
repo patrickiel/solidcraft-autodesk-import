@@ -332,8 +332,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - A new `solid.fillet` without `turn` is `turn: "auto"` (the command list still says mitre); a
     document's fillet without `turn` is built mitred. The script writes `turn: "mitre"` (MAPPING
     "Fillet").
-  - SolidCraft has no full round, but a fillet of both edges of a flat face with the radius that
-    touches the sides too is one: accepted as one fillet and as two, one cylinder, the face gone
+  - A fillet of both edges of a flat face with the radius that
+    touches the sides too is a full round: accepted as one fillet and as two, one cylinder, the face gone
     (own bars, volumes as calculated: sides at right angles, 135° both, one of each). The flat
     end of a wall between two cylinders of one axis takes it as well (two half rings).
   - **The other kinds of a fillet** stand in a document's `style`, beside `radius`: `{"type":
@@ -344,7 +344,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     There is no tangency weight: on an edge of 90°, 10 mm, `constant`, `curvature` and `two_distance`
     10/10 all take off 0.2146018 · R², the circle's (the same on 0.72.1).
   - `type: full_round` (0.72.1) takes three flat faces in order, the outer two parallel; no
-    cylinder and no slanted side.
+    cylinder and no slanted side. It has no radius of its own and is saved with its three `faces`.
+  - `between_faces` and `faces` of `solid.fillet` (0.72.1) only choose edges: the ones two adjacent
+    faces share, saved as `edges` with `tangent_chain: false`, or the border of each face, saved as
+    `faces`. They build and refuse what the edges do (docs/fusion/REFUSALS.md "Asked for by its faces").
   - A `variable` fillet of all edges of a closed tangent loop fails. The straight edges of a slot's outline
     first (constant, `tangent_chain: false`) and then one `variable` fillet for each arc
     builds; the arcs first and then the lines fails (`trim_leaks`).
@@ -1050,6 +1053,22 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 ### Limits and `evaluate`
 
+- **A refused blend costs up to 30 s, and every later one again.** SolidCraft names "the largest
+  distance that fits" by building the blend at size after size, for up to 30 s of the clock
+  (`largest_that_fits`, its `crates/kernel/src/blend.rs`), and a design opened whole goes on past a
+  refused feature to the next: `[a]_Z_Carriage_Rear` of `z_carriage_rear.f3d` 0.6 s to its first refusal,
+  27 s with Chamfer2 after it. To stop there takes one command at a time:
+  - `solidcraft-cli run` does not: a feature that fails is no failed step, the script goes on.
+  - `solidcraft-cli mcp --headless --in FILE` does (JSON-RPC lines on stdin and stdout, `tools/call`
+    of `call_command` with `id` and `params`), and so do `evaluate`'s calls. A design written with
+    `"marker": 1` opens in 0.1 s, `timeline.roll_to {"position": n}` builds what is between, and all
+    steps together take as long as the whole. `mcp` refuses a parameter it does not know, which
+    `run` lets pass (`document.inspect` with `sketches`).
+  - Not when a feature makes a body and has no `body_names`: the design is then built whole as it
+    opens, whatever its marker (`Session::pin_rolled_back_body_names`), and the steps come on top
+    (`Adjust_screw.f3d`: opened after 800 s, then the same again).
+  - The words of a refusal can differ between two runs of one design ("(failing edge: pick #9/16 at
+    ...)" there or not, `front_idler.f3d`, also with one build of the importer): compare reports of two builds without them.
 - **The manifest's limits** (`/usr/share/doc/solidcraft/README.md` "User resource ceilings").
   SolidCraft 0.54 does not enforce them for an importer ("SolidCraft 0.54.1 against 0.52.0"),
   and the plugin sets itself none; `plugin check` and Install still judge the manifest by them:
@@ -1202,8 +1221,8 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
   INCOMPLETE for that. The same on 0.72.1 and 0.76.0; reported as #43651 and #43650.
 - **A refusal costs an opening because `solidcraft-cli run` stops at it.** In one session of
   `solidcraft-cli mcp --headless --in FILE` a refused command leaves the design open and the
-  next ones are answered (391 constraints asked, 11 refused, one opening). Not used: the check's
-  host runs one script for each opening. It is the way to the constraints still "not asked"
+  next ones are answered (391 constraints asked, 11 refused, one opening). Not used for
+  Inventor, whose host runs one script for each opening (Fusion's does: "Limits and `evaluate`"). It is the way to the constraints still "not asked"
   after a refusal: `472-IRTRACC Fixture Assy-Setup 1` (165, one refused "no cylindrical face
   there"), `474-6500-1 FOR DERIVE` (17), `THOR M NTF Complete Assembly` (209),
   `Combined_imaging` (444).

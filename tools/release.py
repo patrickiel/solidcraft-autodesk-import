@@ -62,8 +62,8 @@ LATE = {"parts exact": (("new_timeouts",), lambda t: t.get("before") == "EXACT")
         "assemblies exact": (("assemblies", "new_timeouts"), lambda t: t.get("before") == "ASSEMBLY EXACT")}
 RUNS = r"(^|/)tools/(check|corpus)\.py$"         # a corpus run
 # all that call SolidCraft (each imports tools/scdata.py)
-CALLS = (r"(^|/)tools/(assembly_constraints|assembly_occ|check|check_assembly|check_fusion|corpus|depart|fusion_depart"
-         r"|run_tests|starter)\.py$")
+CALLS = (r"(^|/)tools/(assembly_constraints|assembly_occ|check|check_assembly|check_fusion|corpus|depart|fusion_blend_forms"
+         r"|fusion_depart|run_tests|starter)\.py$")
 # SolidCraft's own releases (GitHub); `fetch` takes the Linux package of one
 SOLIDCRAFT = "tangency-labs/solidcraft"
 COPIES = str(scdata.COPIES)

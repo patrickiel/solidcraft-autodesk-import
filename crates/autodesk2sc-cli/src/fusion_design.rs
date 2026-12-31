@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use fusion_core::import;
-use fusion_core::selfcheck::{self, Listed, Route};
+use fusion_core::selfcheck::{self, Listed, Route, Stepped};
 use inventor_core::oracle::Measure;
 use serde_json::{json, Value};
 
@@ -60,6 +60,30 @@ struct CliHost<'a> {
     folder: &'a Path,
     cache: Option<&'a Path>,
     seconds: f64,
+    refused: selfcheck::Refused,
+    /// The history a feature was refused in last, by its design's text, still open there: asked
+    /// whole, when no way to ask again builds, it is not built again up to that feature. A
+    /// larger design ends it, for the memory both would take.
+    open: Option<(Vec<u8>, Session)>,
+}
+
+/// The design in `marked` without the marker behind its first feature, its last key.
+fn unmarked(marked: &[u8]) -> Option<Vec<u8>> {
+    Some([marked.strip_suffix(br#","marker":1}"#)?, b"}"].concat())
+}
+
+/// The answer to a look ([`look_once`]) at the design `session` stopped in, built to its end.
+fn looked_on(mut session: Session) -> Option<(Value, bool)> {
+    let commands = [("timeline.roll_to", json!({})), ("document.inspect", json!({ "bodies": false })), ("inspect.measure", json!({}))];
+    let replies: Option<Vec<Value>> = commands.into_iter().map(|(id, params)| session.command(id, params)).collect();
+    let ended = session.close();
+    let answer = replies.filter(|r| r[2]["bodies"].is_array()).map(|mut r| looked(r.split_off(1)))?;
+    // opened by a script, a design with refused features is an error that lists them
+    let refused = |f: &Value| Some(format!("{}: {}", f["name"].as_str()?, f["error"].as_str().filter(|e| !e.is_empty())?));
+    let refused: Vec<String> = answer["reply"]["timeline"].as_array()?.iter().filter_map(refused).collect();
+    let text = refused.join("\n");
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    Some((if lines.is_empty() { answer } else { json!({ "error": lines.join("; ") }) }, ended))
 }
 
 /// The file the bodies' design is staged in.
@@ -105,17 +129,130 @@ fn look_once(folder: &Path, input: &str) -> (Value, bool) {
         { "command": "document.inspect", "params": { "bodies": false, "sketches": false } },
         { "command": "inspect.measure", "params": {} },
     ]);
-    let (replies, ran) = answers(folder, input, &commands);
-    let mut r = match replies {
-        Ok(r) if r[0].get("timeline").is_some() => r,
-        Ok(_) => return (json!({ "error": "SolidCraft gives no timeline" }), ran),
-        Err(e) => return (e, ran),
-    };
+    match answers(folder, input, &commands) {
+        (Ok(r), ran) => (looked(r), ran),
+        (Err(e), ran) => (e, ran),
+    }
+}
+
+/// The answer to a look from the replies of `document.inspect` and `inspect.measure`.
+fn looked(mut r: Vec<Value>) -> Value {
+    if r[0].get("timeline").is_none() {
+        return json!({ "error": "SolidCraft gives no timeline" });
+    }
     selfcheck::all_words(&mut r[0]);
-    (
-        json!({ "reply": { "timeline": r[0]["timeline"].take(), "parameters": r[0]["parameters"].take(), "bodies": r[1]["bodies"].take(), "repair": r[0]["repair"].take() } }),
-        ran,
-    )
+    json!({ "reply": { "timeline": r[0]["timeline"].take(), "parameters": r[0]["parameters"].take(), "bodies": r[1]["bodies"].take(), "repair": r[0]["repair"].take() } })
+}
+
+/// `solidcraft-cli mcp` with a design open: one command after another, each answered before the
+/// next is chosen. A script (`run`) goes on past a feature that fails, to its last step.
+struct Session {
+    child: std::process::Child,
+    replies: std::io::Lines<std::io::BufReader<std::process::ChildStdout>>,
+    asked: u64,
+}
+
+impl Session {
+    fn open(folder: &Path, input: &str) -> Option<Session> {
+        use std::process::Stdio;
+        let mut child = Command::new(crate::CLI)
+            .current_dir(folder)
+            .args(["mcp", "--headless", "--in", input])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let replies = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take()?));
+        let mut session = Session { child, replies, asked: 0 };
+        let hello = json!({ "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "autodesk2sc", "version": env!("CARGO_PKG_VERSION") } });
+        session.request("initialize", hello)?;
+        session.say(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized", "params": {} }))?;
+        Some(session)
+    }
+
+    fn say(&mut self, message: &Value) -> Option<()> {
+        let to = self.child.stdin.as_mut()?;
+        writeln!(to, "{message}").and_then(|()| to.flush()).ok()
+    }
+
+    /// The result of `method`; `None` when it is refused or the session ended.
+    fn request(&mut self, method: &str, params: Value) -> Option<Value> {
+        self.asked += 1;
+        self.say(&json!({ "jsonrpc": "2.0", "id": self.asked, "method": method, "params": params }))?;
+        loop {
+            let mut reply: Value = serde_json::from_str(&self.replies.next()?.ok()?).ok()?;
+            if reply["id"] == self.asked {
+                return Some(reply["result"].take()).filter(|r| !r.is_null());
+            }
+        }
+    }
+
+    /// The reply of the engine's command `id`.
+    fn command(&mut self, id: &str, params: Value) -> Option<Value> {
+        let result = self.request("tools/call", json!({ "name": "call_command", "arguments": { "id": id, "params": params } }))?;
+        if result["isError"] == true {
+            return None;
+        }
+        serde_json::from_str(result["content"][0]["text"].as_str()?).ok()
+    }
+
+    /// Whether the program ended of itself.
+    fn close(mut self) -> bool {
+        self.end()
+    }
+
+    fn end(&mut self) -> bool {
+        drop(self.child.stdin.take());
+        self.child.wait().is_ok_and(|status| {
+            crate::not_ended_by_a_signal(status);
+            true
+        })
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// [`look_once`] at a design of `features` features whose marker is behind its first, built step
+/// by step: `{"silent": ..., "reply" or "error": ...}`. `None`: the session broke off. One that
+/// stopped at a refusal is left in `open`.
+fn stepped_once(folder: &Path, input: &str, features: usize, silent: usize, open: &mut Option<Session>) -> Option<(Value, bool)> {
+    let mut session = Session::open(folder, input)?;
+    let broke = || String::from("the session broke off");
+    let stepped = selfcheck::steps(
+        &mut session,
+        features,
+        silent,
+        |session, to| {
+            // the design is opened at its first feature
+            if to != Some(1) {
+                session.command("timeline.roll_to", to.map_or(json!({}), |k| json!({ "position": k }))).ok_or_else(broke)?;
+            }
+            // an unknown key, as `sketches` is to it, is refused here
+            session.command("document.inspect", json!({ "bodies": false })).ok_or_else(broke)
+        },
+        |session, reply| Ok(looked(vec![reply, session.command("inspect.measure", json!({})).unwrap_or_default()])),
+        |reply| Err(selfcheck::first_refusal(&reply).unwrap_or_default()),
+    );
+    let refused = matches!(&stepped, Ok(Stepped::Silent(Err(_)) | Stepped::NotSilent(Err(_))));
+    let ended = if refused {
+        *open = Some(session);
+        true
+    } else {
+        session.close()
+    };
+    let (silent, reply) = match stepped.ok()? {
+        Stepped::Silent(reply) => (true, reply),
+        Stepped::NotSilent(reply) => (false, reply.map(|reply| json!({ "reply": { "timeline": reply["timeline"] } }))),
+    };
+    let mut answer = reply.unwrap_or_else(|why| json!({ "error": why }));
+    answer["silent"] = json!(silent);
+    // a design that is not measured is asked whole
+    (answer["error"].is_string() || !silent || answer["reply"]["bodies"].is_array()).then_some((answer, ended))
 }
 
 /// What `command` lists under `key` for each body of the design `input` in `folder`:
@@ -214,8 +351,12 @@ impl selfcheck::Host for CliHost<'_> {
         std::fs::write(self.folder.join(STAGED), &bytes).map_err(|e| format!("{STAGED}: {e}"))?;
         let folder = self.folder;
         let started = Instant::now();
+        let mut open = None;
+        if self.open.as_ref().is_some_and(|(design, _)| *design == bytes || bytes.len() > 2 * design.len()) {
+            open = self.open.take().filter(|(design, _)| *design == bytes);
+        }
         let mut answer = asked(self.cache, folder, "fusion bodies look", &bytes, || {
-            look_once(folder, STAGED)
+            open.and_then(|(_, session)| looked_on(session)).unwrap_or_else(|| look_once(folder, STAGED))
         });
         if words_missing(&answer) {
             answer = asked(self.cache, folder, "fusion bodies look, all defects", &bytes, || {
@@ -228,6 +369,39 @@ impl selfcheck::Host for CliHost<'_> {
             Some(e) => Err(e.to_string()),
             None => Ok(answer["reply"].take()),
         }
+    }
+
+    fn stepped(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, features: usize, silent: usize) -> Option<Stepped> {
+        let mut bytes = Vec::new();
+        design(&mut bytes).ok()?;
+        let folder = self.folder;
+        std::fs::write(folder.join(STAGED), &bytes).ok()?;
+        let started = Instant::now();
+        let mut stepped = true;
+        let mut open = None;
+        let mut answer = asked(self.cache, folder, &format!("fusion bodies look, stepped, {silent} silent"), &bytes, || {
+            stepped_once(folder, STAGED, features, silent, &mut open).unwrap_or_else(|| {
+                stepped = false;
+                (Value::Null, false)
+            })
+        });
+        if let (0, Some(session)) = (silent, open) {
+            self.open = unmarked(&bytes).map(|design| (design, session));
+        }
+        self.seconds += started.elapsed().as_secs_f64();
+        let _ = std::fs::remove_file(folder.join(STAGED));
+        // a session that broke off says nothing: the design is opened whole
+        stepped.then(|| {
+            let reply = match answer["error"].as_str() {
+                Some(e) => Err(e.to_string()),
+                None => Ok(answer["reply"].take()),
+            };
+            if answer["silent"] == true { Stepped::Silent(reply) } else { Stepped::NotSilent(reply) }
+        })
+    }
+
+    fn refused(&mut self) -> Option<&mut selfcheck::Refused> {
+        Some(&mut self.refused)
     }
 
     fn edges(
@@ -273,6 +447,8 @@ pub fn as_plugin(args: &Args) -> Result<u8, String> {
         folder: &args.outdir,
         cache: args.cache.as_deref(),
         seconds: 0.0,
+        refused: Default::default(),
+        open: None,
     };
     let started = Instant::now();
     let given = selfcheck::import(
@@ -461,6 +637,8 @@ pub fn design(args: &Args) -> Result<u8, String> {
         folder: &args.outdir,
         cache: args.cache.as_deref(),
         seconds: 0.0,
+        refused: Default::default(),
+        open: None,
     };
     let host: Option<&mut dyn selfcheck::Host> = if args.no_run { None } else { Some(&mut host) };
     let keep = args.keep_history;
