@@ -1539,6 +1539,17 @@ pub enum PatternKind {
         /// The copies stand on both sides of the original, as in a [`PatternRow`].
         centred: bool,
     },
+    /// Copies along the curves `path` of the sketch `sketch`, the original at the first one's
+    /// start.
+    Path {
+        sketch: String,
+        path: Vec<String>,
+        count: String,
+        /// From one copy to the next, along the path.
+        spacing: String,
+        /// The copies turn with the path.
+        turned: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]

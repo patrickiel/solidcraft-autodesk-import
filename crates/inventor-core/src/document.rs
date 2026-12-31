@@ -1181,6 +1181,26 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                         }
                         o
                     }
+                    PatternKind::Path {
+                        sketch,
+                        path,
+                        count,
+                        spacing,
+                        turned,
+                    } => {
+                        let mut o = object(json!({
+                            "type": "path",
+                            "path_sketch": ids.get(sketch.as_str()).copied().unwrap_or(0),
+                            "path": path,
+                            "count": count,
+                            "spacing": spacing,
+                            "follow_frame": true,
+                        }));
+                        if *turned {
+                            o.insert("orient".into(), json!(true));
+                        }
+                        o
+                    }
                     PatternKind::Circular {
                         origin,
                         direction,
@@ -1435,7 +1455,8 @@ pub fn used_sketches(features: &[Value]) -> std::collections::HashSet<u64> {
     let mut used = std::collections::HashSet::new();
     for f in features.iter().filter(|f| f["type"] != "sketch") {
         let sections = f["sections"].as_array().into_iter().flatten();
-        let named = [&f["sketch"], &f["path_sketch"], &f["points"]["sketch"]];
+        let named =
+            [&f["sketch"], &f["path_sketch"], &f["points"]["sketch"], &f["pattern"]["path_sketch"]];
         used.extend(
             named
                 .into_iter()
@@ -1527,6 +1548,9 @@ pub fn rebase(features: &mut [Value], by: i64, component: u64) {
             if let Some(v) = f.get_mut(key).filter(|v| v.is_u64()) {
                 moved(v);
             }
+        }
+        if let Some(v) = f.get_mut("pattern").and_then(|p| p.get_mut("path_sketch")) {
+            moved(v);
         }
         for section in f
             .get_mut("sections")

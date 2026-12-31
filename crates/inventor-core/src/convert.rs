@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use autodesk_core::names::RESERVED_NAMES;
-use crate::brep::{self, Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
+use crate::brep::{self, Around, Curve, Face, FaceName, GivenEdge, IdEdge, LoneEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
 use crate::drill::{self, Bodies, Start};
 use crate::drawn as redraw;
@@ -825,6 +825,206 @@ fn middle_of_profile(outer: &[Vec<V2>], frame: &Frame, origin: V3, up: V3) -> Op
 
 /// Where a copy of a pattern or a mirror has a point of the original.
 type Copied = Box<dyn Fn(V3) -> V3>;
+
+/// The path of a pattern as its copies follow it from the original (mm, in the part).
+struct PatternWay {
+    edges: Vec<LoneEdge>,
+    /// Where it sets out to.
+    tangent: V3,
+    length: f64,
+    closed: bool,
+}
+
+impl PatternWay {
+    fn new(path: &n::PatternPath, reversed: bool) -> R<PatternWay> {
+        let ten = |p: V3| mul(p, 10.0);
+        let mut edges: Vec<LoneEdge> = Vec::new();
+        for curve in &path.curves {
+            edges.push(match *curve {
+                n::PathCurve::Line { start, vector } => LoneEdge {
+                    curve: Curve::Line {
+                        origin: ten(start),
+                        direction: unit(vector)?,
+                    },
+                    range: None,
+                    ends: (ten(start), ten(add(start, vector))),
+                },
+                n::PathCurve::Arc {
+                    centre,
+                    axis,
+                    x,
+                    radius,
+                    range,
+                } => {
+                    let y = cross(axis, x);
+                    let at = |t: f64| {
+                        let r = add(mul(x, radius * t.cos()), mul(y, radius * t.sin()));
+                        ten(add(centre, r))
+                    };
+                    LoneEdge {
+                        curve: Curve::Ellipse {
+                            centre: ten(centre),
+                            normal: axis,
+                            major: x,
+                            radius: 10.0 * radius,
+                            ratio: 1.0,
+                        },
+                        range: Some(range),
+                        ends: (at(range.0), at(range.1)),
+                    }
+                }
+            });
+        }
+        if reversed {
+            edges = edges.iter().rev().map(turned_round).collect();
+        }
+        let strange = "its path is not one chain of curves from where its copies start";
+        if edges.windows(2).any(|p| !near(p[0].ends.1, p[1].ends.0, NEAR_PATH)) {
+            return Err(strange.into());
+        }
+        let closed = match (edges.first(), edges.last()) {
+            (Some(a), Some(z)) => near(z.ends.1, a.ends.0, NEAR_PATH),
+            _ => return Err(strange.into()),
+        };
+        // from the start point on: on a closed path that may be in the middle of a line
+        let start = ten(path.start);
+        if !near(edges[0].ends.0, start, NEAR_PATH) {
+            let on = edges.iter().position(|e| {
+                let (a, z) = e.ends;
+                let way = sub(z, a);
+                let t = dot(sub(start, a), way) / dot(way, way);
+                matches!(e.curve, Curve::Line { .. })
+                    && (0.0..1.0).contains(&t)
+                    && near(add(a, mul(way, t)), start, NEAR_PATH)
+            });
+            let at = on.filter(|_| closed).ok_or(strange)?;
+            edges.rotate_left(at);
+            let mut rest = edges[0].clone();
+            rest.ends.1 = start;
+            edges[0].ends.0 = start;
+            if !near(rest.ends.0, start, NEAR_PATH) {
+                edges.push(rest);
+            }
+        }
+        let tangent = station(&edges, 0.0).1;
+        Ok(PatternWay {
+            tangent,
+            length: edges.iter().map(length_of).sum(),
+            closed,
+            edges,
+        })
+    }
+
+    /// Whether it leaves the straight line it starts with before `distance`.
+    fn bends_before(&self, distance: f64) -> bool {
+        match self.edges.as_slice() {
+            [one] => !matches!(one.curve, Curve::Line { .. }),
+            [first, ..] => {
+                !matches!(first.curve, Curve::Line { .. })
+                    || distance > length_of(first) + NEAR_PATH
+            }
+            [] => false,
+        }
+    }
+
+    /// Where the pattern takes a point of the original `distance` along the path.
+    fn carried(&self, distance: f64, turned: bool) -> Copied {
+        let ((p, s), (q, t)) = (station(&self.edges, 0.0), station(&self.edges, distance));
+        let axis = cross(s, t);
+        let sine = dot(axis, axis).sqrt();
+        // half a turn about the normal of the path's plane
+        let axis = match (geom::unit(axis), crate::closed::plane_of_a_path(&self.edges)) {
+            (Some(a), _) => a,
+            (None, Some(frame)) => frame.normal,
+            (None, None) => [0.0; 3],
+        };
+        let cosine = dot(s, t);
+        Box::new(move |x| {
+            let r = sub(x, p);
+            if !turned {
+                return add(q, r);
+            }
+            let along = mul(axis, dot(r, axis));
+            let (u, v) = (sub(r, along), cross(axis, r));
+            add(q, add(along, add(mul(u, cosine), mul(v, sine))))
+        })
+    }
+
+    /// It drawn as the sketch `name`, and the ids of its curves in their order.
+    fn sketch(&self, name: &str) -> R<(Sketch, Vec<String>)> {
+        let frame = crate::closed::plane_of_a_path(&self.edges)
+            .ok_or("its path does not lie in one plane")?;
+        let made = crate::closed::curves(&self.edges, &frame, |_| {
+            Err("its path has a spline".to_string())
+        })?;
+        let ids = made.pieces.into_iter().map(|(id, _)| id).collect();
+        let sketch = Sketch {
+            name: name.to_string(),
+            plane: SketchPlane::Free,
+            frame,
+            items: made.items,
+            wires: Vec::new(),
+            shown: Some(false),
+        };
+        Ok((sketch, ids))
+    }
+}
+
+/// How far apart (mm) two curves of a pattern's path may meet.
+const NEAR_PATH: f64 = 1e-4;
+
+fn turned_round(e: &LoneEdge) -> LoneEdge {
+    let mut e = e.clone();
+    e.ends = (e.ends.1, e.ends.0);
+    e.range = e.range.map(|(a, z)| (z, a));
+    if let Curve::Line { direction, .. } = &mut e.curve {
+        *direction = mul(*direction, -1.0);
+    }
+    e
+}
+
+fn length_of(e: &LoneEdge) -> f64 {
+    match (&e.curve, e.range) {
+        (Curve::Ellipse { radius, .. }, Some((a, z))) => radius * (z - a).abs(),
+        _ => {
+            let d = sub(e.ends.1, e.ends.0);
+            dot(d, d).sqrt()
+        }
+    }
+}
+
+/// The point `distance` (mm) along `edges` and the way they run there; past the end on along
+/// the last one.
+fn station(edges: &[LoneEdge], mut distance: f64) -> (V3, V3) {
+    for (i, e) in edges.iter().enumerate() {
+        let long = length_of(e);
+        if distance > long && i + 1 < edges.len() {
+            distance -= long;
+            continue;
+        }
+        if let (
+            Curve::Ellipse {
+                centre,
+                normal,
+                major,
+                radius,
+                ..
+            },
+            Some((a, z)),
+        ) = (&e.curve, e.range)
+        {
+            let sign = (z - a).signum();
+            let t = a + sign * distance / radius;
+            let y = cross(*normal, *major);
+            let out = add(mul(*major, t.cos()), mul(y, t.sin()));
+            return (add(*centre, mul(out, *radius)), mul(cross(*normal, out), sign));
+        }
+        let way = sub(e.ends.1, e.ends.0);
+        let way = mul(way, 1.0 / long.max(f64::MIN_POSITIVE));
+        return (add(e.ends.0, mul(way, distance)), way);
+    }
+    ([0.0; 3], [0.0; 3])
+}
 
 /// Points of the region of the cut `b` with the point `pick` in it: that one first, then one
 /// just inside each corner of its outline, then a grid over it.
@@ -11966,7 +12166,7 @@ impl<'a> Converter<'a> {
                         PatternKind::Rectangular { first, second } => {
                             std::iter::once(first).chain(second).map(|r| r.direction).collect()
                         }
-                        PatternKind::Circular { .. } => {
+                        PatternKind::Circular { .. } | PatternKind::Path { .. } => {
                             return Err(why("its copies are turned about an axis".into()))
                         }
                     };
@@ -15409,7 +15609,9 @@ impl<'a> Converter<'a> {
             }
         } else {
             let Some(k) = (0..tail.len()).find(|&i| {
-                type_at(i) == Some(n::INT_PARAMETER) && type_at(i + 2) == Some(n::PARAMETER)
+                type_at(i) == Some(n::INT_PARAMETER)
+                    && (type_at(i + 2) == Some(n::PARAMETER)
+                        || type_at(i + 4) == Some(n::PATTERN_PATH))
             }) else {
                 return Err("its counts and spacings were not found".into());
             };
@@ -15417,6 +15619,8 @@ impl<'a> Converter<'a> {
                 return Err("it is shorter than a pattern".into());
             }
             let mut rows = Vec::new();
+            // the pattern along a path with bends
+            let mut bent = None;
             let mut offsets = vec![[0.0; 3]];
             let mut all = vec![[0.0; 3]];
             for d in 0..2 {
@@ -15426,15 +15630,30 @@ impl<'a> Converter<'a> {
                 }
                 let (copies, count, loose) = count(tail[k + d])?;
                 unlinked.extend(loose);
-                let (value, spacing) = measure(tail[k + 2 + d], Quantity::Length, "spacing")?;
+                let at = tail[k + 4 + d];
+                let path = match m.pattern_path(at) {
+                    Some(path) => {
+                        let reversed = flag(path.reversed)? == Some(true);
+                        Some(PatternWay::new(&path, reversed)?)
+                    }
+                    None => None,
+                };
+                // the copies share out the whole path: the pattern has no spacing then
+                let whole = flag(tail.get(k + 8 + d).copied().unwrap_or(0))? == Some(true);
+                let (value, spacing) = match (&path, whole) {
+                    (Some(path), true) => {
+                        (path.length / 10.0, format!("{} mm", num(path.length)))
+                    }
+                    _ => measure(tail[k + 2 + d], Quantity::Length, "spacing")?,
+                };
                 // a row of one copies nothing, and SolidCraft takes none without a spacing
                 if copies == 1 && value <= 0.0 {
                     counted &= d == 1;
                     single.push(d + 1);
                     continue;
                 }
-                let at = tail[k + 4 + d];
                 let vector = match m.get(at).map(|r| &r.body) {
+                    _ if path.is_some() => path.as_ref().map_or([0.0; 3], |p| p.tangent),
                     Some(Body::EdgeDirection { reversed, vector }) => match flag(*reversed)? {
                         Some(true) => mul(*vector, -1.0),
                         _ => *vector,
@@ -15461,8 +15680,11 @@ impl<'a> Converter<'a> {
                     .map(|&r| flag(r));
                 let extent = flags.next().transpose()?.flatten().unwrap_or(false);
                 let mut centred = false;
+                let mut turned = false;
                 for (j, other) in flags.enumerate() {
                     match (j, other? == Some(true)) {
+                        (0, _) if path.is_some() => {}
+                        (1, set) if path.is_some() => turned = set,
                         (2, set) => centred = set,
                         (_, true) => return Err("it has a setting that is not understood".into()),
                         _ => {}
@@ -15474,7 +15696,10 @@ impl<'a> Converter<'a> {
                     ));
                 }
                 // the parameter is the whole length of the row: divide it among the gaps
-                let (step, spacing) = if extent && copies > 1 {
+                let around = whole && path.as_ref().is_some_and(|p| p.closed);
+                let (step, spacing) = if around {
+                    (value / f64::from(copies), format!("{spacing} / ({count})"))
+                } else if (extent || whole) && copies > 1 {
                     (
                         value / (f64::from(copies) - 1.0),
                         format!("{spacing} / ({count} - 1)"),
@@ -15484,6 +15709,32 @@ impl<'a> Converter<'a> {
                 };
                 places[d] = copies;
                 counted &= !centred;
+                let last = 10.0 * step * place(copies - 1, centred);
+                if let Some(path) = path.filter(|p| p.bends_before(last)) {
+                    if d > 0 || tail[k + 1] != 0 || centred {
+                        return Err("it has a path with bends beside another direction, or \
+                                    copies on both sides along it"
+                            .into());
+                    }
+                    let mark = format!("{name}_path");
+                    let (sketch, ids) = path.sketch(&mark)?;
+                    for i in 1..copies.min(720) {
+                        let to = path.carried(10.0 * step * f64::from(i), turned);
+                        reach.extend(repeated.iter().map(|&p| to(p)));
+                        copied.push(to);
+                    }
+                    bent = Some((
+                        sketch,
+                        PatternKind::Path {
+                            sketch: mark,
+                            path: ids,
+                            count,
+                            spacing,
+                            turned,
+                        },
+                    ));
+                    break;
+                }
                 // the outermost copies: the last, and with copies on both sides the one before it
                 let far = |i: u32| mul(direction, 10.0 * step * place(i, centred));
                 let ends = [far(copies - 1), far(copies.saturating_sub(2))];
@@ -15509,12 +15760,26 @@ impl<'a> Converter<'a> {
                 copied.push(Box::new(move |p| add(p, o)));
             }
             let mut rows = rows.into_iter();
-            let Some(first) = rows.next() else {
-                return Err("it has no direction".into());
-            };
-            PatternKind::Rectangular {
-                first,
-                second: rows.next(),
+            match (bent, rows.next()) {
+                (Some((sketch, kind)), _) => {
+                    self.lose(
+                        "degraded",
+                        name,
+                        format!(
+                            "the path of {name} is drawn as the sketch {}, where it stands in \
+                             the part, and does not follow the sketch it comes from",
+                            sketch.name
+                        ),
+                        "pattern-path",
+                    );
+                    self.out.steps.push(Step::Sketch(sketch));
+                    kind
+                }
+                (None, Some(first)) => PatternKind::Rectangular {
+                    first,
+                    second: rows.next(),
+                },
+                (None, None) => return Err("it has no direction".into()),
             }
         };
         let skip: Option<Vec<LeftOut>> = left_out
@@ -17439,6 +17704,47 @@ mod tests {
     }
 
     use super::*;
+
+    /// A belt round two wheels of radius 1 cm, 4 cm apart, that starts in the middle of a line.
+    #[test]
+    fn a_pattern_follows_its_path_from_its_start_point() {
+        let arc = |x: f64, from: f64| n::PathCurve::Arc {
+            centre: [x, 0.0, 0.0],
+            axis: [0.0, 0.0, 1.0],
+            x: [1.0, 0.0, 0.0],
+            radius: 1.0,
+            range: (from, from + PI),
+        };
+        let line = |x: f64, y: f64, v: f64| n::PathCurve::Line {
+            start: [x, y, 0.0],
+            vector: [v, 0.0, 0.0],
+        };
+        let path = n::PatternPath {
+            reversed: 0,
+            curves: vec![
+                arc(4.0, -PI / 2.0),
+                line(4.0, 1.0, -4.0),
+                arc(0.0, PI / 2.0),
+                line(0.0, -1.0, 4.0),
+            ],
+            start: [2.0, -1.0, 0.0],
+        };
+        let belt = PatternWay::new(&path, false).unwrap();
+        assert!(belt.closed && !belt.bends_before(20.0) && belt.bends_before(20.1));
+        assert!((belt.length - (80.0 + TAU * 10.0)).abs() < 1e-9);
+        let half = belt.carried(belt.length / 2.0, true);
+        assert!(near(half([20.0, -13.0, 5.0]), [20.0, 13.0, 5.0], 1e-9));
+        let quarter = belt.carried(20.0 + 5.0 * PI, true);
+        assert!(near(quarter([20.0, -13.0, 0.0]), [53.0, 0.0, 0.0], 1e-9));
+        let moved = belt.carried(belt.length / 2.0, false);
+        assert!(near(moved([20.0, -13.0, 5.0]), [20.0, 7.0, 5.0], 1e-9));
+        assert_eq!(belt.sketch("path").unwrap().1, ["l1", "a1", "l2", "a2", "l3"]);
+
+        let back = PatternWay::new(&path, true).unwrap();
+        assert!(near(back.tangent, [-1.0, 0.0, 0.0], 1e-12));
+        let quarter = back.carried(20.0 + 5.0 * PI, true);
+        assert!(near(quarter([20.0, -13.0, 0.0]), [-13.0, 0.0, 0.0], 1e-9));
+    }
 
     #[test]
     fn a_region_beside_the_body_cuts_air() {

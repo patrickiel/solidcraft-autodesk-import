@@ -991,6 +991,22 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         }
                         "solid.pattern.rectangular"
                     }
+                    PatternKind::Path {
+                        sketch,
+                        path,
+                        count,
+                        spacing,
+                        turned,
+                    } => {
+                        params.insert("path_sketch".into(), json!(sketch));
+                        params.insert("path".into(), json!(path));
+                        params.insert("count".into(), json!(count));
+                        params.insert("spacing".into(), json!(spacing));
+                        if *turned {
+                            params.insert("orientation".into(), json!("path"));
+                        }
+                        "solid.pattern.path"
+                    }
                     PatternKind::Circular {
                         origin,
                         direction,

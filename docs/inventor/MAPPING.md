@@ -1793,7 +1793,8 @@ starts*, below, says; a revolved cut never.
     the stored one.
 - **No sketch** (a placement by distances from edges, concentric, or on a point) →
   `position` = the origin of the hole's frame and `direction`, plus loss `hole-placement`
-  (degraded): the hole is fixed where it was and no longer follows the edges. SolidCraft's
+  (degraded): the hole is fixed where it was and no longer follows the edges. Several work
+  points (property 25) are as many holes, `NAME`, `NAME_2`, ... SolidCraft's
   command wants that point on a face of a body; a design document needs none. When the command
   refuses it ("`position` ... is not on a face of a body": the centre is in a bore made
   before), the script route drills the hole at the point of a sketch made for it, `NAME centre`,
@@ -2198,7 +2199,16 @@ split in a pattern (`3inch OmniWheel.ipt`).
   vector of the direction node (turned round when an edge direction is `reversed`). `spacing`
   is the spacing parameter; when the file gives the whole length of the row instead, the
   expression `length / (count - 1)`. A negative spacing turns `dir` round and is written `-NAME`.
-  A direction with a count of 1 and no positive spacing copies nothing and SolidCraft refuses it: it is
+  A path (`a5977baa`) whose copies all stand on the line it starts with is such a direction too.
+- Along a path with bends → `solid.pattern.path {features, path_sketch, path: [curve ids],
+  count, spacing, orientation?: "path", name}`; in the document `"pattern": {"type": "path",
+  "path_sketch", "path", "count", "spacing", "orient"?, "follow_frame": true}`. The path is drawn
+  as the hidden sketch `NAME_path` from the curves the pattern stores, beginning at the start
+  point (a line of a closed path is cut in two there), loss `pattern-path` (degraded: it does
+  not follow the sketch it comes from). Copies that share out the whole path: `length / count`
+  on a closed one, `length / (count - 1)` on an open one. A second direction beside it, or
+  copies on both sides, is refused.
+- A direction with a count of 1 and no positive spacing copies nothing and SolidCraft refuses it: it is
   left out, loss `pattern-count` (degraded).
 - Circular → `solid.pattern.circular {features, axis: {origin, dir}, count, angle?,
   reversed?, name}`; in the document `"pattern": {"type": "circular", "origin", "axis",

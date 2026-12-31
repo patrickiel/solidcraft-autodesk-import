@@ -967,8 +967,21 @@ What the fields mean, from the places of the copies in the stored solid (a face 
 k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
 
 - A direction is a `ce52df40` (the copies run along its vector: 19 of 19) or an `a244457b`
-  (along `vector`, against it when `reversed` is set: 42 of 42). One pattern has a direction
-  of type `d2d440c0`, not read.
+  (along `vector`, against it when `reversed` is set: 42 of 42), or an `a5977baa` (a path,
+  below). One pattern has a direction of type `d2d440c0`, not read
+  (`winding_staircase.ipt`: a helix, with a reference to a `603428ae`).
+- **A path as direction, `a5977baa`** (found 2026-12-31; 9 parts): header A, u32 (from 2018 on
+  one u32 more), reference to the boolean *reversed*, reference to the work point `ce52df3e`
+  the original stands at, u32 count, then for each curve u16 0, u32 kind and its numbers (f64,
+  cm): kind 0x17, a line: start, vector to its end; kind 0x0b, an arc: centre, axis, x
+  direction (unit vectors), radius, start and end angle, counted from x about the axis. After
+  the curves the start point again (3 × f64), u8 1, and a reference to the path's bound
+  `424eb7d7`, as of a sweep's path. The copies follow the curves in their order from the start
+  point, against it when *reversed* (the start point is the path's end then:
+  `GalvanisedStairs.ipt`). On a closed path the start point may lie in the middle of a line
+  (the three timing belts, `HTD 5M-15 Belt 670mm.ipt`). A straight path may be shorter than the
+  row: the copies go on along the line (`GalvanisedStairs.ipt`, 9 steps of 324.05 mm on
+  2902 mm).
 - First boolean of a direction: 0, the parameter is the distance from one copy to the next;
   1, it is the whole length, and the step is value / (count − 1) (13 of 13).
 - **Fourth boolean of a direction** (found 2026-12-25): the copies stand on both sides of the
@@ -978,7 +991,11 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
   Plate.ipt`: 19 × 7 with the second alone, 3 × 2 with the first alone, both exact);
   even counts: `00_96_LED_IR_PCB.ipt`, 8 × 12 with both. 17 of the 34 different parts that
   set it (or the circular one below) rebuild exactly; those left differ by other features.
-- Second and third boolean of a direction: 0 in all but one pattern (`GlassLinedSteelTank.ipt`
+- Second boolean of a direction, along a path: the copies share out the whole path, a closed
+  one in `count` steps; the pattern has no spacing parameter then. Third: the copies turn with
+  the path. Both, and the first, are set in the three timing belts (134, 148 and 122 teeth,
+  exact so); no path with bends has the third clear.
+- Without a path the second and third are 0 in all but one pattern (`GlassLinedSteelTank.ipt`
   `Vertical Bolt spots`: the third; 18 copies and a parameter of 1571 mm, half the rim of a circle of
   radius 500, with an edge as the direction, so probably copies along a path); not read.
 - A hole drawn beside the plate that cuts nothing is not repeated, though a copy of it would
