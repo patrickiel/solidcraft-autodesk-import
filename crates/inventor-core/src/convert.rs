@@ -12831,7 +12831,16 @@ impl<'a> Converter<'a> {
                 &frame,
                 "ends",
             ) {
-                Ok(plane) => plane,
+                // the plane stored for the face can be an old one, on the other side of the
+                // sketch than the walls the extrude made: they decide
+                Ok(plane) => match self.step_end(number, &frame, st.flip, 0, &b.picks) {
+                    Ok(StepEnd::Flat(h)) if extent == Some(7) && h * plane.0 < -1e-6 => (
+                        h,
+                        "a face on the other side of the sketch than the plane stored for it, where its walls end in the file".to_string(),
+                        "that face",
+                    ),
+                    _ => plane,
+                },
                 // the face is not read from the feature: where its walls end in the
                 // file's body (FORMAT.md "What an extrude's step shows")
                 Err(why) if extent == Some(6) && tapered => return Err(why),

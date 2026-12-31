@@ -3325,7 +3325,11 @@ built), 189 are in streams that are not read.
   walls; in the other 43 they stop short of it on faces of the body (24 cuts whose material
   ends before the plane, 19 joins whose walls run into the body before it; 15 of the 43 are
   in parts that rebuild equal). So an extent 7 ends in the plane it names, and a part that
-  still differs does so for another reason.
+  still differs does so for another reason. The exception is a plane that lies on the other
+  side of the sketch than the walls: it is an old one. `Extrusion22` of
+  `30_Cube_Z_Focus_Drylin_manual_slide.ipt` and `40_Light-sheet_Z_mechanism_lifter.ipt`
+  stores the plane x = −22.456 at 18, its sketch lies at x = −7.456 and its walls reach
+  x = +7.544 (the only two of the corpus's 23,320 parts found so).
 - **Extent 7 without a readable plane** (surface that is no plane, 89; nothing at 11, 12
   and 18, 14; face item, 44): of the 89 with a non-planar surface the walls end on one cylinder (41), one cone (10),
   one torus (3) or one sphere (1) of the body, and on several faces in 34.

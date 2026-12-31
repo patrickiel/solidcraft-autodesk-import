@@ -886,6 +886,9 @@ The points are then converted into the frame of the SolidCraft sketch. No region
   cap), and that maker is an extrude carried over with a known length (by distance or by
   these rules, not through all; not symmetric). The cap is where that extrude's range ends:
   kind 12 at its far end, kind 4 at the sketch-side end, as for edges.
+  - Extent 7 with walls that end in one plane on the **other side of the sketch** than the
+    plane stored for it: the walls decide, the stored plane is an old one (FORMAT.md "Extent 7
+    against the plane it names"). The loss `extrude-extent` says so.
   - The point lies in the plane, beside everything the body can reach: along the sketch's
     x direction beyond the running box of the body, the stored solid's box and the profile
     (by a quarter of that span plus 10 mm). A point on the plane inside the body could land
