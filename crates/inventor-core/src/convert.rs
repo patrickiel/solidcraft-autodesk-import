@@ -1092,6 +1092,44 @@ fn polygon_area(poly: &[V2]) -> f64 {
     twice.abs() / 2.0
 }
 
+/// The pieces a stored solid is in for SolidCraft. The file keeps pieces that meet at a point
+/// or along an edge only in one shell (`22.10.2025-31.ipt` `Wyciągnięcie proste1`: three posts,
+/// each on the rim of a hole of its own width); SolidCraft makes each a body of its own. Faces
+/// hang together over an edge that two of them share and no other does.
+fn loose_pieces(solid: &Solid) -> usize {
+    use crate::brep::Loop;
+    fn root(of: &mut [usize], mut i: usize) -> usize {
+        while of[i] != i {
+            of[i] = of[of[i]];
+            i = of[i];
+        }
+        i
+    }
+    let mut of: Vec<usize> = (0..solid.faces.len()).collect();
+    let mut pieces = 0;
+    for shell in &solid.solids {
+        let mut on: HashMap<usize, Vec<usize>> = HashMap::new();
+        for &f in shell {
+            for l in &solid.faces[f].loops {
+                if let Loop::Edges(edges) = l {
+                    for &(e, _) in edges {
+                        on.entry(e).or_default().push(f);
+                    }
+                }
+            }
+        }
+        for faces in on.values() {
+            if let [a, b] = faces[..] {
+                let (a, b) = (root(&mut of, a), root(&mut of, b));
+                of[a] = b;
+            }
+        }
+        let roots: HashSet<usize> = shell.iter().map(|&f| root(&mut of, f)).collect();
+        pieces += roots.len();
+    }
+    pieces
+}
+
 /// Which outer loops of a profile are holes: those whose nearest loop around them is an outline
 /// (an outer loop that is no hole itself), where `walled` says that they left walls.
 fn holes_among(outer: &[Vec<V2>], holes: &[Vec<V2>], walled: impl Fn(usize) -> bool) -> Vec<usize> {
@@ -6585,7 +6623,18 @@ impl<'a> Converter<'a> {
             let named: HashSet<u32> = m
                 .records()
                 .filter_map(|r| match &r.body {
-                    Body::Feature { properties } => self.bodies_named(properties),
+                    Body::Feature { properties } => {
+                        let mut bodies = self.bodies_named(properties).unwrap_or_default();
+                        // (a body brought in whole stands beside those the features name)
+                        if self.kind_of(r) == Some(Kind::Body) {
+                            bodies.extend(
+                                self.body_brought(properties)
+                                    .filter(|&b| m.type_of(b) == Some(n::BODY)),
+                            );
+                        }
+                        Some(bodies)
+                    }
+                    Body::DerivedSolid { body } => Some(vec![*body]),
                     _ => None,
                 })
                 .flatten()
@@ -7318,7 +7367,7 @@ impl<'a> Converter<'a> {
         let Some(index) = self.m.get(number).and_then(|r| r.index) else {
             return false;
         };
-        let pieces = |solids: &[Solid]| solids.iter().map(|s| s.solids.len()).sum::<usize>();
+        let pieces = |solids: &[Solid]| solids.iter().map(loose_pieces).sum::<usize>();
         (self.around)(index).is_ok_and(|a| {
             a.left_out.is_empty()
                 && !a.before.is_empty()
@@ -7362,7 +7411,7 @@ impl<'a> Converter<'a> {
         let Some(index) = self.m.get(number).and_then(|r| r.index) else {
             return false;
         };
-        let pieces = |solids: &[Solid]| solids.iter().map(|s| s.solids.len()).sum::<usize>();
+        let pieces = |solids: &[Solid]| solids.iter().map(loose_pieces).sum::<usize>();
         (self.around)(index).is_ok_and(|a| {
             a.left_out.is_empty() && pieces(&a.after) + n == pieces(&a.before) + 1
         })
@@ -7509,7 +7558,7 @@ impl<'a> Converter<'a> {
     /// none when that cannot be read.
     fn pieces_added(&self, number: u32) -> Option<usize> {
         let index = self.m.get(number).and_then(|r| r.index)?;
-        let pieces = |solids: &[Solid]| solids.iter().map(|s| s.solids.len()).sum::<usize>();
+        let pieces = |solids: &[Solid]| solids.iter().map(loose_pieces).sum::<usize>();
         match (self.around)(index) {
             Ok(a) if a.left_out.is_empty() => {
                 Some((pieces(&a.after) + self.used_up(number)).saturating_sub(pieces(&a.before)))
@@ -7894,6 +7943,13 @@ impl<'a> Converter<'a> {
             stitch_can_be_checked(step.len())?;
         }
         self.brought.insert(index, name.to_string());
+        if let (true, [_], Some(body)) = (
+            self.several_bodies,
+            &solid.solids[..],
+            self.body_brought(properties),
+        ) {
+            self.name_body(body, name);
+        }
         let k = self.out.counts.import;
         self.out.steps.push(Step::Import(Import {
             name: name.to_string(),
@@ -18399,6 +18455,31 @@ mod tests {
         assert!(!unknown_after(&HashSet::from([index]), HashMap::new()));
         let idle = HashMap::from([(index, "why".to_string())]);
         assert!(!unknown_after(&HashSet::new(), idle));
+    }
+
+    /// Faces of one shell that share no edge, or one that four faces meet at, are pieces apart.
+    #[test]
+    fn a_shell_of_faces_apart_is_several_pieces() {
+        use crate::brep::Loop;
+        let face = |edges: &[usize]| Face {
+            surface: 0,
+            forward: true,
+            loops: vec![Loop::Edges(edges.iter().map(|&e| (e, true)).collect())],
+            blends: Vec::new(),
+            made: Vec::new(),
+            matched: Vec::new(),
+        };
+        let of = |faces: Vec<Face>| Solid {
+            solids: vec![(0..faces.len()).collect()],
+            faces,
+            ..Default::default()
+        };
+        let (a, b) = (face(&[0, 1]), face(&[2, 3]));
+        assert_eq!(loose_pieces(&of(vec![a.clone(), a.clone()])), 1);
+        assert_eq!(loose_pieces(&of(vec![a.clone(), a.clone(), b.clone(), b])), 2);
+        let (c, d) = (face(&[0, 1, 4]), face(&[2, 3, 4]));
+        assert_eq!(loose_pieces(&of(vec![c.clone(), c, d.clone(), d])), 2);
+        assert_eq!(loose_pieces(&of(vec![a, face(&[0, 2]), face(&[2, 1])])), 1);
     }
 
     /// An outline inside an outline is a hole when it left walls, one inside that hole is

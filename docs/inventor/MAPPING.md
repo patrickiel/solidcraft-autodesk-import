@@ -1040,6 +1040,10 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   it is written with operation `new` and the `body_name` (`booth.ipt` `Extrusion14`:
   operation 3, the first to name node 10; the history kept with the stored solid has 12
   bodies before it and 13 after it, and the piece touches five of them).
+- A body that a feature brings in whole ("Imported and derived bodies") counts among the
+  bodies of the part, and has the name of its import when it is one piece: a feature that
+  names it gets it as `targets`, not every imported body it reaches (`00_Joystick_PS2.ipt`
+  `Extrusion2`: 28 imported bodies, one of them joined; `03-MQ.ipt` `Extrusion1`).
 - A join of one piece whose body has no name here (its feature is not carried over under one
   name) is written with operation `new` too when the history kept with the stored solid shows
   that it touched nothing: the solids after the step have exactly one piece more (a join of
@@ -1063,7 +1067,9 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   feature that names the body would reach one piece only: `rosca.ipt` `Extrusión6` then
   `Extrusión7`, `GlassLinedSteelTank.ipt` `Roof Ring`). That history is asked only about the
   last step on the body, when a later feature names it (each question reads the bodies
-  around a step and costs the plugin work). Where it cannot be read, the step is taken as
+  around a step and costs the plugin work). Pieces are counted as SolidCraft has them: those
+  that meet at a point or along an edge only are one shell in the file and bodies apart here
+  (`22.10.2025-31.ipt` `Wyciągnięcie proste1`: three posts on the rims of holes). Where it cannot be read, the step is taken as
   leaving the body in one piece. Else the feature is written without `targets` (it works on
   every body it reaches) with the loss item `feature-bodies` (degraded).
 - A body made in several pieces is named by all of them (`NAME`, `NAME (2)`, ...), as many as
