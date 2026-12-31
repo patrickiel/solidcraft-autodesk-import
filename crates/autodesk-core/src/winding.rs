@@ -290,7 +290,7 @@ fn ellipse_parameter(curve: &Curve, p: V3) -> f64 {
 }
 
 /// The parameter of the point of a spline nearest to `p`, and how far it is.
-fn spline_parameter(curve: &Curve, p: V3) -> Option<(f64, f64)> {
+pub(crate) fn spline_parameter(curve: &Curve, p: V3) -> Option<(f64, f64)> {
     let Curve::Spline { knots, .. } = curve else {
         return None;
     };
@@ -933,6 +933,11 @@ fn spline_inside(curve: &Curve, a: f64, b: f64) -> Option<Curve> {
         closed: false,
         tolerance: *tolerance,
     })
+}
+
+/// Whether the face `f` is written in half turns.
+pub(crate) fn is_cut(solid: &Solid, f: usize) -> bool {
+    face_plan(solid, f, &HashSet::new()).is_some_and(|p| !p.crossings.is_empty())
 }
 
 /// The plan for one face, or `None` when it is written whole: not on a circular cylinder or

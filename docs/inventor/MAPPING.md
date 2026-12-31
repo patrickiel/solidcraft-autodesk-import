@@ -3683,6 +3683,13 @@ says "needs repair before it can be modelled" of such a bearing (`SmShell::Test 
 its rings and balls are one shell in several pieces; with every piece a solid of its own the
 remark is gone. Not done: it changes the body counts of the check.
 
+**Bridges in a face** (measured on 0.72.1; `step::without_bridges`). One loop of a face can take
+in two closed runs of edges joined by an edge it uses there and back: the edge bounds nothing.
+SolidCraft reads such a face, but not when the edge's curve starts away from the edge's vertex ("a
+degenerate edge on a spline": `Component244.ipt`, 0.25 mm). Then, and only then (more than
+0.01 mm and more than u), the loop is written as the two loops without the edge. The edge must
+have no other use. `Component244` and `245`: whole, 70.1759 mm³.
+
 **Torus faces that hold both tips** (measured on 0.68.0; `step::tip_seam`). A ball's seat
 revolved a little off its axis lies on a lemon (|minor| > |major|), and the face can be the
 whole lemon but for a hole: its loops are the hole and the two tips, each a loop of one vertex.
@@ -3700,6 +3707,24 @@ integral each seat holds 38.8769 mm³ and the cap on the other side of the plane
 4800 − 4 · 38.8769 = 4644.492 mm³ is the part, and what the seam gives (area 3076.235 mm²);
 4860.354 = 4800 + 4 · 15.0884 mm³, four bumps, is what the vertex loops gave.
 
+**Torus faces whose tube ends on the axis** (measured on 0.72.1; `step::HORN`). Two equal radii
+can differ in the last digits (5.399999999999148 and 5.4): written so, the torus is a lemon
+(`DEGENERATE_TOROIDAL_SURFACE`) with a lens of no size, and SolidCraft leaves the face out. Radii
+equal within 1e-11 of themselves are written equal, as a `TOROIDAL_SURFACE`.
+
+**The smallest lines** (measured on 0.72.1; `step::short_line`). A line edge shorter than 5e-5 mm on
+a face given by numbers is refused when its `VECTOR` has magnitude 1 ("a UV trim on [0, 0.99…],
+its edge on [0, 4.95e-5] ... more than a rounding"; 4.955E-5 mm refused, 4.984E-5 read). The
+same line with its length as the magnitude, its parameter from 0 to 1, is read. A higher u does
+not help.
+
+**Curves that run far out** (measured on 0.72.1; `Topology::near_part`). The stored curve between a
+plane and a cone can run on for 10 to 40 m past an edge of less than a millimetre, along an open
+conic. SolidCraft refuses the face ("invalid B-rep record: flat arrays"). A spline with a point
+farther from the middle of the solid's vertices than 100 times the solid's longest side is
+written as its part between the edge's ends, the same curve (`winding::spline_between`), when
+both vertices lie on it within u.
+
 **Torus faces that keep the handle** (measured on 0.52.0; `step::torus_seams`). A face on a
 ring torus (`TOROIDAL_SURFACE`) can be the whole torus but for some holes: none of its loops
 goes round the axis or round the tube, and the face lies outside each of them (the ring of an
@@ -3714,6 +3739,10 @@ circles as a bound of its own reads right, so the writer adds it:
   signed area there has the sign of a hole (a loop runs counter-clockwise about the face's
   normal; the torus's own normal, away from the tube's centre line, is ∂/∂u × ∂/∂v, so a hole
   has a negative area when the face's normal is that one and a positive area otherwise).
+- A lone vertex of the face (a vertex loop) is no boundary: it does not decide, and it is not
+  written beside the seams. With it SolidCraft 0.72.1 leaves the face out; without the seams it
+  closes the body on the wrong side (`Lefthand screw M24`: 12509.7 mm³ less, the ring of
+  2π² · 15 · 6.5²).
 - A point on the axis (a torus with minor = major: its tube reaches the axis) has no angle
   round the axis; `atan2` gives rounding noise there, and another in the plugin (WebAssembly)
   than on the command line. Such a point takes the angle of the point before it (the loop's
@@ -3909,6 +3938,11 @@ second. The rule:
   reaches round more than 2π (with a hair of 1e-9 for rounding). Faces with a vertex loop,
   elliptical cylinders and cones and spline surfaces stay as they are, and so does every
   face of exactly one turn or less that is no band of the next kind.
+- A thread that runs out into the end of its cylinder: one loop runs down the groove, back up
+  and once round the whole rim circle from the vertex where the groove starts. The circle is
+  taken as a loop of its own (`step::without_rims_in_loops`), which makes the face a band; only
+  where that band is cut, and written so only then (SolidCraft 0.72.1 on the whole loop: "a loop
+  winding around a surface more than once or in v"; `Motor.ipt`).
 - And a **band with no free ruling** (`winding::free_ruling`), on a cylinder, cone, sphere or
   torus: two loops go round the axis (the rims), and the other loops (holes, windows, slots)
   between them and the angles where a rim turns back (a ruling meets it more than once)
