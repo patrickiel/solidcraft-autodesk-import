@@ -564,13 +564,16 @@ pub(crate) fn blob_object(d: &[u8], id: u64, model: bool, version: u32) -> Optio
 
 /// The references of `d` to objects of `ids`, in order: the id and where the reference starts.
 /// The part of each class an object derives from repeats the object's own id: a byte 1 inside
-/// that number starts no reference.
+/// that number starts no reference, nor does its lowest byte when that is the 1.
 pub(crate) fn references_at(d: &[u8], ids: &BTreeSet<u64>, version: u32) -> Vec<(u64, usize)> {
     let mut out = Vec::new();
     let mut p = HEADER.min(d.len());
     // each part of an object repeats its own id: a byte 1 in there starts none
     let own = d.get(HEADER - 8..HEADER).unwrap_or_default();
-    let inside = |p: usize| (1..8).any(|k| d.get(p - k..p - k + 8) == Some(own));
+    // the lowest byte only behind the head of a part: a reference to the object the other seven
+    // say (from 0x1001 to 0x10) has the same bytes
+    let head = |p: usize| d[..p].last_chunk::<7>().is_some_and(|h| h[..4] == [3, 0, 0, 0] && h[4..].iter().all(u8::is_ascii_digit));
+    let inside = |p: usize| (1..8).any(|k| d.get(p - k..p - k + 8) == Some(own)) || d.get(p..p + 8) == Some(own) && head(p);
     while let Some(step) = d[p..].iter().position(|&b| b == 1) {
         p += step;
         let mut c = Cursor { d, p };
@@ -1370,6 +1373,15 @@ pub(crate) mod tests {
         let at = d.len();
         d.extend(plain(0x17, 8));
         assert_eq!(references_at(&d, &ids, 8), [(0x17, at)]);
+        // the lowest byte is the 1: 0x1001 reads as a reference to 0x10, unless it is one
+        let own = 0x1001_u64.to_le_bytes();
+        let head = [vec![3, 0, 0, 0, b'2', b'7', b'3'], own.to_vec(), vec![0; 8]].concat();
+        let mut d = [head.clone(), head].concat();
+        let ids = BTreeSet::from([0x10]);
+        assert_eq!(references_at(&d, &ids, 8), []);
+        let at = d.len();
+        d.extend(plain(0x10, 8));
+        assert_eq!(references_at(&d, &ids, 8), [(0x10, at)]);
     }
 
     #[test]

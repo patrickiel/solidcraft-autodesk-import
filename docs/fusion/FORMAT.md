@@ -377,6 +377,9 @@ In this order; all 2346 parse to the last byte this way.
 **References.** A null reference is one byte `00`. Otherwise, by the stream's version:
 Whoever looks for references by their byte 1 passes over the object's own id where a
 part repeats it: `2c 01 17 00…` (`PrintNC` B1, object 1507628) reads as one to the object 23.
+So does an id whose lowest byte is 1, one in 256: behind the class number of a part's head
+the selection 4097 (`03 00 00 00 "261" 01 10 00…`, `multi_channel_assembled_v3.f3z`) reads as one
+to the object 16. Only the head tells it from a true reference to 16 with the same bytes.
 
 | Form | Bytes | Seen |
 |---|---|---|
@@ -4076,11 +4079,27 @@ sets.
     (`d10` 2 mm, item 552; 10 straight edges, 2 on splines), 13185 of `3-8 Sample File.f3d`
     (`d62` 5 mm, item 13192; no copy).
 
+  **The rule of a rule fillet, `5E1EC0D0`** (class version 0), from byte 19: `00 00`; u32 count
+  and that many references; u32 0; a reference to its kind `84845197`; u32 count and that many
+  references. The references are recipes `7ACC2A03` of faces or `90055C05`, which hold the number of
+  a feature. The kind (class version 0, 29 bytes) is `00 00` and two u32:
+  - `0, 2`, one list, the second: **every edge of these faces**. 551 of `Reciprocating Motion.f3d`
+    names five faces, and their edges in the model blob are the 12 edges its pick keeps, point for
+    point. 13191 of `3-8 Sample File.f3d` names one, the end of a cylinder of r 12.5 mm (tag "2" of
+    400, 429), whose pick keeps no copy: the model blob `bea918cb-...` has it as it was before
+    the fillet; the `.smbh` has it with the r 7.5 mm the fillet left.
+  - `2, 2`, one list: not every edge of the faces. 26114 of `Prusawire.2026.R1_Modele...`
+    names six faces and its pick keeps 6 edges, the sides of one hexagon; 757756 and 758214 of
+    `EnderWire-Open-Initial.f3z` name three faces and their picks keep 8 edges each. With features: 7828 of
+    `side_skirt_a_300_x2.f3d`, 3260, 3314 and 57622 of `Micro Class Drone.f3d`, 757636 and
+    757956 of `EnderWire`. Which edges it gives is not worked out.
+  - `2, 0` (7907 of `side_skirt`: a feature in each list) and `0, 0` (9939 of `EnderWire`: a
+    feature, then four faces): both lists are filled, so likely the edges between the two.
+
   Proved by the solid with a set: `Cam Mount` of `Micro Class Drone.f3d` (one extrude, three
   fillets, one chamfer; one of the fillets is a rule fillet) gives exactly its stored solid. Without a
-  set 13185 does: r 5 on the top circular edge of `Switch`, with its chain, is the stored solid
-  (14342.49 mm³, 3158.27 mm², 4 faces); its selections name `71D91267` and keep no copy, so the edge
-  has to come from elsewhere. What the rule is (`5E1EC0D0`) is not looked at.
+  set 13185 does: r 5 on the top circular edge of `Switch`, the one edge of its rule's face, is the
+  stored solid (14342.49 mm³, 3158.27 mm², 4 faces).
 - **No set, no size**: 6956 of `door_hinge_x4.f3d` (258 bytes) and 262114, 306403 and 307183 of
   `Halo Controller v137.f3d` (stream 3) name neither an item nor a holder; 63615, the same fillet
   in the six files of PrintNC V4 (stream 8), names a holder of 8 selections and no item, and no
@@ -5842,8 +5861,12 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   (`Teaching+Wall+IND (1).f3z` object 6425), single ones with `60403D47`, `40DCC3F4`,
   `12D00AC0`, `702B9CD2`, `8C188F11`, `AC202226`, `E55D0457`, and sketch objects
   `DCA267ED`, `C2CEDAE7`, `362B7EC3` (`ESP32 Time Server enclosure.f3z` object 68932).
-  Faces, components and sketch objects are among them; which class is which was not
-  worked out.
+  Some of these are no references: the scan that counted them read the id of a selection whose
+  lowest byte is 1 as one ("References"). So in Move15 4093 of `multi_channel_assembled_v3.f3z`
+  (4097, to the `AC202226` 16), Move34 65525 (65537, to the `702B9CD2` 256) and Move4 61949 (61953,
+  to the `12D00AC0` 242) of `2602e-worlds-robot.f3z`, Move1 18429 of `Left Finger BioMech
+  Prosthesis V2 beta.f3d` (18433, to the `C6EE7300` 72) and Move13 65629 of `ESP32 Time Server
+  enclosure.f3z`: all five name whole bodies. The others of the list were not counted again.
 - **A MoveBody `74479086` (class version 1) is a free Move under a class of its own**: 33 in one
   file, `Reciprocating Motion.f3d` (object 5327), each behind a base feature and naming its one
   body. The record is the Move's, with a GUID where the Move's is zeros (the same in the two
@@ -7621,8 +7644,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       sketch spline's own points. Where the last object of a stream ends when old bytes stand
       behind it ("Entities").
    7. Fillets ("Fillet"): what F = 0 in an edge set is (and where versions 3 to 7 say
-      it), selections of class version 1, how a variable radius runs between `MidParams`, the
-      rule of a `DFE2F969`, a full round between a plane and a cylinder.
+      it), selections of class version 1, how a variable radius runs between `MidParams`, which
+      edges the kinds of a rule `5E1EC0D0` other than `0, 2` give, a full round between a plane and a cylinder.
    8. Chamfers ("Chamfer"): what B = 0 and L = 0 are, the u32 2 and 3 of the header,
       the third holder, the 13 sets of kind 3
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
