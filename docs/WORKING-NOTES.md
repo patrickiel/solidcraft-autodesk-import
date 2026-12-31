@@ -1043,6 +1043,19 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 ### Limits and `evaluate`
 
+- **A refused blend costs up to 30 s, and every later one again.** SolidCraft names "the largest
+  distance that fits" by building the blend at size after size, for up to 30 s of the clock
+  (`largest_that_fits`, its `crates/kernel/src/blend.rs`), and a design opened whole goes on past a
+  refused feature to the next: `[a]_Z_Carriage_Rear` of `z_carriage_rear.f3d` 0.6 s to its first refusal,
+  27 s with Chamfer2 after it. To stop there takes one command at a time:
+  - `solidcraft-cli run` does not: a feature that fails is no failed step, the script goes on.
+  - `solidcraft-cli mcp --headless --in FILE` does (JSON-RPC lines on stdin and stdout, `tools/call`
+    of `call_command` with `id` and `params`), and so do `evaluate`'s calls. A design written with
+    `"marker": 1` opens in 0.1 s, `timeline.roll_to {"position": n}` builds what is between, and all
+    steps together take as long as the whole. `mcp` refuses a parameter it does not know, which
+    `run` lets pass (`document.inspect` with `sketches`).
+  - The words of a refusal can differ between two runs of one design ("(failing edge: pick #9/16 at
+    ...)" there or not, `front_idler.f3d`, also with one build of the importer): compare reports of two builds without them.
 - **The manifest's limits** (`/usr/share/doc/solidcraft/README.md` "User resource ceilings").
   SolidCraft 0.54 does not enforce them for an importer ("SolidCraft 0.54.1 against 0.52.0"),
   and the plugin sets itself none; `plugin check` and Install still judge the manifest by them:
@@ -1195,8 +1208,8 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
   INCOMPLETE for that. The same on 0.72.1 and 0.76.0; reported as #43651 and #43650.
 - **A refusal costs an opening because `solidcraft-cli run` stops at it.** In one session of
   `solidcraft-cli mcp --headless --in FILE` a refused command leaves the design open and the
-  next ones are answered (391 constraints asked, 11 refused, one opening). Not used: the check's
-  host runs one script for each opening. It is the way to the constraints still "not asked"
+  next ones are answered (391 constraints asked, 11 refused, one opening). Not used for
+  Inventor, whose host runs one script for each opening (Fusion's does: "Limits and `evaluate`"). It is the way to the constraints still "not asked"
   after a refusal: `472-IRTRACC Fixture Assy-Setup 1` (165, one refused "no cylindrical face
   there"), `474-6500-1 FOR DERIVE` (17), `THOR M NTF Complete Assembly` (209),
   `Combined_imaging` (444).
