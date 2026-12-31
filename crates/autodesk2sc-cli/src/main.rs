@@ -1473,6 +1473,134 @@ fn unmeasured(
 /// The most fillets asked of SolidCraft another way in one part.
 const MAX_WAYS: usize = 8;
 
+/// The faces of the bodies the script `commands` leaves, as `model.faces` gives them.
+fn script_faces(
+    args: &Args,
+    name: &str,
+    commands: &[Value],
+    beside: &[u8],
+) -> Result<Vec<(String, Vec<Value>)>, String> {
+    let folder = args.outdir.as_path();
+    let (input, design) = (format!("{name}.probe.json"), format!("{name}.probe.sc"));
+    let mut content = pretty(&Value::Array(commands.to_vec()));
+    std::fs::write(folder.join(&input), &content).map_err(|e| format!("{input}: {e}"))?;
+    content.extend_from_slice(beside);
+    let mut answer = asked(args.cache.as_deref(), folder, "script faces", &content, || {
+        let (built, ran) = rebuild_once(folder, &input, &design, Emit::Script);
+        let reply: Value = built["reply"]
+            .as_str()
+            .and_then(|r| serde_json::from_str(r).ok())
+            .unwrap_or_default();
+        let listed = |key: &str| reply[key].as_array().cloned().unwrap_or_default();
+        let last = listed("timeline").iter().filter_map(|f| f["id"].as_u64()).max();
+        let bodies: Vec<String> = listed("bodies")
+            .iter()
+            .filter_map(|b| b["name"].as_str().map(str::to_string))
+            .collect();
+        let Some(last) = last else {
+            let why = built["message"].as_str().unwrap_or_default();
+            return (json!({ "error": format!("no design to look at: {why}") }), ran);
+        };
+        let (faces, asked) = faces_once(folder, &design, last, &bodies);
+        (faces, ran && asked)
+    });
+    let _ = std::fs::remove_file(folder.join(&input));
+    let _ = std::fs::remove_file(folder.join(&design));
+    match answer["faces"].take() {
+        Value::Array(each) => Ok(each
+            .into_iter()
+            .filter_map(|mut reply| match reply["faces"].take() {
+                Value::Array(faces) => Some((String::new(), faces)),
+                _ => None,
+            })
+            .collect()),
+        _ => Err(answer["error"].as_str().unwrap_or("no answer").to_string()),
+    }
+}
+
+/// Looks at what SolidCraft cuts with each chamfer of an unsure side in the script `output` of
+/// `part`, which runs to its end: one that cuts what the file has is settled, another turned,
+/// or left out when both ways were tried (docs/inventor/MAPPING.md "Asked which way round").
+/// Whether the script is another one now.
+fn turned(
+    args: &Args,
+    name: &str,
+    beside: &[u8],
+    part: &mut Part,
+    output: &mut Value,
+    loss: &mut Vec<Value>,
+    left_out: &mut Vec<LeftOut>,
+) -> bool {
+    let item = |l: &inventor_core::model::Loss| {
+        inventor_core::loss_items(std::slice::from_ref(l)).remove(0)
+    };
+    let refused: Vec<inventor_core::model::Loss> = left_out
+        .iter()
+        .filter(|l| l.loss["code"] == "feature-refused")
+        .map(|l| {
+            let text = |key: &str| l.loss[key].as_str().unwrap_or_default();
+            inventor_core::selfcheck::refused_loss(text("subject"), text("message"))
+        })
+        .collect();
+    let worth = inventor_core::selfcheck::worth_asking(part, &refused);
+    // SolidCraft's choice holds while the commands before it stay as they are
+    let mut same = true;
+    for at in 0..part.steps.len() {
+        let Step::Chamfer(c) = &mut part.steps[at] else {
+            continue;
+        };
+        let Some(unsure) = &mut c.unsure else { continue };
+        let Some(commands) = output.as_array_mut() else {
+            return false;
+        };
+        let found = commands.iter().position(|x| {
+            x["command"] == "solid.chamfer" && x["params"]["name"] == c.name.as_str()
+        });
+        let Some(i) = found else { continue };
+        if !worth {
+            // named already; what is built from it is refused in its turn
+            left_out.push(LeftOut {
+                sketch: None,
+                commands: vec![commands.remove(i)],
+                loss: item(&unsure.loss),
+            });
+            same = false;
+            continue;
+        }
+        let seen = script_faces(args, name, &commands[..=i], beside).map(|f| unsure.stands(&f));
+        let refused = match seen {
+            Ok(true) => {
+                if same {
+                    if let Some((gone, said)) = part.settle(at) {
+                        let gone = item(&gone);
+                        if let Some(i) = loss.iter().position(|l| *l == gone) {
+                            loss.remove(i);
+                        }
+                        loss.push(item(&said));
+                    }
+                }
+                continue;
+            }
+            Ok(false) if c.turn() => {
+                commands[i] = inventor_core::script::chamfer(c);
+                same = false;
+                continue;
+            }
+            Ok(false) => inventor_core::selfcheck::NEITHER_SIDE.to_string(),
+            Err(e) => e,
+        };
+        same = false;
+        let lost = item(&inventor_core::selfcheck::refused_loss(&c.name, &refused));
+        loss.push(lost.clone());
+        left_out.push(LeftOut {
+            sketch: None,
+            commands: vec![commands.remove(i)],
+            loss: lost,
+        });
+    }
+    !same
+}
+
 /// What [`another_way`] works on.
 struct Asking<'a> {
     args: &'a Args,
@@ -2988,6 +3116,10 @@ fn run(args: &Args) -> Result<u8, String> {
     let source = source;
     drop(data);
     let mut part = source.import().map_err(|e| unreadable(e.to_string()))?;
+    let looked_at = !args.json && (args.as_plugin || (args.emit == Emit::Script && !args.no_run));
+    if !looked_at || !inventor_core::selfcheck::worth_asking(&part, []) {
+        part = inventor_core::selfcheck::unasked(part);
+    }
     let mut loss = inventor_core::loss_items(&part.losses);
     let mut output = match args.emit {
         Emit::Script | Emit::Step => {
@@ -3143,7 +3275,9 @@ fn run(args: &Args) -> Result<u8, String> {
         let mut drawn: Vec<String> = Vec::new();
         let redrawn = |part: Part, drawn: &[String]| {
             drawn.iter().fold(part, |part, sketch| {
-                inventor_core::drawn::in_sketch(&part, sketch).unwrap_or(part)
+                inventor_core::drawn::in_sketch(&part, sketch)
+                    .or_else(|| inventor_core::drawn::hole_at_a_point(&part, sketch))
+                    .unwrap_or(part)
             })
         };
         for _ in 0..MAX_REFUSED + MAX_AVOIDED + MAX_WAYS {
@@ -3181,8 +3315,47 @@ fn run(args: &Args) -> Result<u8, String> {
                 _ => None,
             });
             let Some((range, item)) = left else {
-                break;
+                let ask = args.emit == Emit::Script
+                    && r.ok
+                    && turned(args, &name, &beside, &mut part, &mut output, &mut loss, &mut left_out);
+                if !ask {
+                    break;
+                }
+                write(input.clone(), &output)?;
+                r = rebuild(
+                    &args.outdir,
+                    &input,
+                    &format!("{name}.sc"),
+                    args.emit,
+                    args.cache.as_deref(),
+                    &beside,
+                );
+                continue;
             };
+            // a chamfer of an unsure side: the other face may have the room
+            let refused = &output[range.start];
+            let other_face = part.steps.iter_mut().find_map(|s| match s {
+                Step::Chamfer(c)
+                    if refused["command"] == "solid.chamfer"
+                        && refused["params"]["name"] == c.name.as_str() =>
+                {
+                    c.turn().then(|| inventor_core::script::chamfer(c))
+                }
+                _ => None,
+            });
+            if let Some(command) = other_face {
+                output[range.start] = command;
+                write(input.clone(), &output)?;
+                r = rebuild(
+                    &args.outdir,
+                    &input,
+                    &format!("{name}.sc"),
+                    args.emit,
+                    args.cache.as_deref(),
+                    &beside,
+                );
+                continue;
+            }
             // a fillet, with no feature left out before it: the body it works on can be the file's
             let fillet = output[range.start]["params"]["name"]
                 .as_str()
@@ -3227,23 +3400,39 @@ fn run(args: &Args) -> Result<u8, String> {
                 }
                 None => false,
             };
-            // An extrude in whose sketch SolidCraft finds no profile: the edges the sketch
-            // projects are drawn as the file has them, once
+            // An extrude in whose sketch SolidCraft finds no profile, or a sketch in which it
+            // misses a curve because it projected an edge as another kind: the edges the
+            // sketch projects are drawn as the file has them, once. A hole whose centre is on
+            // no face gets a sketch point
             let profile = output[range.start]["params"]["name"]
                 .as_str()
                 .filter(|&n| {
                     !other
                         && args.emit == Emit::Script
-                        && item["message"].as_str().is_some_and(inventor_core::drawn::no_profile)
+                        && item["message"].as_str().is_some_and(|m| {
+                            inventor_core::drawn::no_profile(m)
+                                || inventor_core::drawn::off_every_face(m)
+                                || (item["code"] == "sketch-refused"
+                                    && inventor_core::drawn::other_curve(m))
+                        })
                         && !asked.iter().any(|a| a == n)
                 })
                 .map(str::to_string);
             let other = other
                 || profile.is_some_and(|feature| {
                     asked.push(feature.clone());
-                    let Some((converted, sketch)) =
+                    let helped = if item["code"] == "sketch-refused" {
+                        inventor_core::drawn::for_curves(&part, &feature).map(|p| (p, feature))
+                    } else if item["message"]
+                        .as_str()
+                        .is_some_and(inventor_core::drawn::off_every_face)
+                    {
+                        inventor_core::drawn::hole_at_a_point(&part, &feature)
+                            .map(|p| (p, feature))
+                    } else {
                         inventor_core::drawn::for_feature(&part, &feature)
-                    else {
+                    };
+                    let Some((converted, sketch)) = helped else {
                         return false;
                     };
                     part = converted;
@@ -3444,6 +3633,8 @@ fn run(args: &Args) -> Result<u8, String> {
             && r.ok
             && r.unmeasured.is_none()
             && differs(&found)
+            // converted again, a chamfer would be as it was before it was turned
+            && !part.losses.iter().any(|l| l.code == "chamfer-side")
             && part.steps.iter().any(|s| splits(&part, s).is_some())
             && left_out
                 .iter()

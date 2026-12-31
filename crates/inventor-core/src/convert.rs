@@ -10,6 +10,7 @@ use autodesk_core::names::RESERVED_NAMES;
 use crate::brep::{self, Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
 use crate::drill::{self, Bodies, Start};
+use crate::drawn as redraw;
 use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
@@ -2711,9 +2712,17 @@ impl<'a> Converter<'a> {
                     let (pa, pb) = self
                         .ends_of(ln)
                         .ok_or_else(|| "a projected line without end points".to_string())?;
-                    count += 1;
-                    linked += 2;
-                    let id = format!("l{count}");
+                    let ends = [st.at(pa.x, pa.y), st.at(pb.x, pb.y)];
+                    // of an edge seen end on SolidCraft makes one point and no line
+                    let point = axis.is_none() && !redraw::has_length(&ends);
+                    let id = if point {
+                        linked += 1;
+                        format!("p{linked}")
+                    } else {
+                        count += 1;
+                        linked += 2;
+                        format!("l{count}")
+                    };
                     let body = match source {
                         ProjectionSource::Edge(_) => self.edge_body(ln.number),
                         ProjectionSource::Axis(_) => None,
@@ -2721,11 +2730,17 @@ impl<'a> Converter<'a> {
                     self.items().push(Item::Projection {
                         id: id.clone(),
                         source,
-                        ends: [st.at(pa.x, pa.y), st.at(pb.x, pb.y)],
+                        ends,
                         construction,
                         body,
                     });
                     st.ids.insert(ln.number, id.clone());
+                    if point {
+                        for &p in ln.points.iter().take(2) {
+                            st.ids.entry(p).or_insert_with(|| id.clone());
+                        }
+                        continue;
+                    }
                     if let Some(axis) = axis {
                         axes.push((axis, id.clone()));
                         st.axis_ids.insert(id.clone());
@@ -2750,7 +2765,7 @@ impl<'a> Converter<'a> {
                 _ => (ln.points[0], ln.points[1]),
             };
             let (pa, pb) = (point(self, a)?, point(self, b)?);
-            if a == b || hypot(pa.x - pb.x, pa.y - pb.y) < 1e-9 {
+            if a == b || !redraw::has_length(&[st.at(pa.x, pa.y), st.at(pb.x, pb.y)]) {
                 self.lose(
                     "dropped",
                     &st.name,
@@ -7709,6 +7724,7 @@ impl<'a> Converter<'a> {
                         distance2: second.map(|v| format!("{} mm", text(v))),
                         angle: None,
                         flip: false,
+                        unsure: None,
                     })
                 }
             });
@@ -14027,13 +14043,15 @@ impl<'a> Converter<'a> {
     /// whether SolidCraft must be told to take the other face, so that the first distance
     /// lies on the face the chamfer names (one of the face ids `named`; FORMAT.md
     /// "Chamfer"). The error is `None` when the named face is not found beside the edge, else
-    /// why SolidCraft's choice cannot be told.
+    /// why SolidCraft's choice cannot be told, with the points `ask` gives to look for on the
+    /// cut SolidCraft makes.
     fn flip_for_named(
         &self,
         before: &[Solid],
         named: &[u32],
         at: V3,
-    ) -> Result<bool, Option<String>> {
+        ask: impl Fn(&Solid, &crate::blend::Between) -> Option<[V3; 6]>,
+    ) -> Result<bool, Option<(String, Option<[V3; 6]>)>> {
         let (solid, edge) = before
             .iter()
             .find_map(|s| crate::blend::edge_at(s, at).map(|e| (s, e)))
@@ -14051,7 +14069,7 @@ impl<'a> Converter<'a> {
         };
         self.taken_first(solid, &edge)
             .map(|first| !first)
-            .map_err(Some)
+            .map_err(|why| Some((why, ask(solid, &edge))))
     }
 
     fn chamfer(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
@@ -14149,8 +14167,19 @@ impl<'a> Converter<'a> {
         }
         // two distances that are one: no face needs to be the first
         let alike = kind == 2 && distance2.as_ref().is_some_and(|(_, v)| fits(d, v * 10.0));
+        // where the cut must meet the two faces, when only the parameters say it
+        let other = match (&distance2, &angle) {
+            (Some((_, v)), _) => Some(crate::blend::Second::Distance(v * 10.0)),
+            (None, Some((_, v))) => Some(crate::blend::Second::Angle(*v)),
+            (None, None) => None,
+        };
+        let expected = |solid: &Solid, edge: &crate::blend::Between| {
+            crate::blend::touches(solid, edge, d, other?)
+        };
         // edges by whether the first face is the one that looks upwards less
         let mut edges: [Vec<V3>; 2] = [Vec::new(), Vec::new()];
+        // edges of which only SolidCraft can say it, each with its cut and why
+        let mut unsure: Vec<(V3, [V3; 6], String)> = Vec::new();
         let mut lost: Vec<(&'static str, String)> = Vec::new();
         for &item in items {
             let mut given = self.given(&before, item);
@@ -14205,14 +14234,20 @@ impl<'a> Converter<'a> {
                 // the cut cannot be measured: the face the feature names is the first
                 Err(why) if !given.points.is_empty() => {
                     for p in given.points {
-                        match self.flip_for_named(&earlier, &named, p) {
+                        match self.flip_for_named(&earlier, &named, p, &expected) {
                             Ok(flip) => {
                                 let p = vec3(p);
                                 if !edges[0].contains(&p) && !edges[1].contains(&p) {
                                     edges[flip as usize].push(p);
                                 }
                             }
-                            Err(Some(taken)) => lost.push(("edge-kind", taken)),
+                            Err(Some((taken, Some(touches)))) => {
+                                let p = vec3(p);
+                                if unsure.iter().all(|(q, _, _)| *q != p) {
+                                    unsure.push((p, touches, taken));
+                                }
+                            }
+                            Err(Some((taken, None))) => lost.push(("edge-kind", taken)),
                             Err(None) => lost.push((
                                 "edge-kind",
                                 format!(
@@ -14261,6 +14296,7 @@ impl<'a> Converter<'a> {
                 continue;
             };
             let [a, b] = cut.faces;
+            let mut ask = None;
             let flip = match (first(&a, &b), first(&b, &a)) {
                 (false, false) => {
                     lost.push((
@@ -14282,8 +14318,8 @@ impl<'a> Converter<'a> {
                 (a_first, _) => match self.taken_first(body, &cut.between()) {
                     Ok(a_taken) => a_first != a_taken,
                     Err(why) => {
-                        lost.push(("edge-kind", why));
-                        continue;
+                        ask = Some(why);
+                        false
                     }
                 },
             };
@@ -14295,8 +14331,15 @@ impl<'a> Converter<'a> {
             };
             for p in at {
                 let p = vec3(p);
-                if !edges[0].contains(&p) && !edges[1].contains(&p) {
-                    edges[flip as usize].push(p);
+                if edges[0].contains(&p)
+                    || edges[1].contains(&p)
+                    || unsure.iter().any(|(q, _, _)| *q == p)
+                {
+                    continue;
+                }
+                match &ask {
+                    None => edges[flip as usize].push(p),
+                    Some(why) => unsure.push((p, cut.touches, why.clone())),
                 }
             }
         }
@@ -14309,27 +14352,49 @@ impl<'a> Converter<'a> {
                 code,
             );
         }
-        let mut made = 0;
-        for (flip, edges) in edges.into_iter().enumerate() {
+        let mut names: Vec<String> = Vec::new();
+        let groups = edges
+            .into_iter()
+            .enumerate()
+            .map(|(flip, edges)| (flip == 1, edges, None));
+        let asked = unsure.into_iter().map(|(p, touches, why)| {
+            let loss = Loss {
+                severity: "dropped",
+                subject: name.to_string(),
+                message: format!("an edge of {name} is not cut: {why}"),
+                code: "edge-kind",
+            };
+            let unsure = Unsure {
+                touches,
+                loss,
+                turns: 0,
+            };
+            (false, vec![p], Some(unsure))
+        });
+        for (flip, edges, unsure) in groups.chain(asked).collect::<Vec<_>>() {
             if edges.is_empty() {
                 continue;
             }
-            made += 1;
-            let name = if made == 1 {
+            if let Some(unsure) = &unsure {
+                self.out.losses.push(unsure.loss.clone());
+            }
+            let name = if names.is_empty() {
                 name.to_string()
             } else {
-                format!("{name}_{made}")
+                format!("{name}_{}", names.len() + 1)
             };
+            names.push(name.clone());
             self.out.steps.push(Step::Chamfer(Chamfer {
                 name,
                 edges,
                 distance: distance.clone(),
                 distance2: distance2.as_ref().map(|(n, _)| n.clone()),
                 angle: angle.as_ref().map(|(n, _)| n.clone()),
-                flip: flip == 1,
+                flip,
+                unsure,
             }));
         }
-        if made == 0 {
+        if names.is_empty() {
             return Err(match first_reason {
                 Some(why) => format!("none of its edges could be located ({why})"),
                 None => "none of its edges could be located".into(),
