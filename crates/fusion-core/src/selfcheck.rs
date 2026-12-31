@@ -1393,6 +1393,9 @@ fn in_steps(host: &mut dyn Host, document: &Value, silent: usize) -> Option<Step
             return Some(Stepped::NotSilent(kept.clone()));
         }
     }
+    if leaves_a_body_unnamed(document) {
+        return None;
+    }
     let mut marked = document.clone();
     marked["marker"] = json!(1);
     let stepped = host.stepped(&mut |out| serde_json::to_writer(out, &marked).map_err(std::io::Error::other), features, silent)?;
@@ -1402,6 +1405,13 @@ fn in_steps(host: &mut dyn Host, document: &Value, silent: usize) -> Option<Step
         stood.push(silent);
     }
     Some(stepped)
+}
+
+/// Whether a feature of `document` makes a body and does not say its name. SolidCraft builds such a
+/// design whole as it opens it, wherever its marker is, to name its bodies: steps save nothing.
+fn leaves_a_body_unnamed(document: &Value) -> bool {
+    let unnamed = |f: &Value| f["operation"] == "new_body" && f["body_names"].as_array().is_none_or(Vec::is_empty);
+    document["features"].as_array().is_some_and(|features| features.iter().any(unnamed))
 }
 
 /// Whether `why` starts with the last feature of `document`, so that nothing after it is refused.
@@ -4321,6 +4331,12 @@ mod tests {
     }
 
     #[test]
+    fn a_design_with_a_body_no_feature_names_is_not_asked_in_steps() {
+        let named = |names: Value| leaves_a_body_unnamed(&json!({ "features": [{ "operation": "new_body", "body_names": names }, { "operation": "cut" }] }));
+        assert_eq!([named(json!(["Body 1"])), named(json!([])), named(Value::Null)], [false, true, true]);
+    }
+
+    #[test]
     fn a_refused_history_is_asked_to_its_first_refusal_and_whole_only_to_be_reported() {
         /// Refuses each fillet with more than one edge, unless it `never` builds one; keeps what
         /// it was asked whole and how often in steps.
@@ -4360,6 +4376,9 @@ mod tests {
             }
         }
         let mut h = a_history();
+        if let Feature::Extrude { bodies, .. } = &mut h.features[1] {
+            bodies.push("Body 1".into());
+        }
         for name in ["Fillet1", "Fillet2"] {
             h.features.push(Feature::Fillet { name: name.into(), edges: vec![[0.0; 3], [2.0, 0.0, 0.0]], radius: "1 mm".into(), body: None });
         }

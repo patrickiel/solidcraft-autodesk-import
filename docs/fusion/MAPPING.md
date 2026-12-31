@@ -2910,6 +2910,8 @@ blend, 5 to 45 s each time (docs/WORKING-NOTES.md "Limits and `evaluate`"). So:
   refusal; not when the first is of the last feature. The command line goes
   on in the design that stopped, kept open meanwhile (`CliHost::open`). The plugin's message names the first alone;
 - a history with moved faces is opened whole the first time: the faces missed are looked for together;
+- so is one with a feature that makes a body without naming it (`leaves_a_body_unnamed`): SolidCraft builds
+  such a design whole as it opens, wherever the marker is, and would build it twice (`Adjust_screw.f3d`);
 - a design refused once in an import is not asked again (`Host::refused`).
 
 With the chain off SolidCraft builds the picked edges and warns of those they run on into ("N edges
