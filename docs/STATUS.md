@@ -148,7 +148,7 @@ What reading alone holds is spread thin: no kind holds more than 3 files by itse
 |---|---|---|---|---|
 | `5906 Proto Doubler PiCowBell.f3d` | nothing | builds exactly the stored solids | **read**, whole file | done |
 | `3D Label_CAM.f3d`, `3D Label.f3d`, `3D Label _ Challenge Exercise_CAM.f3d` | nothing | builds exactly the stored solids | **read**, all three whole; Extrude8 has a fixed length, Arrange is not imported | done |
-| `3-8 Sample File.f3d`, `Switch` | Fillet1 13185, whose selections keep no copy of the edge | r 5 on the top edge is the stored solid | worth decoding, one component | small |
+| `3-8 Sample File.f3d`, `Switch` | nothing | r 5 on the end face's edge is the stored solid | **read**, one component; `Neck` and `Base` stay | done |
 | `Extruder Swiveling Drag Chain v15.f3z` | nothing | refuses Fillet2 (8 mm) and Chamfer6 | refused | |
 | `Raspberry Pi 5 Case.f3z` | header of Chamfer1, then only names | the chamfer builds and all up to Fillet4; refuses Fillet5 | refused | |
 | `SocketForLegProsthesis.f3d` | four ReplaceFace | refuses all four | refused | |

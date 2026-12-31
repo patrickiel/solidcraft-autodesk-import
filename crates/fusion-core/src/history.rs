@@ -75,6 +75,9 @@ const FILLET: &str = "A07D5F17";
 const EDGE_SET: &str = "4A557CE2";
 /// The pick of a rule fillet, which keeps copies of the edges its rule `5E1EC0D0` gave.
 const RULE_PICK: &str = "DFE2F969";
+/// The rule of such a pick, and what kind of rule it is.
+const RULE: &str = "5E1EC0D0";
+const RULE_KIND: &str = "84845197";
 /// The pick of a full round: a face and the two beside it.
 const ROUND_PICK: &str = "A9D2884D";
 const CHAMFER: &str = "F757D611";
@@ -7798,6 +7801,64 @@ fn borders_of(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result
     Ok(points)
 }
 
+/// The recipes of the faces a rule fillet's pick rounds every edge of, when the pick the object
+/// `holder` lists keeps no copy of an edge (docs/fusion/FORMAT.md "The rule of a rule fillet"):
+/// of the one kind of rule that is read. None for any other pick, and for one of a body that is
+/// not of the records `only`.
+fn rule_faces(design: &Design, only: Option<&BTreeSet<u64>>, holder: u64) -> Option<Vec<u64>> {
+    let list = held(design, holder)?;
+    let [pick] = list[..] else { return None };
+    if design.group(pick) != RULE_PICK || !counts(design, only, pick) || !selection_copies(design, pick, false)?.is_empty() {
+        return None;
+    }
+    let [rule] = design.refs_of(pick, RULE)[..] else { return None };
+    let d = design.bytes(rule);
+    let mut c = Cursor { d, p: structure::header(d, rule)?.1 };
+    if design.class_version(rule) != 0 || c.take(2)? != [0, 0] || c.u32()? != 0 || c.u32()? != 0 {
+        return None;
+    }
+    let kind = design.reference(&mut c)?.id().filter(|k| design.group(*k) == RULE_KIND && design.class_version(*k) == 0)?;
+    let faces = listed_refs(design, &mut c, RECIPE).filter(|l| !l.is_empty())?;
+    let d = design.bytes(kind);
+    let mut c = Cursor { d, p: structure::header(d, kind)?.1 };
+    (c.take(2)? == [0, 0] && c.u32()? == 0 && c.u32()? == 2 && c.p == d.len()).then_some(faces)
+}
+
+/// A point on each edge of the faces the recipes `rule` name, each edge once, as the model
+/// blobs keep those faces, in a body or alone. A face they keep with two outlines is refused:
+/// which one the fillet found is not told.
+fn rule_points(design: &Design, stored: &[StoredFace], courses: &dyn Fn(&str, usize) -> Option<Courses>, rule: &[u64]) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
+    let same = |a: &[(String, Vec<i32>)], b: &[(String, Vec<i32>)]| a.len() == b.len() && a.iter().all(|t| b.contains(t));
+    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    for &recipe in rule {
+        let tags = recipe_whole_face(design, recipe).or_else(|| recipe_face(design, recipe));
+        let tags = tags.ok_or_else(|| ("face not read", format!("names a face (object {recipe}) whose recipe is not read")))?;
+        let mut kept: Vec<Vec<[f64; 3]>> = Vec::new();
+        for face in stored.iter().filter(|f| same(&f.face.tags, &tags)) {
+            let courses = face.record.as_ref().and_then(|(blob, record)| courses(blob, *record)).filter(|c| !c.is_empty());
+            let middle = |path: &Vec<[f64; 3]>| match path[..] {
+                [a, b] => Some([0, 1, 2].map(|k| (a[k] + b[k]) / 2.0)),
+                _ => path.get(path.len() / 2).copied(),
+            };
+            let borders: Option<Vec<[f64; 3]>> = courses.and_then(|c| c.iter().map(middle).collect());
+            let borders = borders.ok_or(("face with an edge not read", "names a face with an edge that is not read".to_string()))?;
+            if !kept.iter().any(|k| k.len() == borders.len() && borders.iter().all(|p| k.iter().any(|q| near(p, q)))) {
+                kept.push(borders);
+            }
+        }
+        let [borders] = &kept[..] else {
+            return Err(if kept.is_empty() { ("face not stored", "names a face the design stores no copy of".into()) } else { ("several copies of the face", "names a face the design keeps several copies of".into()) });
+        };
+        for p in borders {
+            if !points.iter().any(|q| near(p, q)) {
+                points.push(p.map(num));
+            }
+        }
+    }
+    Ok(points)
+}
+
 /// The points of a fillet's or a chamfer's set: on the edges `edges` lists, then on those of the
 /// faces `faces` lists, each edge once; with `only` those of the bodies of these records alone. A
 /// refusal says whether it is the faces'.
@@ -12296,7 +12357,7 @@ fn selection_copies(design: &Design, id: u64, marked: bool) -> Option<Vec<u64>> 
     let (_, p) = structure::header(d, id)?;
     let mut c = Cursor { d, p };
     let (lead, names) = match (design.group(id), design.class_version(id)) {
-        (RULE_PICK, 0) => (2, "5E1EC0D0"),
+        (RULE_PICK, 0) => (2, RULE),
         (ROUND_PICK, 0) => (2, "128CC0A6"),
         (RULE_PICK | ROUND_PICK, _) => return None,
         (_, 2) => (3, RECIPE),
@@ -16664,12 +16725,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if own.iter().any(|p| p.role == "TangencyWeight" && (p.value - 1.0).abs() > 1e-12) {
                     return Err(refusal("fillet-kind", "tangency weight", me("has a tangency weight that is not 1")));
                 }
-                let edges = set_points(&design, shared, home, only, picked, faces, &joined).map_err(|(selection, what, why)| refusal(if selection { "fillet-selection" } else { "fillet-edge" }, what, me(&why)))?;
+                let ruled = rule.and_then(|holder| rule_faces(&design, only, holder));
+                let edges = match &ruled {
+                    Some(faces) => rule_points(&design, shared.stored.get_or_init(|| (shared.faces)()), shared.courses, faces).map_err(|(what, why)| (true, what, why)),
+                    None => set_points(&design, shared, home, only, picked, faces, &joined),
+                };
+                let edges = edges.map_err(|(selection, what, why)| refusal(if selection { "fillet-selection" } else { "fillet-edge" }, what, me(&why)))?;
                 // a set of other bodies' edges alone
                 if edges.is_empty() && only.is_some() {
                     continue;
                 }
-                by_faces += usize::from(faces.is_some());
+                by_faces += usize::from(faces.is_some() || ruled.is_some());
                 if !wanted.iter().any(|p| std::ptr::eq(*p, radius)) {
                     wanted.push(radius);
                 }
@@ -16681,7 +16747,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     chains += 1;
                     out.unchained.insert(name.clone());
                 }
-                if picked.is_none() {
+                if picked.is_none() || ruled.is_some() {
                     out.bordered.insert(name.clone());
                 }
                 radii.push((name.clone(), radius.value, edges.len()));
@@ -22440,6 +22506,78 @@ mod tests {
         assert_eq!(order(vec![(1, Some(0.2)), (2, Some(0.1)), (3, Some(0.2))]), [1, 3, 2]);
         // a full round has no radius of its own
         assert_eq!(order(vec![(1, Some(0.1)), (2, None), (3, Some(0.2))]), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_rule_pick_without_copies_rounds_every_edge_of_its_rules_faces() {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let u = |n: u32| n.to_le_bytes().to_vec();
+        let pick = |rule: u64, copies: &[u64]| {
+            let list = copies.iter().flat_map(|c| plain(*c, v)).collect();
+            [vec![0, 0], plain(rule, v), u(1), s16("a"), s16("b"), u(2), u(0), u(copies.len() as u32), list].concat()
+        };
+        let list = |id: u64| [vec![0, 0], u(1), plain(id, v)].concat();
+        let rule = |first: u32, kind: u64, faces: &[u64]| [vec![0, 0], u(first), u(0), plain(kind, v), u(faces.len() as u32), faces.iter().flat_map(|f| plain(*f, v)).collect()].concat();
+        let objects = [
+            (PROFILE, 20, list(30)),
+            (PROFILE, 21, list(31)),
+            (PROFILE, 22, list(32)),
+            (PROFILE, 23, list(33)),
+            (PROFILE, 24, list(34)),
+            (RULE_PICK, 30, pick(40, &[])),
+            (RULE_PICK, 31, pick(40, &[60])),
+            (RULE_PICK, 32, pick(41, &[])),
+            (RULE_PICK, 33, pick(42, &[])),
+            (RULE_PICK, 34, pick(43, &[])),
+            (RULE, 40, rule(0, 50, &[70, 71])),
+            // of another kind, with a first list, with no face
+            (RULE, 41, rule(0, 51, &[70])),
+            (RULE, 42, rule(1, 50, &[70])),
+            (RULE, 43, rule(0, 50, &[])),
+            (RULE_KIND, 50, [vec![0, 0], u(0), u(2)].concat()),
+            (RULE_KIND, 51, [vec![0, 0], u(2), u(2)].concat()),
+            ("50AEE8B4", 60, vec![0, 0]),
+            (RECIPE, 70, recipe(&[&[("2", &[400, 429])]], "face_recipe_data")),
+            (RECIPE, 71, recipe(&[&[("5", &[301])], &[("2", &[400, 429])]], "bounded_face_recipe_data")),
+        ];
+        let classes: Vec<String> = objects.iter().map(|o| format!("{}-0000-0000-0000-000000000000", o.0)).collect();
+        let objects: Vec<_> = classes.iter().zip(objects).map(|(c, o)| (c.as_str(), o.1, "", o.2)).collect();
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let mut design = Design::new(&meta, &bulk).unwrap();
+        for id in (30..35).chain(40..44).chain([50, 51]) {
+            design.class.get_mut(&id).unwrap().1 = 0;
+        }
+        assert_eq!([20, 21, 22, 23, 24].map(|h| rule_faces(&design, None, h)), [Some(vec![70, 71]), None, None, None, None]);
+
+        let face = |t: &str, of: &[i32], record: usize| StoredFace {
+            face: TaggedFace { tags: vec![(t.to_string(), of.to_vec())], surface: None },
+            forward: true,
+            alone: None,
+            around: None,
+            borders: None,
+            outline: None,
+            courses: None,
+            record: Some(("a.smb".into(), record)),
+        };
+        // the end of a cylinder twice, and a face beside it that shares its edge
+        let round = vec![[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [-5.0, 0.0, 0.0], [0.0, -5.0, 0.0], [5.0, 0.0, 0.0]];
+        let line = vec![[9.0, 0.0, 0.0], [9.0, 4.0, 0.0]];
+        let courses = |_: &str, record: usize| match record {
+            1 | 2 => Some(vec![round.clone()]),
+            3 => Some(vec![round.clone(), line.clone()]),
+            4 => Some(vec![line.clone()]),
+            _ => None,
+        };
+        let of = |faces: &[StoredFace], rule: &[u64]| rule_points(&design, faces, &courses, rule).map_err(|e| e.0);
+        let faces = [face("2", &[400, 429], 1), face("2", &[400, 429], 2), face("5", &[301], 3)];
+        assert_eq!(of(&faces, &[70]), Ok(vec![[-5.0, 0.0, 0.0]]));
+        assert_eq!(of(&faces, &[70, 71]), Ok(vec![[-5.0, 0.0, 0.0], [9.0, 2.0, 0.0]]));
+        assert_eq!(of(&faces[..2], &[71]), Err("face not stored"));
+        assert_eq!(of(&[face("2", &[400, 429], 1), face("2", &[400, 429], 4)], &[70]), Err("several copies of the face"));
+        assert_eq!(of(&[face("2", &[400, 429], 9)], &[70]), Err("face with an edge not read"));
+        assert_eq!(of(&faces, &[60]), Err("face not read"));
     }
 
     #[test]
