@@ -252,10 +252,11 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   letters of a text (Prusawire Badge; SolidCraft refuses its Extrude5 in any order) and components
   with other blockers besides.
 - Read since: the pieces of a cut, each under its own name, told by the solids the blob keeps of that
-  step (`docs/fusion/MAPPING.md` "The pieces of a cut"). Open as history by it: `Design 7 v2.f3d` (whole), one component of
-  `Carrot_Patch_V1.1 2.5kg version.f3d` and the main one of `macro keyboard v2.f3z`; `Spoon.f3d`, `Jig` (`Air_Quality_Sensor_Assembly.f3z`), `Gripper v0`,
-  `Desk` of `TinyEngineer.f3d` and `Case_Revision 1` v14, v15 stop at a refusal (`docs/fusion/REFUSALS.md` "Behind a named piece
-  of a cut"). Left of a later feature that names a body not followed back: the lumps of a joining Combine (16 components of
+  step (`docs/fusion/MAPPING.md` "The pieces of a cut"). Two components gained, no whole file: one of
+  `Carrot_Patch_V1.1 2.5kg version.f3d` and the main one of `macro keyboard v2.f3z`; `Spoon.f3d`, `Jig`
+  (`Air_Quality_Sensor_Assembly.f3z`), `Gripper v0`, `Desk` of `TinyEngineer.f3d` and `Case_Revision 1` v14, v15
+  are read and stop at a refusal (`docs/fusion/REFUSALS.md` "Behind a named piece of a cut"). Left of a
+  later feature that names a body not followed back: the lumps of a joining Combine (16 components of
   `Dropbear`), which SolidCraft keeps in one body; a Combine into a new component (three shells of
   `HapCompass`, held by a Split too); a selection of two body records (`Case_Revision 1` v19 to v52, "body not
   found", held at Extrude11 as well); in `CENTERSTAGE` a body a pattern or Mirror made; letters of a text (`Prusawire`).

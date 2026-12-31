@@ -2824,9 +2824,11 @@ made. Every piece has its record's name: the body changed `Body N`, those made i
 
 No feature is added, and the finished history is compared with the stored solids as strictly as any.
 Refused, `cut-pieces`: `piece not read`, `cut not built`, `not told apart` (other pieces than the
-file's, or two alike), `not asked` (nobody to build it). `Design 7 v2.f3d` opens as its history, whole, and
-a component of `Carrot_Patch_V1.1 2.5kg version.f3d` and the main one of `macro keyboard v2.f3z`. Read and held by a refusal of SolidCraft's: `Spoon.f3d`,
-`Jig`, `Case_Revision 1` v14 and v15 (`REFUSALS.md` "Behind a named piece of a cut").
+file's, or two alike), `not asked` (nobody to build it). Up to the cut a refused fillet is not asked
+for in its other forms, so it ends there as `cut not built` (`inputBase` of `MOD_JOINT.f3z`). Built to
+exactly the stored solids: `Design 7 v2.f3d` (whole), a component of `Carrot_Patch_V1.1 2.5kg version.f3d` and
+the main one of `macro keyboard v2.f3z`. Read and held by a refusal of SolidCraft's: `Spoon.f3d`, `Jig`,
+`Case_Revision 1` v14 and v15 (`REFUSALS.md` "Behind a named piece of a cut").
 
 **Several bodies of one extrude** (`history::told_apart`, `entries_of`; FORMAT.md "Which record is
 which lump"): an extrude that makes new bodies, with a profile of one sketch and one pieces object that

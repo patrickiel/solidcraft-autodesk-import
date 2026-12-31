@@ -655,6 +655,11 @@ Asked on 0.72.1 with the pieces under their own names (MAPPING.md "The pieces of
 - `Case_Revision 1` v14 and v15, Extrude11: "unknown profile at [-112.971, -57.219] in Sketch1", an engraved
   icon of 0.3 mm whose cubic splines cross the lines of a square by 0.003 mm; the sliver region is not found.
 - `Jig` of `Air_Quality_Sensor_Assembly.f3z`, DeleteFace1: a spline face beside a torus.
+- `mcu_base_einsy v2` of `Prusawire.2026.R1_Modeled_Belts.f3z`, Hole7, before the cut: "the hole's depth, measured from
+  its position, ends at or above the face it enters". Not looked into: it may be ours.
+- `Claw_Undermount v8` of `CENTERSTAGE_Off_Season_Fusion360.f3z`, Combine1 and Combine2: "Tool ... is a surface body, and
+  a join needs solids". Not looked into: it may be ours.
+- `Practica2_Jarron v2` of `DecorativeVase.f3d`, Shell1 (2.5 mm), before the cut: "an edge of the wall closes to nothing".
 
 ## Would need a feature the design does not have
 
