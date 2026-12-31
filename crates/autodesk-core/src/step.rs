@@ -1335,6 +1335,11 @@ pub fn uncertainty(solid: &Solid) -> f64 {
 
 /// [`uncertainty`] with the faces cut as `plan` says.
 fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
+    below_slivers(solid, uncertainty_for_gaps(solid, plan))
+}
+
+/// [`wanted_uncertainty`] without the slivers.
+fn uncertainty_for_gaps(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let gap = GAP_PER_DISTANCE * solid.edge_off;
     if !(gap.is_finite() && gap > UNCERTAINTY) {
         return UNCERTAINTY;
@@ -1349,9 +1354,9 @@ fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
             return UNCERTAINTY;
         }
         let most = (smallest / SMALLEST_PER_UNCERTAINTY).min(thinnest * SLIVER_PER_UNCERTAINTY);
-        return below_slivers(solid, two_digits_down(most.min(UNCERTAINTY_MOST)));
+        return two_digits_down(most.min(UNCERTAINTY_MOST), UNCERTAINTY);
     }
-    below_slivers(solid, up)
+    up
 }
 
 /// Whether a solid of these [`smallest_sizes`] is read right with the uncertainty `up`.
@@ -1364,23 +1369,33 @@ fn takes_whole(up: f64, smallest: f64, thinnest: f64) -> bool {
 /// measure, which finds a little more than the reader's points do).
 const FAR_EDGE: f64 = 3e-3;
 
-/// `most` rounded down to two digits, never below [`UNCERTAINTY`].
-fn two_digits_down(most: f64) -> f64 {
+/// `most` rounded down to two digits, never below `least`.
+fn two_digits_down(most: f64, least: f64) -> f64 {
     let digit = 10f64.powf(most.log10().floor() - 1.0);
     let down = (most / digit).floor() * digit;
     let down: f64 = format!("{down:.1e}").parse().unwrap_or(down);
-    down.max(UNCERTAINTY)
+    down.max(least)
 }
 
 /// `up`, or the most that leaves a sliver ([`Solid::sliver`]) a face: SolidCraft takes a face
 /// between two edges that lie within the uncertainty of each other for none and makes the two
-/// edges one.
+/// edges one. A sliver narrower than [`UNCERTAINTY`] is none with that either: only then the
+/// file states less, down to [`LEAST_UNCERTAINTY`]. One narrower than that allows is no face
+/// for SolidCraft whatever the file states: [`UNCERTAINTY`], for the solid's next narrowest.
 fn below_slivers(solid: &Solid, up: f64) -> f64 {
-    if solid.sliver == 0.0 || up < solid.sliver * SLIVER_PER_UNCERTAINTY {
+    let most = solid.sliver * SLIVER_PER_UNCERTAINTY;
+    if solid.sliver == 0.0 || up < most {
         return up;
     }
-    two_digits_down(solid.sliver * SLIVER_PER_UNCERTAINTY)
+    let least = match solid.sliver < UNCERTAINTY && most >= LEAST_UNCERTAINTY {
+        true => LEAST_UNCERTAINTY,
+        false => UNCERTAINTY,
+    };
+    two_digits_down(most, least)
 }
+
+/// The least uncertainty (mm) written for a sliver.
+const LEAST_UNCERTAINTY: f64 = 1e-6;
 
 /// The length (mm) of edge `e` when it is a line shorter than [`SHORT_LINE`] on a face given
 /// by numbers. Its parameter then runs from 0 to 1 (docs/inventor/MAPPING.md "The smallest
@@ -3040,7 +3055,7 @@ mod tests {
         let mut s = tube(15.5, 10.0, 10.0);
         s.shortest_edge = 1.0;
         s.edge_off = 0.002;
-        for (sliver, wanted) in [(0.0, 0.006), (0.0121, 0.006), (0.0119, 0.0059), (0.00047, 0.00023), (1.5e-5, 1e-5)] {
+        for (sliver, wanted) in [(0.0, 0.006), (0.0121, 0.006), (0.0119, 0.0059), (0.00047, 0.00023), (1.5e-5, 1e-5), (8e-6, 4e-6), (1e-7, 1e-5)] {
             s.sliver = sliver;
             assert_eq!(uncertainty(&s), wanted, "{sliver}");
         }

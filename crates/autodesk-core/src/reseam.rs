@@ -119,7 +119,11 @@ fn free_of(solid: &Solid, face: &Face, net: &SplineSurface, d: usize) -> Option<
     let knot = net.knots[d].iter().map(|k| (k - first) / round);
     let off = |t: f64| (t - middle - (t - middle).round()).abs();
     let knot = knot.min_by(|a, b| off(*a).total_cmp(&off(*b)))?;
-    Some(to_parameter(if off(knot) < width / 4.0 { knot } else { middle }))
+    Some(to_parameter(if off(knot) < width / 4.0 {
+        knot
+    } else {
+        middle
+    }))
 }
 
 /// The surface from `at` once round to `at`: the part from there to the stored end and the
@@ -352,7 +356,10 @@ fn turned_rim(solid: &Solid, face: &Face) -> Option<(usize, V3)> {
         );
         // on the circle itself, from which the rim may lie off the torus by the file's rounding
         let d = sub(p, middle);
-        let on = add(middle, mul(unit(sub(d, mul(normal, dot(d, normal))))?, radius));
+        let on = add(
+            middle,
+            mul(unit(sub(d, mul(normal, dot(d, normal))))?, radius),
+        );
         near(on, p, 0.01).then_some((v, on))
     })
 }
@@ -563,7 +570,11 @@ mod tests {
     fn a_rim_starts_where_no_window_is_in_the_way() {
         let solid = bend([0.0, 20.0], [-45.0, 45.0]);
         let out = rims_turned(&solid);
-        assert!(near(out.points[0], [25.0, 0.0, 0.0], 1e-9), "{:?}", out.points[0]);
+        assert!(
+            near(out.points[0], [25.0, 0.0, 0.0], 1e-9),
+            "{:?}",
+            out.points[0]
+        );
         assert_eq!(out.points[1..], solid.points[1..]);
         assert_eq!(out.edges, solid.edges);
         assert!(matches!(rims_turned(&out), Cow::Borrowed(_)));

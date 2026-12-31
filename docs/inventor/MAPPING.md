@@ -3900,11 +3900,14 @@ a face out when its edges lie within u of each other ("N faces between two edges
 within U mm of each other left out, the two edges made one", "its coincident boundary edges
 were collapsed within tolerance", or healed away after the import); the body stays closed with
 the same volume, a face short of the file's. Its width: over 16 even pieces of each edge the
-largest distance from the nearest other edge, looked for up to 3.3 · d as the band is. When
-u is more than half of it, u is the half rounded **down** to two digits, never below 1.E-5: with
+largest distance from the nearest other edge, looked for up to 3.3 · d as the band is, and up
+to 1.E-5 in every solid. When
+u is more than half of it, u is the half rounded **down** to two digits, not below 1.E-5: with
 u at the width or a little below some are still folded, and with 1.E-5 some solids "need
 repair" that come in clean with the half (`NONE_1.ipt`: a disc's rim 0.001 mm high, 0.0016 →
-0.00049).
+0.00049). Only for a sliver narrower than 1.E-5 mm u goes further down, to 1.E-6 (a member of
+`OpenHornet Canopy Bow.f3z`, 225 solids: 1.5E-6, whole). One narrower than 2.E-6 gets
+1.E-5: two edges that are one (`robot.f3z`) stay no face at 1.E-6, and more edges are then "too far".
 
 The factor of the other sizes is 1 (u < size), not the 2 of the edges: of the 71 corpus parts that read right
 only with a raised u the closest are a band 3.4 times u and a cone 3.2 times u; the sizes in
@@ -3912,17 +3915,15 @@ the parts that broke are 0.15 to 0.83 times u.
 
 Not separated: a face on a **spline surface closed in one
 direction** that SolidCraft "imported as surfaces" ("the imported face's seam edit left a
-trim crossing the base period", or a pcurve "off the spline's knot range") with u: a spring
-(`PiezoPusher-CounterPusher-Spring.ipt`, broke between u = 0.006 and 0.01; written 0.022), a
-collar (between 1.E-4 and 1.5E-4; written 7.3E-4), a lofted arm (between 5.E-4 and 7.E-4;
+trim crossing the base period", or a pcurve "off the spline's knot range") with u: a collar (between 1.E-4 and 1.5E-4; written 7.3E-4), a lofted arm (between 5.E-4 and 7.E-4;
 written 0.0083), and the camera mount (between 0.008 and 0.01; it is kept at 1.E-5 anyway by
 a band of 2.3e-4 between two spline edges, a band it survived up to 0.008, so there the rule
 is safe but not the cause). One part with such faces is exact only with its raised u
 (`5P.00.01.02-IB-VTP-Rudder-DEPRECATED.ipt`: a loft on its imported base body, whose two
 closed spline faces get u = 0.028) and loses that with a guard on closed spline faces; neither the loops (one loop of 4 to 11 edges in all), the closed direction nor the
 vertices' distance from the seam (2.2e-5 to 7 mm in the losers, 8e-6 in the winner) tell them
-apart. So that guard is not written: it would return 3 parts' references and 3 assemblies
-(two with the spring, one with the collar) and cost the one EXACT. A part with a thin face
+apart. So that guard is not written. A spring that broke so
+(`PiezoPusher-CounterPusher-Spring.ipt`, u = 0.022) reads whole on 0.72.1. A part with a thin face
 that none of these sizes catches (a sliver between two faces, not between two edges) is not
 covered either; the full corpus run is the check.
 

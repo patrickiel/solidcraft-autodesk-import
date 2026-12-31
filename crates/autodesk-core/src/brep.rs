@@ -975,7 +975,8 @@ pub struct Solid {
     /// uncertainty written").
     pub band: f64,
     /// The width (mm) of the narrowest sliver: a face of one loop whose every edge runs beside
-    /// the others, at its widest place. Looked for as [`Solid::band`] is, 0 without one within that reach.
+    /// the others, at its widest place. Looked for up to the uncertainty the
+    /// STEP writer may give, which is never less than `step::UNCERTAINTY`; 0 without one.
     pub sliver: f64,
 }
 
@@ -2518,9 +2519,11 @@ impl<'a> Reader<'a> {
 
     /// [`Solid::band`] of the faces read, looked for only up to the uncertainty the STEP
     /// writer may give for the edges' distance from their faces (`step::uncertainty`, at most
-    /// [`BAND_REACH`]): with edges on their faces nothing is measured.
+    /// [`BAND_REACH`]): with edges on their faces only the slivers narrower than the least one
+    /// are ([`Solid::sliver`]).
     fn bands(&mut self) {
         let reach = (crate::step::GAP_PER_DISTANCE * self.out.edge_off * 1.1).min(BAND_REACH);
+        self.slivers(reach.max(crate::step::UNCERTAINTY));
         if !(reach > crate::step::UNCERTAINTY) {
             return;
         }
@@ -2528,12 +2531,7 @@ impl<'a> Reader<'a> {
         // the straight pieces between them may be off the curve and by the reach
         let mut along: HashMap<usize, (Vec<V3>, [V3; 2])> = HashMap::new();
         let mut best = f64::INFINITY;
-        let mut sliver = f64::INFINITY;
         for f in 0..self.out.faces.len() {
-            if let [Loop::Edges(uses)] = self.out.faces[f].loops.as_slice() {
-                let uses: Vec<usize> = uses.iter().map(|u| u.0).collect();
-                sliver = sliver.min(self.sliver_width(&uses, reach));
-            }
             let mut edges: Vec<usize> = Vec::new();
             for l in &self.out.faces[f].loops {
                 if let Loop::Edges(uses) = l {
@@ -2591,6 +2589,17 @@ impl<'a> Reader<'a> {
         }
         if best <= reach && (self.out.band == 0.0 || best < self.out.band) {
             self.out.band = best;
+        }
+    }
+
+    /// [`Solid::sliver`] of the faces read, up to `reach`.
+    fn slivers(&mut self, reach: f64) {
+        let mut sliver = f64::INFINITY;
+        for f in &self.out.faces {
+            if let [Loop::Edges(uses)] = f.loops.as_slice() {
+                let uses: Vec<usize> = uses.iter().map(|u| u.0).collect();
+                sliver = sliver.min(self.sliver_width(&uses, reach));
+            }
         }
         if sliver <= reach && (self.out.sliver == 0.0 || sliver < self.out.sliver) {
             self.out.sliver = sliver;
