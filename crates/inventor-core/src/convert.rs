@@ -7185,20 +7185,7 @@ impl<'a> Converter<'a> {
         }
         if let ([(_, Operation::Join)], [body]) = (&steps[..], &named[..]) {
             if unseen.contains(body) {
-                for s in &mut self.out.steps[mark..] {
-                    match s {
-                        Step::Extrude(x) => x.operation = Operation::New,
-                        Step::Revolve(x) => x.operation = Operation::New,
-                        Step::Coil(x) => x.operation = Operation::New,
-                        Step::Sweep(x) => x.operation = Operation::New,
-                        Step::Loft(x) => x.operation = Operation::New,
-                        Step::Thicken(x) => x.operation = Operation::New,
-                        _ => {}
-                    }
-                }
-                if let Some((_, b)) = self.built.iter_mut().rev().find(|(n, _)| *n == number) {
-                    b.operation = Some(Operation::New);
-                }
+                self.as_new_body(number, mark);
                 steps = operations(&self.out.steps[mark..]);
             }
         }
@@ -7276,6 +7263,18 @@ impl<'a> Converter<'a> {
                     self.worked_on.extend(named.iter().map(|&b| (b, number)));
                 }
             }
+            None if joins && steps.len() == 1 && one_piece && self.touched_nothing(number) => {
+                self.as_new_body(number, mark);
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "{name} touches in the part none of the bodies there are and adds a \
+                         piece to one that has no name here; it now makes a body of its own"
+                    ),
+                    "feature-bodies",
+                );
+            }
             None => self.lose(
                 "degraded",
                 name,
@@ -7293,6 +7292,38 @@ impl<'a> Converter<'a> {
                 "feature-bodies",
             ),
         }
+    }
+
+    /// Makes the steps written from `mark` on make bodies of their own.
+    fn as_new_body(&mut self, number: u32, mark: usize) {
+        for s in &mut self.out.steps[mark..] {
+            match s {
+                Step::Extrude(x) => x.operation = Operation::New,
+                Step::Revolve(x) => x.operation = Operation::New,
+                Step::Coil(x) => x.operation = Operation::New,
+                Step::Sweep(x) => x.operation = Operation::New,
+                Step::Loft(x) => x.operation = Operation::New,
+                Step::Thicken(x) => x.operation = Operation::New,
+                _ => {}
+            }
+        }
+        if let Some((_, b)) = self.built.iter_mut().rev().find(|(n, _)| *n == number) {
+            b.operation = Some(Operation::New);
+        }
+    }
+
+    /// Whether the join at `number`, whose profile is one piece, touched none of the bodies
+    /// there were: the stored solid's history then has one piece more after its step.
+    fn touched_nothing(&self, number: u32) -> bool {
+        let Some(index) = self.m.get(number).and_then(|r| r.index) else {
+            return false;
+        };
+        let pieces = |solids: &[Solid]| solids.iter().map(|s| s.solids.len()).sum::<usize>();
+        (self.around)(index).is_ok_and(|a| {
+            a.left_out.is_empty()
+                && !a.before.is_empty()
+                && pieces(&a.after) == pieces(&a.before) + 1
+        })
     }
 
     /// The names here of the pieces of `body`, which was made in several, for the feature at

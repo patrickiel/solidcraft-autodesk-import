@@ -1040,6 +1040,12 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   it is written with operation `new` and the `body_name` (`booth.ipt` `Extrusion14`:
   operation 3, the first to name node 10; the history kept with the stored solid has 12
   bodies before it and 13 after it, and the piece touches five of them).
+- A join of one piece whose body has no name here (its feature is not carried over under one
+  name) is written with operation `new` too when the history kept with the stored solid shows
+  that it touched nothing: the solids after the step have exactly one piece more (a join of
+  one piece that touches a body never adds one). The
+  loss item `feature-bodies` (degraded) says so (`knee cap insert for THOR.ipt` `Extrusion5`:
+  a second lump of a body whose first is a derived part).
 - A cut, join, intersect or hole names the bodies it works on: `targets: [names]` (document:
   `"participants": [names]`), instead of the command's default and of `["*"]`. A join then
   leaves alone a body it touches and does not name (`Arm - effector hinge.ipt`
