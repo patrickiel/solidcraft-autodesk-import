@@ -8404,8 +8404,16 @@ impl<'a> Converter<'a> {
             .bodies_named(properties)
             .filter(|t| !t.is_empty() && !t.contains(&target))
             .ok_or(unread)?;
-        let all: Vec<u32> = std::iter::once(target).chain(tools.iter().copied()).collect();
-        let Some(names) = self.names_known(&all) else {
+        // a tool in several pieces is that many bodies here, all joined or cut
+        let mut names = self.names_known(&[target]);
+        for tool in &tools {
+            let known = self.names_known(&[*tool]).or_else(|| match operation {
+                Operation::Join | Operation::Cut => self.pieces_of(*tool, number, false),
+                _ => None,
+            });
+            names = names.zip(known).map(|(n, k)| [n, k].concat());
+        }
+        let Some(names) = names else {
             return Err(
                 "a body it combines has no name here that SolidCraft knows it by: the feature \
                  that made it is not carried over or made it in several pieces, or it was \
@@ -8416,6 +8424,7 @@ impl<'a> Converter<'a> {
         if !keep_tools {
             for tool in &tools {
                 self.body_names.remove(tool);
+                self.body_pieces.remove(tool);
             }
         }
         // what a join leaves is one body, also in pieces apart

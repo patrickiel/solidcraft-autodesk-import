@@ -1582,6 +1582,9 @@ names (*Several bodies*, whose rule of when a body can be named holds here too).
 - The target keeps its name for the features after it; the tools' names are gone, unless they
   are kept. A cut or an intersection that leaves the target in more pieces than it was takes
   its name as any cut does, counted without the tools that are used up.
+- A tool that is one body in several pieces in the file is several bodies here: a join or a
+  cut names them all as `tools` (`Arm - shoulder R.ipt` `Combine1`: `Solid2`, `Solid2 (2)`). An
+  intersection with such a tool, or a target in pieces, is not carried over.
 - Not carried over (`feature-error`): a body without a name that SolidCraft knows it by.
 - Not settled: a join of bodies that meet only along an edge or at a point. The file has one
   body; SolidCraft's `touching` is `separate` by default and makes them bodies of their own, and
