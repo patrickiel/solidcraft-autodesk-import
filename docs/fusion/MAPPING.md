@@ -1750,7 +1750,11 @@ component stays its solids):
   Refused: other faces, edges that are not two parallel lines, a side above the
   middle face (`full round of other faces`), a face of the pick that is not found.
   **A rule fillet** is a fillet of the copies its pick keeps, with its item's parameter as the
-  radius, whether it has a set or not; loss `rule-fillet-edges` (degraded).
+  radius, whether it has a set or not; loss `rule-fillet-edges` (degraded). A pick that keeps no
+  copy is on every edge of the faces of its rule, when the rule is of the kind `0, 2`, as the
+  model blobs keep these faces, in a body or alone (loss `edges-of-faces` too). Refused
+  (`fillet-selection`): a face kept with two outlines (`several copies of the face`), one that
+  is not kept or not read, and any other rule (`edge not stored`).
 - **Chamfer** → one chamfer for each set, seldom more (below) (FORMAT.md "Chamfer"), placed and named as a
   fillet's sets are: `edges` and `body` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written), the tangent chain SolidCraft's default. Kind 2 adds
