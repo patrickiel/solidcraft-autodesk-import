@@ -3876,22 +3876,23 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   two revolves of a component without bodies in `MGB_3.f3z`): it changed nothing, and SolidCraft refuses a cut with no body.
   The bodies it cut belong to features that are gone: the blob's steps 2 to 5 of `SINGLE Encoder`
   keep nine of them (y -123.5 to 4.5, none a maker in the list), four of which the file still stores.
-- **A cut that parts a body** leaves one piece the body's record and makes a record for the
-  other, with the cut as its maker (`Iteration 1.f3z` Extrude4: the hub and the ring of
-  `1st stage planet carrier`). Which piece has which record is not read; a later cut that
-  names the old record alone cut the ring there (Extrude5, 16028).
-  Most bodies a Combine, Scale, Align or Remove names and the import calls "made by a feature
-  that is not read" are such pieces: `Case_Revision 1 v14.f3d` cut 32112 of 15264 makes 32161,
+- **The pieces of a cut**: a cut that parts a body leaves one piece the body's record and makes a
+  record for each other, with the cut as its maker (`Iteration 1.f3z` Extrude4: the hub and the
+  ring of `1st stage planet carrier`; `Case_Revision 1 v14.f3d` cut 32112 of 15264 makes 32161,
   cut 32165 of that makes 32214, Combine17 (32885) joins the pieces; the main component of
-  `macro keyboard v2.f3z`: the cut of 2290 makes 63359. There the new record is probably the
-  larger piece: with the later features on it SolidCraft builds the smaller one (2860.6 mm³) as
-  stored and the larger to 40622.5 of 40626.2 mm³, without Fillet2, which it refuses.
-  Tried in SolidCraft 0.68.0 (an extrude's `body_names` names the pieces, and each naming was
-  tried in turn): a straight cut into two leaves the name on the upper piece along x, y or z,
-  other cuts in no order found. Four more components are read whole that way and none is
-  confirmed, each for another feature (`Case_Revision 1 v14` Extrude11, `Carrot_Patch` a base
-  body that needs repair, `macro keyboard v2` Fillet2; `Case_Revision 1 v15` not tried), so the
-  import does not do it.
+  `macro keyboard v2.f3z`: the cut of 2290 makes 63359). A Combine that cuts does the same.
+  **Which piece has which record is in the blob**: the records' body objects are bodies of the
+  `.smbh`, and the history behind the model ("The history behind the model") gives each as it was
+  at the end of the step that made the new ones, also where a later feature used it up.
+  `Spoon.f3d`, Combine1 is step 5: the target's record 562 is the piece of 275.51 mm³, the made
+  record 593 the one of 6770.34 mm³. RemoveBody takes 562 out and Combine2 joins to 593, 9241.37
+  mm³ in the blob, so it can be no other way round. **Neither size nor place tells, only the
+  blob**: the record stays with the smaller piece there and with the larger one in `Design 7
+  v2.f3d` (1105: 5726936.03 mm³, made 1136: 3924333.58). In `macro keyboard v2.f3z` 2290 keeps
+  2860.55 and 63359 is made with 44426.06; a cut into three keeps 63737 with 0.36631 and makes
+  67182 with 0.36631 (its mirror image) and 67187 with 1990.19. A revolve does the same: Revolve2
+  (3129) of `Jig` in `Air_Quality_Sensor_Assembly.f3z` parts 1910 (4134.41 left) and makes 3194
+  (435.65), which RemoveBody 3234 takes out.
 - **A feature that names pieces of another component**: Scale 95709 of `planet 4 v2` in
   `MGB_3.f3z` names 100009 and 107244, made by extrudes of component 26, beside its own 109590.
 - A Box and a Cylinder have the same lists ("Box and Cylinder").
@@ -5553,7 +5554,7 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   extrudes with one record 432, base features of other components 412.
 - Open: which lump of an extrude that makes several bodies has which
   record where its profile has not one entry for each body ("Which record is which lump"),
-  and the same for a revolve and for the pieces of a cut; the second byte of a body record; the pairs' numbers and `2E3AC990`; a
+  and the same for a revolve; the second byte of a body record; the pairs' numbers and `2E3AC990`; a
   target that names no record (`docs/TEST-FILES-WANTED.md` 15).
 
 #### RemoveBody
@@ -6886,6 +6887,9 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   records name them: `PrintNC-V3.0.f3d` object 886486 and object 48843 of a design of a
   `.f3z`). In the sample the record lists 22057, the record of body 22053, whose maker
   is 22013.
+  A copied join that touches no body is a body of its own: Mirror 966 of `Gripper v0` (`Robot
+  Assemble.f3z`) selects Extrude3 and the three fillets on it (977, 981, 985, 989), changes the body
+  276 and makes the one record 1040, which Move1 (1041) names.
 - **The definition** `C444E6AD` (versions 0 and 1): two zero bytes; then, not in the
   oldest layout (stream version 3 and some of 4: the plane's holder follows at once),
   **a byte that says join** and a reference to a parameter item `D91D429C` or none (one

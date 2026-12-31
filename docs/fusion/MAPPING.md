@@ -548,11 +548,12 @@ component stays its solids):
   - **Refused**, `bodies-of-another-component` with `ComponentFromBodies:` and: `several
     bodies`, `body not found`, `imported body not found` (the base feature has no solid of the
     record), `body made by Combine` (and every maker that is no base feature, extrude, revolve,
-    sweep, pipe, loft, Thicken, Form, Convert Mesh, Box, Cylinder, Split, Mirror or pattern),
+    sweep, pipe, loft, Thicken, Form, Convert Mesh, Box, Cylinder, Split, Mirror or pattern; not a
+    Combine that cut the body off the one body it changed: "The pieces of a cut"),
     `body made in a third component`, `a feature of another component` (its
     coordinates may be that component's; not for a Combine's tool, next point), `one of a revolve's several bodies` (which is
-    which is not known; an extrude's: "Several bodies of one extrude"), `a piece of another body` (the feature that made it cut it off a
-    body that was there).
+    which is not known; an extrude's: "Several bodies of one extrude"), `a piece of another body` (the feature that made it changed several
+    bodies, or joined; a piece cut off one body brings what made that body).
   - **A Combine's tool made in a further component** (one the body never was in): what made it
     does not come along; the tool stands as the copy the Combine's component keeps of it, as in
     a component's own Combine (`combine-tools`). Read so: `Harness` of `Casing.f3z` and
@@ -777,15 +778,11 @@ component stays its solids):
   without the removed body. Refused (`remove-body`): `body not found`, `body still there` (its
   record does not say it is gone), `one of an extrude's several bodies` (where they are not told apart, "Several bodies of one extrude";
   the one body a join made of all of an extrude's is named, "Bodies of a join or cut", rule 2), `body made by KIND` (a feature
-  that is not read, or a Combine that cut its target in more than two pieces), `body of a
+  that is not read), `body of a
   base feature not found`, `bodies of another component`, `body used up`. Samples of the first
   open ones: `Monitor_5-Zoll.f3d` (one of an extrude's), `SMBeeHive1.2.f3z` (`L2`: the body's
   maker is not among the features listed for the component).
-  - **The second piece of a Combine's target**: when a cutting Combine made one body, its
-    target is in two pieces, and SolidCraft calls them `NAME` and `NAME (1)`. The removed one
-    is written as `NAME (1)`; which piece SolidCraft gives that name is its own choice, and the
-    comparison with the stored solids decides (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7
-    v2.f3d`: exact).
+  - A piece of a body a cut parted is told by "The pieces of a cut".
   - **A component whose listed features are RemoveBodies only** has the features the timeline
     alone holds too, in the timeline's order (`history::unlisted`): the base feature that made
     its bodies is left out of the list. Base features and RemoveBodies of their bodies alone are
@@ -1972,11 +1969,11 @@ component stays its solids):
   rectangular pattern: what its copies are is not proved) or the kind of another feature (a modelled Thread, Shell, SnapFit, ...). The
   body its copy of a new-body step is has a name (`body_names`) when the features it selects
   made one body between them, as a new body, and the Mirror lists one record
-  (`Repeated::one_body_each`; a pattern the same, one record for each copy). Otherwise which
-  body is which is not proved, and a later Combine, Move or Mirror that names one is refused
-  (`body made by Mirror`). A copy of a join that touches nothing is a body of its own in
-  Fusion and a lump of the joined body in SolidCraft: no name (Mirror 966 of `Gripper v0`,
-  `Robot Assemble.f3z`).
+  (`Repeated::one_body_each`; a pattern the same, one record for each copy). It has one too
+  when the Mirror lists one record and repeats joins alone, with the fillets and chamfers on them
+  (`history::joins_apart`): the copy touched nothing (Mirror 966 of `Gripper v0`, `Robot
+  Assemble.f3z`). Otherwise which body is which is not proved, and a later Combine, Move or Mirror
+  that names one is refused (`body made by Mirror`).
   Of whole bodies, as SolidCraft saves `solid.mirror {bodies}`: `features` empty, `bodies` the names of
   the bodies its selections' records name (named as for a Move). New bodies
   (the definition's byte 0, or none): `body_names`, one for each body, from the body
@@ -2166,7 +2163,7 @@ component stays its solids):
     45 degrees it has two sizes, the first on the face whose normal has the larger z (Chamfer):
     told only for an axis nearer to Z than 45 degrees, else each face goes by itself.
   - **A body an earlier cut parted**: SolidCraft leaves one piece the name and calls the other
-    `NAME (1)`, and the file does not say which. When SolidCraft finds no face at the point on
+    `NAME (1)`; for a moved face the piece is not told. When SolidCraft finds no face at the point on
     `NAME`, the design is asked for once more with these faces on `NAME (1)`, and that is kept
     only when all of it builds (`selfcheck`, `on_the_other_piece`; `70-1174 v5` of
     `Micro Class Drone.f3d`). Not when SolidCraft's first refusal is of another feature: what
@@ -2768,8 +2765,11 @@ tried in SolidCraft.
    written as a join: SolidCraft gives the loose piece to the named body with a warning, and
    where a later join connects the piece the body is the same (loss `joined-later`; `ActionEmblem`
    of `TinyEngineerBellButton.f3d`, `case bottom v6`). Where a later feature names the piece it
-   would need the profile's regions parted into a join and a new body; the one component that
-   asks for it is `Crankcase body` of `3D Printable Radial Engine`. Not built.
+   would need the profile's regions parted into a join and a new body, a feature the designer
+   never made: `Crankcase body` and `Piston` of `3D Printable Radial Engine` stay exact solids. Neither
+   `targets`, `body_name` nor `body_names` makes the piece a body. The same for a joining Combine whose
+   tools lie apart (SolidCraft: "Combine Join keeps the 2 separate pieces of `A` in one body"): 16
+   components of `Dropbear (with materials).f3z`.
    A joining extrude that made its bodies and whose selections name no body record
    (`history::joins_nothing`) is a `new_body`: a join would meet every body it touches, or have
    none. Loss `join-new-body`, degraded; confirmed: `planet 4 v2` of `MGB_3.f3z`. A cut that names
@@ -2799,15 +2799,34 @@ tried in SolidCraft.
 3. A body of list 2 is used up for every later feature that names one.
 
 Written without names, where rule 2 would ask for them: a body an earlier cut parted, the
-cut naming that body and having made the other piece (`Known::parted`; which piece
-SolidCraft leaves the name is not told: in `1st stage planet carrier` of `Iteration 1.f3z`
-it is the hub, and the next cut, limited to that name, missed the ring; four files of the
-corpus have the case; not when joins took every piece the cut made back into that body: it is
+cut naming that body and having made the other piece, where the pieces are not told ("The pieces of a
+cut"; `Known::parted`: in `1st stage planet carrier` of `Iteration 1.f3z`
+SolidCraft leaves the hub the name, and the next cut, limited to that name, missed the ring;
+not when joins took every piece the cut made back into that body: it is
 one again and has its name); a feature with no holder; a
 selection that names no record or several; a body no earlier feature of the component made; a
 body used up before; a body of list 2 that list 3 does not name; a join that leaves two or
 more of its bodies and takes others in; one of the several bodies of one feature that are not told apart (below),
 unless the feature takes them all.
+
+**The pieces of a cut** (`history::Parted`, `import::pieces_as_parted`, `selfcheck::pieces_told`;
+FORMAT.md "The pieces of a cut"). For a cut or intersect by an extrude, a revolve or a Combine (not
+into a new component) that made bodies of those it changed, where any selection of a body names one it
+made. Every piece has its record's name: the body changed `Body N`, those made in the feature's
+`body_names`. Which piece SolidCraft gives which name is its own order, so it is told by the solids:
+
+1. The import reads each piece as it was at the end of the step that made the new ones, from the history
+   behind the model of the blob that lists them all.
+2. The design is built up to the cut, and those pieces are opened beside it. A piece is the same as
+   one of the file's when volume and area agree within 1e-3 and the box within 0.01 mm, with that one only.
+3. Where SolidCraft gave a name to another piece, the names change places in the cut and all in front
+   of it; the features behind keep theirs. Cuts are taken in their order.
+
+No feature is added, and the finished history is compared with the stored solids as strictly as any.
+Refused, `cut-pieces`: `piece not read`, `cut not built`, `not told apart` (other pieces than the
+file's, or two alike), `not asked` (nobody to build it). `Design 7 v2.f3d` opens as its history, whole, and
+a component of `Carrot_Patch_V1.1 2.5kg version.f3d` and the main one of `macro keyboard v2.f3z`. Read and held by a refusal of SolidCraft's: `Spoon.f3d`,
+`Jig`, `Case_Revision 1` v14 and v15 (`REFUSALS.md` "Behind a named piece of a cut").
 
 **Several bodies of one extrude** (`history::told_apart`, `entries_of`; FORMAT.md "Which record is
 which lump"): an extrude that makes new bodies, with a profile of one sketch and one pieces object that
