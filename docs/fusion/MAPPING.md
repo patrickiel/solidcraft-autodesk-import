@@ -2927,7 +2927,8 @@ whole history, until one equals the stored solids:
 1. the hollow edges of one radius first (`selfcheck::hollow_first`; FORMAT.md "Fillet"): the
    sets of a radius as one feature, before it one of their hollow edges between flat faces, with the chains
    spelt out and then the picks alone. SolidCraft's faces and edges of the body before the fillet say
-   which are hollow. The feature takes the name of a set that no longer stands alone; a fillet
+   which are hollow: for several fillets the whole design is built once and rolled back to each (`Host::rolled`),
+   since built anew up to each a history of 100 features takes minutes. The feature takes the name of a set that no longer stands alone; a fillet
    of one set is parted into `Fillet1 hollow edges` and `Fillet1`. Loss `hollow-edges-first`
    (degraded). `Hat` of `TinyEngineer.f3d`, both `Arm Steering`;
 2. every chain off (`History::picked_alone`; loss `tangent-chain-off`, degraded): the picks hold the
