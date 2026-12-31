@@ -646,6 +646,21 @@ history SolidCraft refuses anyway:
   (15) cannot close: no neighbouring plane extends across it".
 - `Arms_Body v1`: a later feature names a base mesh body that is "not closed".
 
+## Behind a named piece of a cut
+
+Asked on 0.72.1 with the pieces under their own names (MAPPING.md "The pieces of a cut"):
+
+- `Spoon.f3d` (one solid, whole but for this) Fillet2: "larger than the faces beside its edges allow".
+- `Gripper v0` of `Robot Assemble.f3z`: a fillet by the same words, and Fillet3 "the blend failed".
+- `Case_Revision 1` v14 and v15, Extrude11: "unknown profile at [-112.971, -57.219] in Sketch1", an engraved
+  icon of 0.3 mm whose cubic splines cross the lines of a square by 0.003 mm; the sliver region is not found.
+- `Jig` of `Air_Quality_Sensor_Assembly.f3z`, DeleteFace1: a spline face beside a torus.
+- `mcu_base_einsy v2` of `Prusawire.2026.R1_Modeled_Belts.f3z`, Hole7, before the cut: "the hole's depth, measured from
+  its position, ends at or above the face it enters". Not looked into: it may be ours.
+- `Claw_Undermount v8` of `CENTERSTAGE_Off_Season_Fusion360.f3z`, Combine1 and Combine2: "Tool ... is a surface body, and
+  a join needs solids". Not looked into: it may be ours.
+- `Practica2_Jarron v2` of `DecorativeVase.f3d`, Shell1 (2.5 mm), before the cut: "an edge of the wall closes to nothing".
+
 ## Would need a feature the design does not have
 
 - The four `TimingPulley...` of `MOD_JOINT.f3z`, C-Pattern2: a pattern of the faces of the gap that the first

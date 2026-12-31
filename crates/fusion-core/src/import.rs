@@ -552,6 +552,10 @@ fn read_designs(
                 }
                 other => other,
             };
+            let history = history.and_then(|mut h| match pieces_as_parted(&designs[d].1, own.map(|x| x.0), &mut h) {
+                Ok(()) => Ok(h),
+                Err(why) => refuse("cut-pieces", "piece not read", &format!("a later feature names a piece of a body a cut parted, and which piece that is does not show: a piece as the cut left it is not read ({why})")),
+            });
             out.history.insert(c, history);
         }
     }
@@ -634,6 +638,32 @@ fn tool_steps(data: &[u8], structure: Option<&Structure>, h: &mut History) -> Re
             }
             let solid = open.body(record).map_err(|e| e.to_string())?;
             h.set_tool(holder, step::write(&solid, "Tool"));
+        }
+    }
+    Ok(())
+}
+
+/// Gives the history `h` the solids each cut that parted a body left, from the history behind
+/// the model (docs/fusion/FORMAT.md "The pieces of a cut").
+fn pieces_as_parted(data: &[u8], structure: Option<&Structure>, h: &mut History) -> Result<(), String> {
+    if h.parted.is_empty() {
+        return Ok(());
+    }
+    let structure = structure.ok_or("the design's components are not read")?;
+    let members = crate::blob_members(data).map_err(|e| e.to_string())?;
+    for parted in &mut h.parted {
+        let mut lists = structure.components.iter().flat_map(|c| &c.blobs).filter(|l| l.history);
+        let found = lists.find_map(|l| {
+            let key = |body: u64| Some(l.bodies.iter().chain(&l.left_out).find(|b| b.1 == body)?.0);
+            Some((l, parted.pieces.iter().map(|p| key(p.body)).collect::<Option<Vec<u64>>>()?))
+        });
+        let (list, keys) = found.ok_or("no blob with a history lists all of them")?;
+        let member = members.iter().filter(|b| structure.folder.is_empty() || b.folder == structure.folder).find(|b| b.name == list.name);
+        let blob = member.ok_or("its blob is not in the file")?.read(data).map_err(|e| e.to_string())?;
+        // the bodies the cut made stand behind those it changed
+        let (held, made) = keys.split_at(parted.pieces.iter().filter(|p| !p.made).count());
+        for (piece, solid) in parted.pieces.iter_mut().zip(crate::as_parted(&blob, held, made).map_err(|e| e.to_string())?) {
+            piece.step = step::write(&solid, &piece.name);
         }
     }
     Ok(())
