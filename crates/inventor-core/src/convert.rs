@@ -1165,6 +1165,9 @@ fn pair(a: u32, b: u32) -> (u32, u32) {
 /// The place in an extrude's list of properties of the setting "Cut Across Bend" (a boolean; only
 /// the longer list of a sheet metal cut reaches this far).
 const CUT_ACROSS_BENDS: usize = 31;
+/// The same setting in the shorter list older releases write for sheet metal.
+const OLD_CUT_ACROSS_BENDS: usize = 16;
+const OLD_SHEET_LIST: usize = 20;
 
 impl<'a> Converter<'a> {
     /// From now on every parameter is named with `prefix` in front (letters, digits and `_`,
@@ -2399,6 +2402,11 @@ impl<'a> Converter<'a> {
                     continue;
                 };
                 if !near(key, outward, 1e-9) {
+                    continue;
+                }
+                // the front of a sheet has axes of its own there, those of its flat pattern
+                let mut fronts = self.fronts.values().chain(self.sheets.values().flatten());
+                if fronts.any(|(_, out)| dot(*out, outward) > -1.0 + 1e-6) {
                     continue;
                 }
                 let later: Vec<[V3; 2]> = self
@@ -6252,6 +6260,11 @@ impl<'a> Converter<'a> {
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::MoveFaces) => {
                     self.split_bodies.extend(self.one_body(properties, 8));
                     continue;
+                }
+                Body::Feature { properties }
+                    if self.kind_of(r) == Some(Kind::Extrude) && self.across_bends(properties) =>
+                {
+                    properties
                 }
                 Body::Feature { properties }
                     if self.kind_of(r) == Some(Kind::Plate)
@@ -11549,7 +11562,11 @@ impl<'a> Converter<'a> {
 
     /// Whether an extrude is a cut made in the unfolded sheet ("Cut Across Bend").
     fn across_bends(&self, properties: &[u32]) -> bool {
-        let set = self.prop(properties, CUT_ACROSS_BENDS, n::BOOLEAN);
+        let at = match properties.len() {
+            OLD_SHEET_LIST => OLD_CUT_ACROSS_BENDS,
+            _ => CUT_ACROSS_BENDS,
+        };
+        let set = self.prop(properties, at, n::BOOLEAN);
         matches!(set.map(|r| &r.body), Some(Body::Boolean { value: true }))
     }
 
@@ -11574,7 +11591,7 @@ impl<'a> Converter<'a> {
         };
         let plane = crate::unfold::flat_plane(flat)
             .ok_or("it leaves some bends as they are, and SolidCraft unfolds them all")?;
-        let (called, unfolding) = self.unfolded_for(number, body, &plane)?;
+        let (called, unfolding) = self.unfolded_for(number, name, body, &plane)?;
         if unfolding.motion.is_some() {
             return Err("the plate it holds still is one SolidCraft cannot hold".into());
         }
@@ -11623,6 +11640,7 @@ impl<'a> Converter<'a> {
     fn unfolded_cut(
         &mut self,
         number: u32,
+        name: &str,
         properties: &[u32],
         frame: &Frame,
     ) -> R<(u32, String, crate::unfold::Unfolding)> {
@@ -11637,7 +11655,7 @@ impl<'a> Converter<'a> {
                 _ => return Err("the sheet it cuts could not be read".into()),
             },
         };
-        let (called, unfolding) = self.unfolded_for(number, body, frame)?;
+        let (called, unfolding) = self.unfolded_for(number, name, body, frame)?;
         Ok((body, called, unfolding))
     }
 
@@ -11646,13 +11664,10 @@ impl<'a> Converter<'a> {
     fn unfolded_for(
         &mut self,
         number: u32,
+        name: &str,
         body: u32,
         frame: &Frame,
     ) -> R<(String, crate::unfold::Unfolding)> {
-        let &(maker, after) = self
-            .sheet_from
-            .get(&body)
-            .ok_or("the body it cuts was not made as a sheet")?;
         let called = match self.names_known(&[body]).as_deref() {
             Some([one]) => one.clone(),
             _ => return Err("the body it cuts is not known by a name".into()),
@@ -11668,6 +11683,8 @@ impl<'a> Converter<'a> {
                 _ => Err("the part has more than one body there".into()),
             }
         };
+        // plates and the bends between them are a plain body until SolidCraft makes it a sheet
+        let (maker, after) = self.sheet_from.get(&body).copied().unwrap_or((number, false));
         let held = crate::unfold::held(&solid(maker, after)?)
             .ok_or("the plate that can be held still was not found")?;
         let k_factor = match self.inner_length.contains(&body) {
@@ -11675,6 +11692,12 @@ impl<'a> Converter<'a> {
             false => crate::unfold::K_FACTOR,
         };
         let unfolding = crate::unfold::unfolding(&solid(number, false)?, &held, k_factor, frame)?;
+        if !self.sheet_from.contains_key(&body) {
+            let thickness = format!("{} mm", num(held.thick));
+            let radius = thickness.clone();
+            self.make_sheet(number, body, &called, name, thickness, &radius, None, None)?;
+            self.front_of(body, &called);
+        }
         Ok((called, unfolding))
     }
 
@@ -11698,7 +11721,7 @@ impl<'a> Converter<'a> {
             let why = |why: String| {
                 format!("it repeats a cut across the bends, in the unfolded sheet, and {why}")
             };
-            let (body, unfolding) = self.unfolded_for(cut, sheet, &frame).map_err(why)?;
+            let (body, unfolding) = self.unfolded_for(cut, name, sheet, &frame).map_err(why)?;
             // the others are repeated as they are, so they have to be on the plate that stays
             for (_, b) in self.built.iter().filter(|(_, b)| features.contains(&b.name)) {
                 let stays = b.frame.as_ref().is_none_or(|f| {
@@ -11732,7 +11755,7 @@ impl<'a> Converter<'a> {
                         MirrorPlane::Free { origin, normal } => (origin, unit(normal)?),
                     };
                     let beyond = unfolding.mirrored(origin, normal);
-                    let (_, other) = self.unfolded_for(cut, sheet, &beyond).map_err(why)?;
+                    let (_, other) = self.unfolded_for(cut, name, sheet, &beyond).map_err(why)?;
                     let plane = crate::unfold::flat_mirror(&unfolding, &beyond, &other)
                         .ok_or_else(|| why("its mirror plane is none there".into()))?;
                     flat = Some(plane);
@@ -11845,7 +11868,7 @@ impl<'a> Converter<'a> {
         let operation = self.operation(properties, 0)?;
         // in a sheet that lies unfolded already there is no bend to cut across
         let unfolded = match self.across_bends(properties) && self.flat.is_empty() {
-            true => Some(self.unfolded_cut(number, properties, &frame).map_err(|why| {
+            true => Some(self.unfolded_cut(number, name, properties, &frame).map_err(|why| {
                 format!("it is cut across the bends, in the unfolded sheet, and {why}")
             })?),
             false => None,
@@ -17329,8 +17352,8 @@ mod tests {
         ]);
         let m = Model::new(&raw, &l);
         let none = || Err(String::new());
-        let told = |at: usize, node: u32| {
-            let mut p = vec![0; 34];
+        let told = |long: usize, at: usize, node: u32| {
+            let mut p = vec![0; long];
             p[at] = node;
             Converter::new(
                 &m,
@@ -17348,9 +17371,12 @@ mod tests {
             )
             .across_bends(&p)
         };
-        assert!(told(31, 2));
-        assert!(!told(31, 1));
-        assert!(!told(30, 2), "another setting");
+        assert!(told(34, 31, 2));
+        assert!(!told(34, 31, 1));
+        assert!(!told(34, 30, 2), "another setting");
+        assert!(told(20, 16, 2), "the list of older releases");
+        assert!(!told(20, 16, 1));
+        assert!(!told(34, 16, 2), "another setting in the longer list");
     }
 
     /// A lost entry leaves the body unknown to what comes after it, unless the history proves

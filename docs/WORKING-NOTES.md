@@ -9,6 +9,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 ### Picks, sketches and profiles
 
+- **A sketch on the front of a sheet has other axes** (0.72.1): `sketch.create` with a `face` of a
+  sheet metal body takes the frame of its flat pattern on the front side. Measured after
+  `sheet.recognize`: +Y (X, −Z), +X (−Y, −Z), −Y (−X, −Z), −X (Y, −Z), each half a turn from the axes
+  of a plain body's face; ±Z the same.
+- **A cut in a sheet has to end exactly at the panel's face, or 1e-6 mm from it** ("sheet machining
+  depth is below ..."). A plane written with nine decimals beside a folded panel at an odd angle
+  misses it by 1e-10: `V5 Shooter Frame Channel Part 2.ipt` `Cut1`, `M - Main Hook.ipt`. Open.
 - An edge or face pick snaps to the nearest one with no tolerance: a wrong point silently takes a
   wrong edge, so every pick is checked against stored geometry before it is emitted.
 - A face pick within 0.1 % of the body diagonal of another face is refused as ambiguous.

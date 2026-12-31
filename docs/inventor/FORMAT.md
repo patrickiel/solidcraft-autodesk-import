@@ -1180,10 +1180,11 @@ positions 8 to 18.
   does not say which side the sheet lies on: here it points out of it.
   A pattern (`Notch Pattern`) and a mirror (`Everything Mirrored`) of such a cut work in the
   unfolded sheet too: made there, both give the stored solid (`Alu Angle 1x1x11.ipt`).
-  Open: how the older list (20 entries) says it. `Channel - Spring Clip.ipt` `Cut1` is such a cut:
-  its sketch holds the outline of the flat sheet, 18.675 mm long past the bend, and its step
-  takes 4.96 mm³ on both sides of the bend, the straight cut 2.50. Of its cuts the boolean at 16 is true
-  in `Cut1` only (in `Hard Drive Bracket.ipt` in `Cut1` and `Cut3`, not compared); 18 is false in all.
+  The older list (20 entries) has the same boolean at **16**: `Channel - Spring Clip.ipt` `Cut1` in
+  its releases 2016 and 2017 (20 entries) and 2018 to 2022 (34 entries, true at 31). Its sketch holds the
+  outline of the flat sheet, 18.675 mm long past the bend; the step takes 4.96 mm³ on both sides of
+  the bend, the straight cut 2.50. `Cut1` and `Cut3` cut in the unfolded sheet give the stored solid.
+  18 is false in all.
 - **A second side** (positions 27 to 29; the property list has 30 or 31 entries in all but
   624 of the 18980 extrude nodes, which have 18, 20 or 34). An extrude that goes to both sides
   of its sketch plane with a length of its own on each has, beside the properties above, 27
