@@ -42,6 +42,7 @@ const INFO: &[&str] = &[
     "component-unnamed",
     "component-without-body-not-placed",
     "body-no-solid",
+    INSIDE,
     "design-not-placed",
     "occurrence-removed",
     "component-removed",
@@ -64,6 +65,10 @@ const DEGRADED: &[&str] = &[
     "root-occurrence-moved",
     design::OVER_OPEN_LIMIT,
 ];
+
+/// The code of the faces left out because they lie inside the material of a solid
+/// (`autodesk_core::brep::Solid::walls`).
+pub const INSIDE: &str = "faces-inside-solid";
 
 /// The code of the bodies in the design that the timeline joined into another body
 /// ([`Structure::joined`]): each may be a solid too many.
@@ -813,10 +818,10 @@ impl Read {
             let read = open.body(record).map(|solid| {
                 let mut text = step::write(&solid, name);
                 text.shrink_to_fit();
-                (solid.solids.len(), solid.solids.iter().map(Vec::len).sum::<usize>(), Tolerance::of(&solid), text)
+                (solid.solids.len(), solid.solids.iter().map(Vec::len).sum::<usize>(), Tolerance::of(&solid), text, solid.walls)
             });
             let losses = &mut self.plan.losses;
-            let (solids, faces, tolerance, text) = match read {
+            let (solids, faces, tolerance, text, walls) = match read {
                 Ok(read) => read,
                 Err(why) => {
                     let why = why.to_string();
@@ -830,6 +835,7 @@ impl Read {
                     continue;
                 }
             };
+            lose(losses, INSIDE, walls, "faces inside the material of a solid are left out: they bound nothing, and the solid is the same without them");
             self.bodies.push(Body {
                 component: c,
                 blob: blob.name.clone(),

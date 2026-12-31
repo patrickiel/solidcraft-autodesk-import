@@ -285,6 +285,10 @@ Open:
     reasons Inventor's corpus knows too; none of the record names new with Fusion
     (`t_spl_sur`, `loft_spl_sur` ...) is among them, so those did not occur on a face of a
     closed body's current model or are read.
+  - Of the edges shared by more than two faces most are at faces that lie inside the material of
+    the solid, in 9 designs (`docs/inventor/FORMAT.md` "Faces inside the material"); one body
+    has a loop that runs there and back along the edge, and two are not explained (the end of
+    "Edges where the body touches itself" there).
   - The outcome does not follow the first f64 (every value from 0 to 230 reads).
   - Blobs outside `FusionAssetName[Active]` (`AggregationAsset` 200, `FusionAssetName` 150,
     `MfgWorkingModel…`, `FlatPatternAssetSubType`) were read alike; whether they are the

@@ -900,6 +900,10 @@ impl Guest for Plugin {
             let [told] = told;
             outcome.loss.insert(at, told);
         }
+        if outcome.design == Design::ExactBody {
+            let walls = reference.as_ref().map_or(0, |r| r.walls);
+            outcome.loss.extend(selfcheck::inside_loss(walls));
+        }
         let bytes = if outcome.design == Design::ExactBody && exact_bytes.is_some() {
             // the sketches of the design as it is now: one SolidCraft refused is not in it;
             // and its colour
@@ -1144,6 +1148,7 @@ mod tests {
             solids: 1,
             faces: 6,
             pieces: 1,
+            walls: 0,
             tolerance: oracle::Tolerance::default(),
         });
         let checked = run(&solid);

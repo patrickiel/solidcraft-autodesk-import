@@ -175,6 +175,7 @@ fn one(
         solids: body.solids,
         faces: body.faces,
         pieces: body.pieces,
+        walls: body.walls,
         tolerance: body.tolerance,
     });
     let mut asked = Some((part, written));
@@ -517,6 +518,7 @@ mod tests {
                 solids: 1,
                 faces: 6,
                 pieces: 1,
+                walls: 0,
                 tolerance: Default::default(),
             }),
             ..PartDef::unread(name.into(), format!("{name}.ipt"))
