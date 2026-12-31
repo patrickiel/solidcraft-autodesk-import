@@ -520,7 +520,8 @@ number). Its links, its steps and its angle dimension are carried over with it.
 - Only when every copy has every curve of the original, drawn, of the same kind (lines, arcs,
   circles, points) and where the pattern puts it (within 1e-5 cm); else its links stay
   `constraint-kind`. At most 500 copies, SolidCraft's limit. A single point beside the curves that not
-  every copy has stays out. The single points of a pattern are drawn when one of them is.
+  every copy has stays out. The single points of a pattern are drawn when one of them is,
+  and so is the centre.
 - The way round is the one that fits the drawn copies; one direction that is the file's second is
   SolidCraft's first.
 - Along a projected edge the direction is written as it is: which way such a line runs is

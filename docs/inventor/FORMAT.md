@@ -318,7 +318,8 @@ Held against the stored positions of every link: 672 of 680 circular patterns an
 1,696 rectangular ones fit in all of them. Not: `Beam_15mm.ipt` #169, `Rear Casing.ipt` #1514,
 `CE-1.3.2.ipt` #57, `Desafio 3 - MASA.ipt` #143, `V5 Shooter Frame Channel Bracket Part 3.ipt`
 #402 (why is open), and patterns with no group or no line (`Arduino_Uno`, `PCB_front`). With
-no first line the first count is 1 (`472-2921_HALF.ipt`).
+no first line the first count is 1 (`472-2921_HALF.ipt`). In seven sheet parts of one hole or row
+(`Alu Angle 1x1x1.ipt`) both counts are 1 and the copies of an earlier count are still there.
 
 What else belongs to a pattern, and says nothing more:
 
@@ -326,7 +327,9 @@ What else belongs to a pattern, and says nothing more:
   the direction line (20), two steps (16, 12), i32 how many steps apart (8), the pattern (4). A
   copy is tied to the one before it, and a full ring's last to its first. Longer variants name
   merged points first.
-- `52534838`, the step: the sketch, the centre or the direction line, the pattern.
+- `52534838`, the step: the sketch, the centre or the direction line, the pattern. Some sketches
+  keep steps and links whose pattern is 0 and no pattern node with them (`Wheel_Rim.ipt` #342):
+  by their look a pattern that was taken apart; what its links still hold is open.
 - `bf3b5c84`, a circular pattern's total angle as a dimension: from the end the parameter (39),
   the centre (31), two points (27, 23); the value is the angle at the first point in 138 of 138.
 

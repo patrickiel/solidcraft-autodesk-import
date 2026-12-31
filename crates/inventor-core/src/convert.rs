@@ -3178,8 +3178,15 @@ impl<'a> Converter<'a> {
                 let members = p.members.iter().map(|x| x.0);
                 members.filter(|&e| e != 0 && self.point(e).is_some())
             };
-            if p.sketch == st.number
-                && points().any(|e| used.contains(&e) && !st.ids.contains_key(&e) && !centres.contains(&e))
+            if p.sketch != st.number {
+                continue;
+            }
+            // (the centre may also be a circle)
+            if p.circular && self.point(p.around).is_some() {
+                used.push(p.around);
+            }
+            if points()
+                .any(|e| used.contains(&e) && !st.ids.contains_key(&e) && !centres.contains(&e))
             {
                 used.extend(points());
             }
