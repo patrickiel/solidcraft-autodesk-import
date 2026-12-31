@@ -2651,6 +2651,18 @@ lie on the curve, e.g. where another curve crosses it (`KickplateVessel.ipt`: a 
   its ends as three outer loops (the solid is the slot shape they cover together), `Exhaust.ipt`
   a disc and a smaller disc inside it. So the profile is the area the outer loops cover together,
   less the holes; an outer loop inside a hole is material again (8 seen).
+- **An outer loop that is a hole all the same.** In 12 parts an outer loop drawn wholly inside
+  another one, with no inner loop on the same curves, bounds a hole of the step:
+  `frame_uni_vert.ipt` (2014, `Extrusion1`: two rounded squares, both with `flags` 0x18; the step
+  adds the square tube), `Hub for rachet.ipt`, `Strength Plate (0.125 Steel).ipt`,
+  `472-2922-trim.ipt`. Such a loop inside another is mostly filled (`Exhaust.ipt`; 203 loops of
+  the corpus left no wall). No byte of the
+  loop, its entity references or the bound is known that tells the two apart (**open**); the
+  stored history does: every curve of such a loop left a wall (a face named with the feature,
+  the curve's entity and kind 20) in the feature's step, which it cannot when the area on both
+  sides of it is material. A curve that another loop runs along too says nothing: the wall can
+  belong to that loop (`Cycloidal Ring.ipt`, `Hookcrossbrace.ipt`,
+  `algaePivotPlate - Motor.ipt`, filled).
 - **A hole that is also an outline.** When the area inside a hole belongs to the profile as
   well, the bound holds the same pieces of curve twice: as an inner loop (a circle with
   `forward` 0) and as an outer loop (`forward` 1). `bearingHousing.ipt` (2020, `Extrusion2`):
