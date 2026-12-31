@@ -681,7 +681,8 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   `6050B41C` the older base mesh feature ("Mesh"),
   `49004167` BoundaryFill, `68691143` MeshRepair, `04CA8901` Lip,
   `BE693D4C` MeshReduce, `99F375B3` unfold group ("Unfold and Refold"), `827B3935` a package's custom feature
-  (`ElectronicsPackageGenerator`, object 6336 of `5906 Proto Doubler PiCowBell.f3d`: it changes no body,
+  (`ElectronicsPackageGenerator`, object 6336 of `5906 Proto Doubler PiCowBell.f3d`, class version 1,
+  866 bytes: it names the features it holds together, each of which names it back, and changes no body,
   step 88 is step 87),
   `8DBAF917` (no name, 11). `7AFA0A65` ContourFlange is read ("ContourFlange"), so is
   `74479086` MoveBody ("Move").
@@ -1102,8 +1103,11 @@ extrudes, fillets and chamfers).
   `Prusawire.2026.R1_Modeled_Belts` 7806.
 - **Align** `359F7902` (63/20) changes bodies: it derives from Move and reaches a body selection
   `9716F783` and body records in 63 of 63 ("Align"). It is not one of these entries. **Arrange**
-  `8ADB24F3` (17/11) is by its class one that moves occurrences; what it selects was not looked
-  at, and it is not passed over. In `3D Label.f3d` it is the last step (18), and the eight bodies the file
+  `8ADB24F3` (19 files) changes no body: it lays occurrences out on a sheet (its text names
+  `MSFNestArrangeAlgorithm`). Its holders each keep a selection `5662F619` with two occurrence paths
+  `2E3AC990`, one more a plane `5A1BF548`; none keeps a body selection `9716F783`, and no body
+  record of the 19 files names an Arrange. The components it makes ("Arrange1", "Envelope1(Qty: 1)") hold no
+  body. In `3D Label.f3d` it is the last step (18), and the eight bodies the file
   keeps of its component are those of step 17, in the same place.
 - No entry of the feature lists is named "Rigid Group": the class of one is not known.
 - **Confirmed on stored solids**: components that list such an entry beside features that are
@@ -2389,7 +2393,10 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     from z = 7.62 down to the label's floor z = 2.54. As an extrude of 5.08 mm it is the stored step
     (29411.96 mm³, 322 faces), and both holes on it step 17 (29204.48 mm³, 326 faces). The body it names and the one
     Emboss1 (8183) sinks its text into are the lump the join Extrude3 left of several bodies; its
-    record is one of the extrude of letters. RemoveBody-Body1 (14772) then takes the first
+    record is one of the extrude of letters. The faces Extrude8 made (operations 386 to 388) tell its end:
+    start faces (tag "1") all in z = 7.62; end faces (tag "2") in z = 2.54 looking on along the
+    extrude, in z = 5.08 looking back (on the body) and a wall along the extrude, at the text. The
+    farthest plane that looks on is where it ends. RemoveBody-Body1 (14772) then takes the first
     extrude's own body away.
   - **Two sides, both to a curved face**: each side ends on its own face, its offset along that
     face's outward normal. `Shifter_Cover_single.f3d` Extrude9 (18860): to two cylinders of radius
@@ -4780,6 +4787,9 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   before: the order of the recipe's entries, the order of the tags, the larger z of the normal.
   The faces a later chamfer runs between can be missing in the `.smb` and stand in the `.smbh`
   only (Chamfer3, 2605, of `spool_holder_base.f3d`, between the planes of its Chamfer1).
+  `Chamfer1 (3)` (5911, set 5931, kind 2) of `5906 Proto Doubler PiCowBell.f3d`: `param_b / 4`
+  (0.115 mm) on the end face of the sweep and `param_b / 1.5` (0.30667 mm) on its sides, four edges,
+  two of them upright between upright faces: built so, the design is exactly the stored bodies.
   X = 1, by the chamfer's own stored face: in each set that has one it fits the other face and not
   the left one: 1493 (0.1 mm), 1738 and 2292 (2 mm, 60°) and 7221 (2 mm, 65°) of
   `Prusawire.2026.R1_Modeled_Belts.f3z`, 98719 (0.6 mm, 70°) and 24471 (0.75 mm, 35°) of
@@ -6942,9 +6952,8 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
 - **Unlisted Mirrors** (11): 10 of features, 1 of a body
   (`5906 Proto Doubler PiCowBell.f3d` object 5950), each an item of the timeline as the
   listed ones ("Features the feature list leaves out"). Its copy (Body 5982) is moved by Move1 and
-  then repeated by the rectangular R-Pattern3 (6168, count d50 = 20, spacing d52): built so, with the
-  sizes of `Chamfer1 (3)` (its upright edge towards −x) the other way round, the component has the
-  41 bodies of step 87 (739.265978 mm³, 1267.72859 mm²).
+  then repeated by the rectangular R-Pattern3 (6168, count d50 = 20, spacing d52): built so, the
+  component has the 41 bodies of step 87 (739.265978 mm³, 1267.72859 mm²).
 - **Checked against the stored solids** (SolidCraft's mirror of the selected bodies about
   the frame's plane, the histories built whole): new bodies about a construction plane,
   `Prusawire.2026.R1_Modeled_Belts.f3z` design `c30575af…` (`20T v3`: an extrude, the
@@ -6978,9 +6987,11 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   Bin.f3d` and `Basic Designs/Design 14 v1.f3d`; of a Mirror, `Design 13 v1.f3d` and `Jaw 6`
   of `Six Axial Cobot.f3d`; a CircularPattern of a Mirror, `Base` of the same file; a
   RectangularPattern of a RectangularPattern without the first one's source, `ice cube tray
-  v1.f3d` (R-Pattern2 of R-Pattern1 alone; Extrude2 is repeated by R-Pattern3). One that
-  repeats a Mirror or pattern of whole bodies is not seen in a file that shows what its
-  copies are.
+  v1.f3d` (R-Pattern2 of R-Pattern1 alone; Extrude2 is repeated by R-Pattern3).
+  **Of a Mirror of whole bodies** too: R-Pattern3 (6168, kind 1) of `5906 Proto Doubler
+  PiCowBell.f3d` selects the Mirror 5950 (holder 6176, selection 6179 `5A1BF548` with
+  `90055C05` 6182) and repeats the body that Mirror made (Body 5982) as it stands then, moved by the
+  Move1 between them. A Mirror or a circular pattern of such copies is not seen in a file.
 - **The plane's transform**: the plane's holder names one `2DF7DA30`, which takes the frame
   from the coordinates of the component that has the plane to the Mirror's. It is not
   the identity in 9 of the 31 Mirrors of `PrintNC-V3.0.f3d` and in none of the other `.f3d`
@@ -7557,7 +7568,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    name and for a component's name where the backward search fails (447); the occurrences
    of another design in stream versions 2 to 4 (797 occurrences not read); a `BulkStream.dat` above 512 MiB (one design:
    the archive reader's limit). What a joint holds (its kind, limits, offsets) is not decoded ("Entries that make no geometry"),
-   nor what Arrange `8ADB24F3` moves and what the PCB feature `B0EEF272` does in its component.
+   nor what the PCB feature `B0EEF272` does in its component.
 4. The history ("The history": the feature list, the parameters, a sketch's placement,
    points, lines, circles, arcs, splines and ellipses, an extrude's operation (new body, join, cut), sides,
    direction, start, extents, distance with its sign, the symmetric measure, a revolve's operation,
