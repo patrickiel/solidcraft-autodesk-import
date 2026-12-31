@@ -16,7 +16,7 @@ class ABodyJoinedLater(unittest.TestCase):
     def test_the_features_that_made_it_changed_the_solid(self):
         out = subprocess.run([autodesk2sc.tool(), PART, '--json', '--no-run'], capture_output=True, check=True).stdout
         lost = {x['name']: x['solid'] for x in json.loads(out)['not_carried_over']}
-        self.assertEqual([lost.get(n) for n in ('Plate4', 'Bend3')], ['changed'] * 2, lost)
+        self.assertEqual([lost.get(n) for n in ('Plate5', 'Bend4')], ['changed'] * 2, lost)
 
 
 if __name__ == '__main__':

@@ -1158,6 +1158,9 @@ pub struct Rule {
     pub radius: String,
     /// Where the sheet keeps its length in a bend, 0 its inner face; none: SolidCraft's own.
     pub k_factor: Option<&'static str>,
+    /// How wide the relief beside a bend's end is and how deep; none: SolidCraft's own, as
+    /// wide as the sheet is thick and half as deep.
+    pub relief: Option<[String; 2]>,
 }
 
 /// A sheet along a chain of lines and arcs, bent at its corners (MAPPING.md "Sheet metal
@@ -1183,9 +1186,13 @@ impl Rule {
     /// The rule as the design document's table holds it. A bend and a corner get no relief
     /// but the gap; the K factor, SolidCraft's own, counts for flat patterns alone.
     pub fn written(&self) -> serde_json::Value {
+        let [width, depth] = self
+            .relief
+            .clone()
+            .unwrap_or([self.thickness.clone(), format!("({}) * 0.5", self.thickness)]);
         serde_json::json!({
             "name": self.name, "thickness": self.thickness, "k_factor": self.k_factor.unwrap_or("0.44"), "bend_radius": self.radius,
-            "relief_width": self.thickness, "relief_depth": format!("({}) * 0.5", self.thickness),
+            "relief_width": width, "relief_depth": depth,
             "corner_relief": format!("({}) * 4", self.thickness), "corner_relief_shape": "tear",
             "hem_gap": "0.01 mm", "gap": self.thickness,
         })
@@ -1210,6 +1217,8 @@ pub struct Flange {
     pub height_from: &'static str,
     /// How far the flange stops short of the edge's start and end (mm); 0: not at all.
     pub setback: [f64; 2],
+    /// `obround` or `tear`: the relief beside an end that stops short; none: a straight one.
+    pub relief: Option<&'static str>,
 }
 
 /// Profiles raised or sunk on the round wall their sketch touches (MAPPING.md "Emboss").
@@ -1741,6 +1750,7 @@ pub(crate) mod tests {
             thickness: "Thickness".into(),
             radius: "d9".into(),
             k_factor: None,
+            relief: None,
         }
     }
 
@@ -1794,6 +1804,7 @@ pub(crate) mod tests {
             position: "inside",
             height_from: "outer",
             setback: [0.0, 2.5],
+            relief: Some("obround"),
         }));
         part
     }

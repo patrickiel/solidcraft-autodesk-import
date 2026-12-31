@@ -126,6 +126,8 @@ A sketch's name is its label. Its frame comes from its transform: origin (× 10)
     −X (−Y, Z), +Y (−X, Z), −Y (X, Z). All sketch coordinates are converted into that frame; when
     its normal opposes the stored one, extrude directions flip; horizontal and vertical swap when
     the stored x runs along its y.
+  - the body is no sheet, or the face looks the other way than the sheet's front: a sketch on the
+    front takes the axes of the flat pattern (SolidCraft's `sketch_frame`), not those above;
   - no earlier feature was lost (the body is the one the file had);
   - it is not the cap where a *join* starts (that one usually lies on the body);
   - the point is outside the box swept by every later extrude, and keeps more than 0.3 % of the
@@ -1179,6 +1181,10 @@ parameters of its height, angle and bend radius. Its Bend and Corner are part of
   it is followed over the bends to the edge's plate. SolidCraft measures from where
   the edge ended before a bend took its end, the file from the bend: the difference is added
   ((r + thickness) · tan(angle / 2)) when every flange so far starts its bend inside.
+- Beside an end that stops short the relief is the file's: the flange's `bend_relief_shape`
+  (`obround` for round, `tear` for torn, none for a straight one). Its size SolidCraft takes from
+  the sheet's rule only: `relief_width` and `relief_depth` are those of the first flange whose
+  relief is not as wide as the sheet is thick and half as deep (SolidCraft's own).
 - Not carried over (`feature-error`): an angle of 0; a bend radius of 0; a flange
   over a part of several edges; one that runs on past its edge; one after a feature that was not
   carried over.
@@ -1275,6 +1281,9 @@ named loss (degraded, `cut-across-bends`: the file has one feature):
   allowance `angle * (inner radius + K * thickness)`, K 0.44 as SolidCraft's rule has it. A sketch
   with projected curves is copied as fixed curves, without its construction lines.
 - The cut goes into the sheet from the sketch's side, whatever *reversed* says.
+- A body of plates and the bends between them is made a sheet (`sheet.recognize`) just before its
+  first such cut. SolidCraft refuses it when a later plate is a plain extrude (`Channel -
+  Pusher.ipt`): the exact solid.
 - A pattern or a mirror of such a cut has three steps too, with the same loss. Its copies have to
   go along the bends; a mirror takes the plane that mirrors the flat sheet (between two plates:
   the middle of the bend).

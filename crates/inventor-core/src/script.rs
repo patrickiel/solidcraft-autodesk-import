@@ -247,6 +247,10 @@ fn rule(r: &Rule) -> Value {
     if let Some(k) = r.k_factor {
         params["k_factor"] = json!(k);
     }
+    if let Some([width, depth]) = &r.relief {
+        params["relief_width"] = json!(width);
+        params["relief_depth"] = json!(depth);
+    }
     command("sheet.manage_rules", params)
 }
 
@@ -781,6 +785,9 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                     if by > 0.0 {
                         params.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
                     }
+                }
+                if let Some(relief) = s.relief {
+                    params.insert("bend_relief_shape".into(), json!(relief));
                 }
                 out.push(command("sheet.flange", Value::Object(params)));
             }
@@ -1644,7 +1651,7 @@ mod tests {
             flange["params"],
             json!({ "type": "edge", "edges": [{ "point": [1.0, 2.0, 3.0] }], "body": "Solid1",
                     "height": "d7", "angle": "d8", "radius": "d9", "position": "inside",
-                    "height_from": "outer", "end_setback": "2.5 mm", "name": "Plate2" })
+                    "height_from": "outer", "end_setback": "2.5 mm", "bend_relief_shape": "obround", "name": "Plate2" })
         );
     }
 

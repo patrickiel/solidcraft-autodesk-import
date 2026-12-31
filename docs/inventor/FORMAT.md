@@ -1180,10 +1180,11 @@ positions 8 to 18.
   does not say which side the sheet lies on: here it points out of it.
   A pattern (`Notch Pattern`) and a mirror (`Everything Mirrored`) of such a cut work in the
   unfolded sheet too: made there, both give the stored solid (`Alu Angle 1x1x11.ipt`).
-  Open: how the older list (20 entries) says it. `Channel - Spring Clip.ipt` `Cut1` is such a cut:
-  its sketch holds the outline of the flat sheet, 18.675 mm long past the bend, and its step
-  takes 4.96 mm³ on both sides of the bend, the straight cut 2.50. Of its cuts the boolean at 16 is true
-  in `Cut1` only (in `Hard Drive Bracket.ipt` in `Cut1` and `Cut3`, not compared); 18 is false in all.
+  The older list (20 entries) has the same boolean at **16**: `Channel - Spring Clip.ipt` `Cut1` in
+  its releases 2016 and 2017 (20 entries) and 2018 to 2022 (34 entries, true at 31). Its sketch holds the
+  outline of the flat sheet, 18.675 mm long past the bend; the step takes 4.96 mm³ on both sides of
+  the bend, the straight cut 2.50. `Cut1` and `Cut3` cut in the unfolded sheet give the stored solid.
+  18 is false in all.
 - **A second side** (positions 27 to 29; the property list has 30 or 31 entries in all but
   624 of the 18980 extrude nodes, which have 18, 20 or 34). An extrude that goes to both sides
   of its sketch plane with a length of its own on each has, beside the properties above, 27
@@ -1439,6 +1440,8 @@ nothing but these three kinds.
   with them, 25 % short without). The Plate's own property `90874d51` is empty there. Each edge
   is found by its id in the body before the step, and all lie on the same side of the sheet,
   also on walls that stand opposite each other (`slidingShelf.ipt`).
+  A flange on one edge can have the list too, and it then names that edge by another id than the
+  definition does: compare the edges by place (`Exhaust_01.ipt`, `Exhaust_02.ipt`, exact with it).
 - **Two flanges of one feature that meet at a corner** are both cut square, each half of the gap
   back from the diagonal (`CE-8.2.2-01-001.ipt`: 0.354 mm, 0.5 / √2). The gap is a parameter of
   `8677ce83`, not read.
@@ -1448,9 +1451,30 @@ nothing but these three kinds.
   edge there. `CE-3.1.2.ipt`: Plate4 z 26.9 to 3.0 on an edge of 29.9 (its offsets of 30 mm are
   parameters below the width's node `843a19fe`, which refers to the same `8f2822f9`), Plate6 x -5 to
   -35; the stored steps agree. 19 lists in 8 of 250 sheet metal parts, each with one stretch.
+- **The relief beside a bend's end**: the Plate's property 9 `96058864` (the Bend's too; header B):
+  a boolean, the parameters of its width and depth, its kind `2b3e0c72`, the smallest remnant
+  (parameter), another parameter. `2b3e0c72` is one choice of a list, its last u16: here 1
+  straight (169 of 226 part names), 2 round (25), 3 torn (25), 0 (7) as the sheet's rule says.
+  The rule is `60452313` (attribute header): thickness, bend radius, the relief's kind, width and
+  depth, the corner relief's kind (code 102), the smallest remnant, ... The width and depth of a
+  relief are parameters named after the rule's (`BendReliefWidth`, `BendReliefDepth`). The slot
+  goes from its depth inside the line where the bend starts, out: `Blank Insert.ipt` Plate3 (kind
+  0, its rule 2) has a half round of radius 0.5 for width 1 and depth 0.5, its ends on that
+  line. The kind 3 is by elimination: no stored relief of it was measured.
+  Differs from SolidCraft: `Hot End Dock.ipt` Plate4 starts its bend outside the edge, so the
+  sheet does not run on beside it, and still has both reliefs (0.2 x 0.2 mm each: the 0.16 mm3
+  too much is exactly the two); `Blank Insert.ipt`'s other end, where the outline goes on at a
+  slant, probably has none and SolidCraft cuts one (1.417 mm3 missing).
+- **The corner `82df989f`**, not read (looked at on `Case Top.ipt`, 4, and `Drive Casing.ipt`, 5):
+  property 0 `afd8a8e0` its kind (last u16 8 in the four of `Case Top.ipt`), 2, 3 and 4 parameters
+  (2 is one shared by all corners), 5 `90874d51` its two edges (`375c6982`), 12 a parameter,
+  13 `2b3e0c72` the corner relief's kind, 16 `265034e9`, 19 the stored step `0e6870ae`; the
+  others booleans. Corner1 of `Case Top.ipt` cuts the ends of the two bends on the diagonal and
+  leads one wall to 0.01 mm (`SeamGap`) from the other. SolidCraft's `sheet.corner_join`
+  joins two edge flanges only, named by their edges' names; in 3 parts alone (`Case Top.ipt`,
+  `Top Casing.ipt`, `Drive Casing.ipt`) the corner is the first loss that nothing else causes.
 - Open: the angle 0 (`SMB_c.ipt`, `CE-3.1.1.ipt`), a bend radius of 0 (`uchannel.ipt`), the corner
-  of a flange beside an earlier bend (`Gabinete.ipt`), the reliefs' own sizes
-  (`BatteryBox.ipt`), a cut across the unfolded bend (`Sheet Metal Creation.ipt`).
+  of a flange beside an earlier bend (`Gabinete.ipt`), a cut across the unfolded bend (`Sheet Metal Creation.ipt`).
 
 **Sheet metal contour flange**: a Plate whose property 4 is `0455b440`, in 99 files (49 names) of the
 corpus. A chain of sketch curves gets the sheet's thickness, a bend at each sharp corner, and is

@@ -965,6 +965,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                         feature.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
                     }
                 }
+                if let Some(relief) = s.relief {
+                    feature.insert("bend_relief_shape".into(), json!(relief));
+                }
                 (&s.name, feature)
             }
             Step::Contour(s) => {
@@ -2575,6 +2578,7 @@ pub(crate) mod tests {
         assert_eq!((&sheet["type"], &sheet["rule"]), (&json!("sheet_recognize"), &json!("Solid1")));
         assert_eq!((&flange["type"], &flange["height"]), (&json!("sheet_flange"), &json!("d7")));
         assert_eq!(flange["end_setback"], "2.5 mm");
+        assert_eq!(flange["bend_relief_shape"], "obround");
         assert_eq!(flange["start_setback"], json!(null));
         assert_eq!(d["sheet"]["active"], "Solid1");
         assert_eq!(d["sheet"]["rules"][0]["bend_radius"], "d9");
