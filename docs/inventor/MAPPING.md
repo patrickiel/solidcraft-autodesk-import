@@ -1641,9 +1641,12 @@ it rolls on).
   the chamfer's own step** (`brep::read_around`), which has every such face whole, and only
   then on the final body, where later features may have removed it or cut its neighbours back.
   The measured values must be what the parameters give (within 1e-6 relative; the angle within
-  1e-6 rad), with one of the faces as the first: else loss `edge-kind` for that edge ("the cut
-  in the file's body ... is not what its parameters give"; SolidCraft then builds another cut
-  than the file has, `screw.ipt`: volume -0.02 %).
+  1e-6 rad), with one of the faces as the first. When no pair of faces fits, the cut was measured
+  against a face that is not the edge's: the chamfer took a face beside the edge away whole
+  (`Arm - effector joint.ipt` `Chamfer7`), or a face is curved there. An edge that rule 0 gave is
+  then cut as one whose cut cannot be measured (below), and the check of the solid decides
+  (`screw.ipt`, `PiHolder.ipt` and 12 more parts exact); any other is lost (`edge-kind`: "the cut
+  in the file's body ... is not what its parameters give").
 - **Which face is the first.** Kind 0 needs none. With kinds 1 and 2: the face that fits as
   the first in the measured cut; when both fit (equal distances, 45°) no face needs to be the
   first. When the cut cannot be measured (the face it left has a name of another kind, or the

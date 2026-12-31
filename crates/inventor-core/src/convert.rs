@@ -14652,6 +14652,34 @@ impl<'a> Converter<'a> {
                         .unwrap_or_else(|| "the edge has no name".to_string()),
                 }),
             };
+            // which of the two faces has the stored distance: the first face
+            let first = |x: &crate::blend::CutSide, y: &crate::blend::CutSide| match kind {
+                0 => fits(x.distance, d) && fits(y.distance, d),
+                1 => {
+                    fits(x.distance, d)
+                        && angle
+                            .as_ref()
+                            .is_some_and(|(_, v)| (x.angle - v).abs() < 1e-6)
+                }
+                _ => {
+                    fits(x.distance, d)
+                        && distance2
+                            .as_ref()
+                            .is_some_and(|(_, v)| fits(y.distance, v * 10.0))
+                }
+            };
+            // a cut that is not the one the parameters give lies on another face: the chamfer
+            // took a face of its edge away, or a face is not flat there
+            let found = found.and_then(|(body, cuts)| {
+                let fitting = cuts.iter().any(|c| {
+                    first(&c.faces[0], &c.faces[1]) || first(&c.faces[1], &c.faces[0])
+                });
+                if fitting || cuts.is_empty() || given.points.is_empty() {
+                    Ok((body, cuts))
+                } else {
+                    Err("the cut in the file's body is not what its parameters give".to_string())
+                }
+            });
             let (body, cuts) = match found {
                 Ok(found) => found,
                 // equal distances on both faces: the edge is all the command needs
@@ -14702,22 +14730,6 @@ impl<'a> Converter<'a> {
                         },
                     ));
                     continue;
-                }
-            };
-            // which of the two faces has the stored distance: the first face
-            let first = |x: &crate::blend::CutSide, y: &crate::blend::CutSide| match kind {
-                0 => fits(x.distance, d) && fits(y.distance, d),
-                1 => {
-                    fits(x.distance, d)
-                        && angle
-                            .as_ref()
-                            .is_some_and(|(_, v)| (x.angle - v).abs() < 1e-6)
-                }
-                _ => {
-                    fits(x.distance, d)
-                        && distance2
-                            .as_ref()
-                            .is_some_and(|(_, v)| fits(y.distance, v * 10.0))
                 }
             };
             // the pair of faces whose cut is the one the parameters give

@@ -2105,7 +2105,8 @@ on 23 (`Cover.ipt` of the Switch mold samples, `BUSS-COVER.ipt`) neither face be
 carries the id: the chamfer has several edges in a chain and the named face lies beside
 another of them (the first face of such an edge continues the named face smoothly: a flat
 face that runs on from the named cylinder); on 1 (`Arm - effector joint.ipt` `Chamfer7`) no
-pair of faces gives the stored distances. Booleans 5 and 6 are true in all, boolean 9 is true
+pair of faces gives the stored distances: the cut (5.3 × 1.5 mm) takes the face of the first
+distance away whole, so the face left beside it is another one. Booleans 5 and 6 are true in all, boolean 9 is true
 in 35 of the 411 and in 367 of kind 0; no link with the first face was found.
 
 **The edge chain.** Property 5 true: the cut runs on along the edges that go on smoothly from
