@@ -168,6 +168,8 @@ pub struct Body {
     /// history against it.
     pub faces: usize,
     pub pieces: usize,
+    /// Its faces left out because they lie inside the material (`Reference::walls`).
+    pub walls: usize,
     /// How far the stored solid may be from the true part (its approximated faces and gaps).
     pub tolerance: crate::oracle::Tolerance,
 }
@@ -541,6 +543,7 @@ pub fn read_part_look(
             solids: r.solids,
             faces: r.faces,
             pieces: r.pieces,
+            walls: r.walls,
             tolerance: r.tolerance,
         }
     });
@@ -831,7 +834,7 @@ fn read_stored(
                     Some(b) => b.solid.as_ref().map_err(Clone::clone).map(|solid| {
                         let mut r = crate::Reference::of(solid, name);
                         r.step.shrink_to_fit();
-                        Body { step: r.step, solids: r.solids, faces: r.faces, pieces: r.pieces, tolerance: r.tolerance }
+                        Body { step: r.step, solids: r.solids, faces: r.faces, pieces: r.pieces, walls: r.walls, tolerance: r.tolerance }
                     }),
                 },
             };
@@ -2510,6 +2513,18 @@ pub fn write(plan: &mut Plan) -> Written {
             format!("{n} parts")
         }
     };
+    // faces inside the material of a solid that is given as it is stored
+    let inside: Vec<(String, usize)> = used
+        .iter()
+        .filter(|p| p.history.is_none())
+        .filter_map(|p| Some((p.name.clone(), p.body.as_ref().ok()?.walls)))
+        .filter(|(_, walls)| *walls > 0)
+        .collect();
+    if !inside.is_empty() {
+        let names: Vec<String> = inside.iter().map(|(n, _)| n.clone()).collect();
+        let walls = inside.iter().map(|(_, w)| w).sum::<usize>();
+        losses.push(loss("info", "faces-inside-solid", &top, format!("faces stored with the solids of {} are left out ({walls}). They lie {}: {}", count(inside.len()), crate::selfcheck::INSIDE, listed(&names))));
+    }
     if defined > 0 && plan.content == Content::Solids {
         let why = if plan.solids_why.is_empty() {
             String::new()
@@ -2776,6 +2791,7 @@ mod tests {
                 solids: 1,
                 faces: 0,
                 pieces: 1,
+                walls: 0,
                 tolerance: Default::default(),
             }),
             properties: Map::new(),
@@ -3603,6 +3619,7 @@ mod tests {
                 solids: 1,
                 faces: 0,
                 pieces: 1,
+                walls: 0,
                 tolerance: Default::default(),
             }),
             index: 0,
@@ -3854,6 +3871,7 @@ mod tests {
                 solids: 3,
                 faces: 0,
                 pieces: 3,
+                walls: 0,
                 tolerance: Default::default(),
             }),
             index: 1,

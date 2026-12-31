@@ -3052,7 +3052,9 @@ How the pieces relate (each statement checked on a fifth of the corpus without e
 unless a number is given):
 
 - **Flags.** For every `sense`: `0B` = forward, `0A` = reversed. Face `sides`: `0B` = the face
-  bounds material on one side (a solid); `0A` = a face of a surface body.
+  bounds material on one side (a solid); `0A` = both sides are alike: a face of a surface
+  body, or one inside the material of a solid ("Faces inside the material" below). A face with
+  `0A` has one more flag after it, `0A` in every face inside a solid.
 - **Edge.** Its curve is parametrised as in "Geometry records". A forward edge runs from
   curve(start parameter) at its start vertex to curve(end parameter) at its end vertex, with
   start < end. A reversed edge runs against the curve: its start vertex lies at
@@ -3066,8 +3068,8 @@ unless a number is given):
   Following `next` walks the loop: the end of each coedge is the start of the next (359 005 of
   359 005). `partner` is the coedge of the neighbouring face on the same edge and has the
   opposite sense; in a closed solid the partner's partner is the coedge itself. A coedge without
-  a partner is a free edge of a surface body; a ring of four partners occurs where the body touches
-  itself along the edge ("Edges where the body touches itself" below).
+  a partner is a free edge of a surface body or of a face inside a solid; a ring of four or more partners occurs where the
+  body touches itself along the edge ("Edges where the body touches itself" below).
 - **Loop.** A face has one or more loops chained by `next`; outer boundary and holes are not
   told apart. Seen against the face's outward normal, a loop runs with the face on its left
   (counter-clockwise around the face, clockwise around a hole).
@@ -3126,7 +3128,9 @@ shell** of one lump (868 of 868): these are not two bodies or two lumps on one e
   every face is one-sided. The curve is a line (506) or a circle or ellipse (188); the four
   coedges belong to four faces (353 edges), three (285) or two (56).
 - **174 edges, in 4 parts: three coedges (132) or one (42)**, always with a two-sided face
-  (`sides` = `0A`) among them: a face of a surface hangs on a solid body. Not decoded further.
+  (`sides` = `0A`) among them: "Faces inside the material" below.
+- **Twelve coedges** on one edge of `Plant.ipt`: the senses alternate, six wedges of 55° stand
+  round it with gaps of 5°. It is the ring of four with more pieces, and the rules below hold.
 
 **What the ring of four is.** The body touches itself along the edge: two pieces of material
 meet there with two gaps between them (two blocks edge to edge, a hole or a rod that touches
@@ -3162,6 +3166,53 @@ sides of a gap.
 After the two pieces are told apart the faces of a shell may fall into several closed sets
 (up to 20 in one shell; 34 of the 113 parts): the pieces of such a lump hold together only
 along edges.
+
+**A ring of four whose senses do not alternate.** Followed by `partner` they are reversed,
+reversed, forward, forward. Two kinds were found:
+
+- **One loop has two opposite uses of the ring** (first and third, or second and fourth): it
+  runs there and back along the edge. Seen on 4 edges of 0.0299 mm of one body of the Fusion
+  design `multi_channel_assembled_v3.f3z` (all four in the second loop of one torus face) and
+  on 1 edge of 0.0223 mm of `hand.ipt` and `hand_MIR1.ipt`. Two smooth sheets cross at the edge
+  at an angle of about 1.5°, each going on across it. Opposite uses belong together: the loop
+  has one edge to itself, the other two faces have the other. With that pairing the first body
+  is closed (SolidCraft: 628.42614 mm³, 788.11062 mm²; from the faces alone 628.417 and 788.114).
+- **No loop has two uses**: a body of 376 faces in the Fusion design
+  `prusa_i3_mk3_fusion_v22 v12.f3z`, 3 edges. Three plane faces on the same three vertices lie on
+  each other there, two facing one way and one the other: a layer of no thickness. The bytes
+  do not say which two faces belong together. Open.
+
+A body of 73 faces in the Fusion design of PositronV3.2.2 has rings no rule fits: ten of two
+forward uses, three of two reversed ones, two of forward, reversed, reversed, forward, and a
+vertex off its curve. Its faces do not say on which side the material is.
+
+### Faces inside the material
+
+A solid body can hold faces that bound nothing: both sides are material. Seen in 4 parts
+(`JFM38U1B-B3V9-4F.ipt` 17 of 877 faces, `MTS-1xx-Housing.ipt` 8 of 829, `064-0373-000_2.ipt`
+1 of 1889, `064-0374-000_2.ipt` 27 of 5158) and in 9 Fusion designs (14 different bodies, 1 to
+126 such faces: `PicoW v1.f3d` 6 of 438 is the smallest file, `mira_assembly.f3z`,
+`Prusawire.2026.R1_Modeled_Belts.f3z`; one body lies in three designs):
+
+- They are in the list of the same shell as the faces of the solid, with `sides` = `0A` and the
+  flag after it `0A`; all other faces of the body are one-sided.
+- On an edge they share with the solid the ring is a **reversed one-sided coedge, one or more
+  coedges of such faces, a forward one-sided coedge**: they stand where the ring has the
+  material. No such coedge stands in a gap (none in all these bodies), and the order agrees with
+  the directions in which the faces leave the edge. Their own senses are either.
+- A face may end inside the material: its coedge there has no partner, or the ring holds
+  such faces only, with senses that need not be opposite.
+- Without them every ring of these bodies is one of two coedges or an alternating one of four,
+  and none is free: the body is closed. Where such a face was all that joined the faces of
+  a void to the outer ones, the shell's list holds both (`mira_assembly.f3z`: 4 voids; a body
+  of `Dropbear (with materials).f3z`: 24).
+- The solid without them is right: SolidCraft reads each as one closed body, with the volume and
+  area that an integral over the faces alone gives (`MTS-1xx-Housing.ipt` 96.74784 mm³ and
+  449.02528 mm² both ways).
+
+A body can have such faces and be open all the same: one of `Afterburner_Assembly.f3d` (88
+faces, 2 inside; also in `Prusawire...`) has 25 free edges on its one-sided faces.
+It is no solid.
 
 ### Names on faces
 

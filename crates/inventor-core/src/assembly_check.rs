@@ -1048,6 +1048,7 @@ mod tests {
                 solids: 1,
                 faces: 0,
                 pieces: 1,
+                walls: 0,
                 tolerance: Default::default(),
             }),
             ..PartDef::unread(name.into(), format!("{name}.ipt"))
@@ -1213,6 +1214,7 @@ mod tests {
                 solids: 1,
                 faces: 0,
                 pieces: 1,
+                walls: 0,
                 tolerance: Default::default(),
             }),
             index: 0,
@@ -1272,6 +1274,7 @@ mod tests {
                 solids: 1,
                 faces: 0,
                 pieces: 1,
+                walls: 0,
                 tolerance: Default::default(),
             }),
             index: 1,

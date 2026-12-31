@@ -353,13 +353,13 @@ The current lists are at the top of `out/check-report.md` and `out/fusion/check-
 - **No reference** (why the stored solid is not carried over): SolidCraft leaves faces out 44,
   reads it as an open body 16 or turns faces over 11 (looked at so far: "pcurves failed", sphere
   faces whose loops are all holes, bands with no free ruling on a sphere or torus); `VBL_SURF` 22;
-  solid body not in the stream 12; `comp_int_cur` 7; edge shared by more than two faces 7.
+  solid body not in the stream 12; `comp_int_cur` 7.
 - **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 738, `part-not-found`
   524, `occurrence-no-document` 89, part not measured by SolidCraft 58 (not compared),
   `part-solid-refused` 13.
 - **Fusion designs whose solids do not all come over** (by designs): SolidCraft leaves faces
-  out 42, reads an open body 20; edge shared by more than two faces 10, body not closed 9,
-  vertex off an intcurve 5, "pcurves failed" 3, malformed coedge 3, `VBL_SURF` 2. Of the files
+  out 42, reads an open body 20; edge shared by more than two faces 2, body not closed 1,
+  vertex off an intcurve 5, "pcurves failed" 3, malformed coedge 2, `VBL_SURF` 2. Of the files
   opened as designs, 25 hold occurrences that are not read. The body reasons are Inventor's
   too: one fix in the shared reader moves both.
 - **Time and memory**: no result in 300 s for 28 assemblies and 20 parts, none in 900 s for 11

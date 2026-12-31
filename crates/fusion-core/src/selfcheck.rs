@@ -3169,6 +3169,7 @@ fn title(code: &str) -> (&'static str, &'static str) {
         crate::structure::REMOVED_BODY => ("Body removed in the timeline", "body"),
         import::JOINED => ("Body joined into another, may be surplus", "body"),
         "body-no-solid" => ("Surfaces and wires left out", "body"),
+        import::INSIDE => ("Faces inside a solid left out", "face"),
         "body-mesh" => ("Mesh bodies left out", "body"),
         import::NOT_CONFIRMED => ("Solid body SolidCraft does not read as written", "body"),
         "design-not-placed" => ("Design of the file that nothing places", "design"),
