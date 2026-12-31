@@ -35,6 +35,7 @@ mod coil;
 pub mod closed;
 pub mod joining;
 pub mod keyway;
+mod sketch_pattern;
 pub mod kinds;
 pub mod layouts;
 pub mod lean;

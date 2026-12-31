@@ -3169,6 +3169,21 @@ impl<'a> Converter<'a> {
                 .copied()
                 .filter(|e| self.hole_points.contains(e) && self.point(*e).is_some()),
         );
+        // and a pattern's points, all of them when one is used
+        for r in m.of_type(&[n::SKETCH_CIRCULAR, n::SKETCH_RECTANGULAR]) {
+            let Body::SketchPattern(p) = &r.body else {
+                continue;
+            };
+            let points = || {
+                let members = p.members.iter().map(|x| x.0);
+                members.filter(|&e| e != 0 && self.point(e).is_some())
+            };
+            if p.sketch == st.number
+                && points().any(|e| used.contains(&e) && !st.ids.contains_key(&e) && !centres.contains(&e))
+            {
+                used.extend(points());
+            }
+        }
         for e in used {
             if st.ids.contains_key(&e) || centres.contains(&e) {
                 continue;
@@ -3524,6 +3539,7 @@ impl<'a> Converter<'a> {
             .iter()
             .all(|&e| m.type_of(e) != Some(n::PLACED_BLOCK) || m.block_curves(e).is_some());
         let texts = constraints.iter().any(|&e| m.type_of(e) == Some(n::TEXT));
+        let patterns = self.sketch_patterns(st);
         for e in constraints {
             let t = m.type_of(e).unwrap_or("?");
             if let Some(Body::Text { words }) = m.get(e).map(|r| &r.body) {
@@ -3536,6 +3552,11 @@ impl<'a> Converter<'a> {
             }
             // what places a text goes with its words, which are named above
             if texts && [n::TEXT_POINT, n::TEXT_FRAME].contains(&t) {
+                continue;
+            }
+            if matches!(m.get(e).map(|r| &r.body), Some(Body::SketchPatternPart { of }) if patterns.said.contains(of))
+                || patterns.said.contains(&e)
+            {
                 continue;
             }
             if n::constraint_arity(t).is_none() && !n::is_dimension(t) {
@@ -3578,7 +3599,41 @@ impl<'a> Converter<'a> {
         for items in offsets {
             self.offset(st, items, &distances);
         }
+        for p in patterns.patterns {
+            self.items().push(Item::Pattern(p));
+        }
         Ok(())
+    }
+
+    /// The patterns drawn in the sketch (MAPPING.md "Patterns in a sketch").
+    fn sketch_patterns(&self, st: &SketchState) -> crate::sketch_pattern::Found {
+        let m = self.m;
+        let parameter =
+            |r: u32| (self.parameter(r).map(String::from), self.parameter_value(r));
+        let count = |r: u32| match m.get_as(r, n::INT_PARAMETER).map(|x| &x.body) {
+            Some(Body::IntParameter { value }) => {
+                let linked = m.of_type(&[n::INT_LINK]).find_map(|l| match l.body {
+                    Body::IntLink { parameter, int } if int == r => Some(parameter),
+                    _ => None,
+                });
+                let whole = is_the_count(linked.and_then(|p| self.parameter_value(p)), *value);
+                let name = linked.and_then(|p| self.parameter(p)).filter(|name| {
+                    whole
+                        && self
+                            .out
+                            .parameters
+                            .iter()
+                            .any(|p| p.name == *name && p.plain())
+                });
+                (name.map(String::from), Some(*value))
+            }
+            _ => (None, None),
+        };
+        let said = crate::sketch_pattern::Said {
+            parameter: &parameter,
+            count: &count,
+        };
+        crate::sketch_pattern::read(m, st.number, &st.ids, &said)
     }
 
     /// The drawn arc of another sketch that lies exactly where this projected arc does:

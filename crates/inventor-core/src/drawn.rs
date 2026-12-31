@@ -329,6 +329,11 @@ fn rename(item: &mut Item, names: &HashMap<String, String>) {
         | Item::Point { .. }
         | Item::Ellipse { .. }
         | Item::Fix { .. } => {}
+        Item::Pattern(p) => p
+            .seeds
+            .iter_mut()
+            .chain(p.copies.iter_mut().flat_map(|(_, copy)| copy))
+            .for_each(id),
     }
 }
 

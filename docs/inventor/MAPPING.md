@@ -509,6 +509,25 @@ point. Loss `sketch-block` (degraded), once for each placed block of the sketch:
 not follow the block. A block with an entity that cannot be drawn is not drawn at all and stays
 a dropped entity, and a feature whose profile uses it is lost.
 
+### Patterns in a sketch
+
+A pattern of a sketch (FORMAT.md "Patterns in a sketch") is SolidCraft's own sketch pattern in the
+design file: the entry in the sketch's `patterns`, and the relations `pattern_point` for each point
+of a copy and `pattern_radius` for each circle that SolidCraft keeps for one it made itself. The count,
+the angle and the spacings follow the file's parameters (a count only one that is that whole
+number). Its links, its steps and its angle dimension are carried over with it.
+
+- Only when every copy has every curve of the original, drawn, of the same kind (lines, arcs,
+  circles, points) and where the pattern puts it (within 1e-5 cm); else its links stay
+  `constraint-kind`. At most 500 copies, SolidCraft's limit. A single point beside the curves that not
+  every copy has stays out. The single points of a pattern are drawn when one of them is.
+- The way round is the one that fits the drawn copies; one direction that is the file's second is
+  SolidCraft's first.
+- Along a projected edge the direction is written as it is: which way such a line runs is
+  SolidCraft's to decide (loss `sketch-pattern`, degraded).
+- The command `sketch.pattern.*` draws copies of its own, so the command script holds the file's
+  copies with `sketch.constraint.fix` (loss `sketch-pattern`, degraded, one for each sketch).
+
 ### Sketch visibility
 
 A sketch is hidden or shown as the file has it (FORMAT.md "Sketch", "Shown or hidden": bit

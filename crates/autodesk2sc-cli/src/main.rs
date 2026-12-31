@@ -1779,6 +1779,7 @@ fn by_edges(
                 .into_iter()
                 .collect::<Vec<_>>(),
         ));
+        loss.extend(inventor_core::loss_items(&inventor_core::script::losses(&part)));
         let mut commands = inventor_core::script::write(&part, a.name);
         free_again(&mut commands, &part, a.freed, &mut loss);
         leave_out_again(&mut commands, a.left_out.to_vec(), &mut loss);
@@ -3137,6 +3138,7 @@ fn run(args: &Args) -> Result<u8, String> {
                     .into_iter()
                     .collect::<Vec<_>>(),
             ));
+            loss.extend(inventor_core::loss_items(&inventor_core::script::losses(&part)));
             let mut commands = inventor_core::script::write(&part, &name);
             inventor_core::script::number_sketches(&mut commands);
             Value::Array(commands)
@@ -3396,6 +3398,7 @@ fn run(args: &Args) -> Result<u8, String> {
                     ways.push((fillet, way));
                     part = redrawn(converted, &drawn);
                     loss = inventor_core::loss_items(&part.losses);
+                    loss.extend(inventor_core::loss_items(&inventor_core::script::losses(&part)));
                     let mut commands = inventor_core::script::write(&part, &name);
                     free_again(&mut commands, &part, &freed, &mut loss);
                     left_out = leave_out_again(&mut commands, left_out, &mut loss);
@@ -3444,6 +3447,7 @@ fn run(args: &Args) -> Result<u8, String> {
                     };
                     part = converted;
                     loss = inventor_core::loss_items(&part.losses);
+                    loss.extend(inventor_core::loss_items(&inventor_core::script::losses(&part)));
                     let mut commands = inventor_core::script::write(&part, &name);
                     // what was refused of the sketch is another thing now
                     left_out.retain(|l| l.sketch.as_ref() != Some(&sketch));
@@ -3479,6 +3483,7 @@ fn run(args: &Args) -> Result<u8, String> {
                         .map_err(|e| unreadable(e.to_string()))?;
                     part = redrawn(part, &drawn);
                     loss = inventor_core::loss_items(&part.losses);
+                    loss.extend(inventor_core::loss_items(&inventor_core::script::losses(&part)));
                     let mut commands = inventor_core::script::write(&part, &name);
                     // what was refused before this sketch is refused again: leave it out now
                     let sketch = avoid.last().map(|(sketch, _)| sketch.clone());

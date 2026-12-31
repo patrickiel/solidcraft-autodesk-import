@@ -35,6 +35,7 @@ struct Tables {
     line_ends: HashMap<usize, (usize, usize)>,
     constraints: Vec<Value>,
     links: Vec<Value>,
+    patterns: Vec<Value>,
     linked_points: usize,
     /// curve indices of projected edges: which way such a line runs is SolidCraft's to decide
     edge_lines: Vec<usize>,
@@ -184,6 +185,214 @@ fn plane_from_normal(origin: V3, normal: V3) -> Option<Value> {
 fn wrap(angle: f64) -> f64 {
     let pi = std::f64::consts::PI;
     (angle + pi).rem_euclid(2.0 * pi) - pi
+}
+
+/// The points of a line, an arc or a circle: its ends or its centre with them.
+fn curve_points(t: &Tables, curve: usize) -> Option<Vec<usize>> {
+    let c = &t.curves[curve];
+    let keys: &[&str] = match c["type"].as_str()? {
+        "line" => &["a", "b"],
+        "arc" => &["c", "a", "b"],
+        "circle" => &["c"],
+        _ => return None,
+    };
+    keys.iter().map(|k| Some(c[*k].as_u64()? as usize)).collect()
+}
+
+/// A pattern of curves and points that are drawn already, with the relations SolidCraft keeps
+/// for one it made itself: each point of a copy tied to that of the original, and the radius
+/// of each circle. `None`, and nothing written, when a copy does not stand where the pattern
+/// puts it; `false` when a direction is written as it is, not as the line it runs along.
+fn pattern(t: &mut Tables, p: &SketchPattern) -> Option<bool> {
+    const NEAR: f64 = 1e-3;
+    let unit = |v: V2| [v[0] / v[0].hypot(v[1]), v[1] / v[0].hypot(v[1])];
+    let line = |t: &Tables, id: &str| {
+        let l = *t.curve_index.get(id)?;
+        t.line_ends.get(&l)?;
+        // (which way a projected edge runs is only known once SolidCraft has found it)
+        let follows = !t.edge_lines.contains(&l);
+        Some((follows.then_some(l), unit(t.direction(l)?)))
+    };
+    // the entities as curves and points
+    let entity = |t: &Tables, id: &String| match t.curve_index.get(id) {
+        Some(&c) => Some((Some(c), curve_points(t, c)?)),
+        None => Some((None, vec![*t.point_index.get(id)?])),
+    };
+    let seeds: Vec<_> = p.seeds.iter().map(|id| entity(t, id)).collect::<Option<_>>()?;
+    let copies: Vec<Vec<_>> = p
+        .copies
+        .iter()
+        .map(|(_, copy)| copy.iter().map(|id| entity(t, id)).collect::<Option<_>>())
+        .collect::<Option<_>>()?;
+    let center = match &p.kind {
+        SketchPatternKind::Circular { center, .. } => Some(*t.point_index.get(center)?),
+        _ => None,
+    };
+    let (first, second) = match &p.kind {
+        SketchPatternKind::Rectangular { line: a, second, .. } => (
+            Some(line(t, a)?),
+            match second {
+                Some((_, _, b)) => Some(line(t, b)?),
+                None => None,
+            },
+        ),
+        _ => (None, None),
+    };
+    // where a copy stands: (angle, displacement along each line)
+    let slot = |[i, j]: [u32; 2], reversed: [bool; 2]| {
+        let sign = |r: bool| if r { -1.0 } else { 1.0 };
+        let (i, j) = (f64::from(i) * sign(reversed[0]), f64::from(j) * sign(reversed[1]));
+        match &p.kind {
+            SketchPatternKind::Circular { count, angle, .. } => {
+                let full = (angle.abs() - 360.0).abs() < 1e-9;
+                let step = angle / f64::from(if full { *count } else { count.max(&2) - 1 });
+                ((step * i).to_radians(), 0.0, 0.0)
+            }
+            SketchPatternKind::Rectangular { spacing, second, .. } => {
+                (0.0, spacing * i, second.as_ref().map_or(0.0, |s| s.1 * j))
+            }
+        }
+    };
+    let to = |t: &Tables, at: V2, (angle, d1, d2): (f64, f64, f64)| match center {
+        Some(c) => {
+            let c = t.positions[c];
+            let (s, co) = angle.sin_cos();
+            let d = [at[0] - c[0], at[1] - c[1]];
+            [c[0] + d[0] * co - d[1] * s, c[1] + d[0] * s + d[1] * co]
+        }
+        None => {
+            let u = first.map_or([0.0; 2], |l| l.1);
+            let v = second.map_or([0.0; 2], |l| l.1);
+            [at[0] + u[0] * d1 + v[0] * d2, at[1] + u[1] * d1 + v[1] * d2]
+        }
+    };
+    // the points of each copy beside those of the originals, for the way round that fits
+    let pairs = |t: &Tables, reversed: [bool; 2]| -> Option<Vec<Vec<(usize, usize)>>> {
+        let mut out = Vec::new();
+        for ((index, _), copy) in p.copies.iter().zip(&copies) {
+            let mut tied: Vec<(usize, usize)> = Vec::new();
+            for ((seed, a), (other, b)) in seeds.iter().zip(copy) {
+                let kind = |c: &Option<usize>| c.map(|c| t.curves[c]["type"].clone());
+                if kind(seed) != kind(other) || a.len() != b.len() {
+                    return None;
+                }
+                let fits = |b: &[usize]| {
+                    a.iter().zip(b).all(|(&a, &b)| {
+                        let at = to(t, t.positions[a], slot(*index, reversed));
+                        let b = t.positions[b];
+                        (at[0] - b[0]).hypot(at[1] - b[1]) <= NEAR
+                    })
+                };
+                let mut b = b.clone();
+                if !fits(&b) {
+                    // a line may run the other way; an arc would be the rest of its circle
+                    b.reverse();
+                    if b.len() != 2 || !fits(&b) {
+                        return None;
+                    }
+                }
+                for pair in a.iter().copied().zip(b) {
+                    // SolidCraft finds the copy of a point by the point
+                    match tied.iter().find(|x| x.0 == pair.0) {
+                        Some(x) if x.1 != pair.1 => return None,
+                        Some(_) => {}
+                        None => tied.push(pair),
+                    }
+                }
+            }
+            // the centre is its own copy
+            tied.retain(|(a, b)| a != b);
+            out.push(tied);
+        }
+        Some(out)
+    };
+    let ways: &[[bool; 2]] = match second {
+        Some(_) => &[[false, false], [true, false], [false, true], [true, true]],
+        None => &[[false, false], [true, false]],
+    };
+    let (reversed, tied) = ways.iter().find_map(|&w| Some((w, pairs(t, w)?)))?;
+    let id = |t: &Tables, i: usize| t.points[i]["id"].clone();
+    let mut instances = Vec::new();
+    for (((index, names), copy), tied) in p.copies.iter().zip(&copies).zip(tied) {
+        let (angle, d1, d2) = slot(*index, reversed);
+        let along = |l: Option<(Option<usize>, V2)>, d: f64| match l {
+            Some((Some(l), _)) => json!([l, [d, 0.0]]),
+            _ => Value::Null,
+        };
+        let still = [(first, d1), (second, d2)]
+            .iter()
+            .filter_map(|(l, d)| l.filter(|l| l.0.is_none()).map(|l| [l.1[0] * d, l.1[1] * d]))
+            .fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]]);
+        let mut relations = Vec::new();
+        for &(a, b) in &tied {
+            t.add_constraint(
+                json!({
+                    "type": "pattern_point", "p": a, "q": b, "center": center, "angle": angle,
+                    "offset": still, "directions": [along(first, d1), along(second, d2)],
+                }),
+                None,
+            );
+            relations.push(json!(format!("k{}", t.constraints.len())));
+        }
+        for ((seed, _), (other, _)) in seeds.iter().zip(copy) {
+            let (Some(a), Some(b)) = (seed, other) else {
+                continue;
+            };
+            if t.curves[*a]["type"] == "circle" {
+                t.add_constraint(json!({ "type": "pattern_radius", "a": a, "b": b }), None);
+                relations.push(json!(format!("k{}", t.constraints.len())));
+            }
+        }
+        let curves: Vec<&String> =
+            names.iter().zip(copy).filter(|(_, c)| c.0.is_some()).map(|(n, _)| n).collect();
+        let points: Vec<Value> =
+            tied.iter().map(|&(a, b)| json!([id(t, a), id(t, b)])).collect();
+        instances.push(json!({
+            "index": index, "curves": curves, "points": points, "constraints": relations,
+        }));
+    }
+    let entities: Vec<Value> = p
+        .seeds
+        .iter()
+        .zip(&seeds)
+        .map(|(name, (curve, points))| match curve {
+            Some(_) => json!(name),
+            None => id(t, points[0]),
+        })
+        .collect();
+    let mut expressions = Map::new();
+    for (key, name) in &p.expressions {
+        expressions.insert((*key).into(), json!(name));
+    }
+    let mut out = object(json!({ "id": format!("pat{}", t.patterns.len() + 1), "entities": entities }));
+    if let (Some(_), Some(name)) = (center, expressions.get("count").cloned()) {
+        out.insert("count_expression".into(), name);
+        expressions.remove("count");
+    }
+    out.insert(
+        "kind".into(),
+        match &p.kind {
+            SketchPatternKind::Circular { count, angle, .. } => {
+                json!({ "type": "circular", "center": id(t, center?), "count": count, "angle": angle, "reversed": reversed[0] })
+            }
+            SketchPatternKind::Rectangular { count, spacing, line, second: other } => {
+                let (count2, spacing2) = other.as_ref().map_or((1, 0.0), |o| (o.0, o.1));
+                json!({
+                    "type": "rectangular", "dir": first?.1, "dir2": second.map(|l| l.1),
+                    "direction": first?.0.map(|_| line),
+                    "direction2": other.as_ref().filter(|_| second.is_some_and(|l| l.0.is_some())).map(|o| &o.2),
+                    "count": count, "spacing": spacing, "count2": count2, "spacing2": spacing2,
+                    "reversed": reversed[0], "reversed2": reversed[1],
+                })
+            }
+        },
+    );
+    out.insert("instances".into(), Value::Array(instances));
+    if !expressions.is_empty() {
+        out.insert("expressions".into(), Value::Object(expressions));
+    }
+    t.patterns.push(Value::Object(out));
+    Some([first, second].iter().flatten().all(|l| l.0.is_some()))
 }
 
 /// The constraint as the document says it, or `None` when its entities are not ones the
@@ -568,6 +777,25 @@ fn sketch(s: &Sketch, sketches: &HashMap<&str, u64>, losses: &mut Vec<Loss>) -> 
                     c.insert("fixed".into(), json!(true));
                 }
             }
+            Item::Pattern(p) => {
+                let written = pattern(&mut t, p);
+                if written == Some(false) {
+                    losses.push(Loss {
+                        severity: "degraded",
+                        subject: s.name.clone(),
+                        message: format!("a pattern in sketch {} keeps its direction as the file has it: it does not follow the projected edge it runs along", s.name),
+                        code: "sketch-pattern",
+                    });
+                }
+                if written.is_none() {
+                    losses.push(Loss {
+                        severity: "dropped",
+                        subject: s.name.clone(),
+                        message: format!("the copies of a pattern in sketch {} are drawn but do not follow it", s.name),
+                        code: "sketch-pattern",
+                    });
+                }
+            }
             Item::Constraint(c) => {
                 if constraint(&mut t, c).is_none() {
                     let what = match c {
@@ -599,6 +827,9 @@ fn sketch(s: &Sketch, sketches: &HashMap<&str, u64>, losses: &mut Vec<Loss>) -> 
     };
     let mut tables =
         object(json!({ "points": t.points, "curves": t.curves, "constraints": t.constraints }));
+    if !t.patterns.is_empty() {
+        tables.insert("patterns".into(), Value::Array(t.patterns));
+    }
     if !t.links.is_empty() {
         tables.insert("links".into(), Value::Array(t.links));
     }
@@ -3264,9 +3495,41 @@ pub(crate) mod tests {
         );
     }
 
-    /// The flag in the fixtures (FORMAT.md "Sketch", "Shown or hidden"): `bar` hides every
-    /// sketch, also "base geometry", which no feature uses; NIST CTC 05 shows `Sketch12`,
-    /// which no feature uses, and hides the others.
+    /// NIST CTC 03 has a row of copies along a line; the circular one is made here.
+    #[test]
+    fn a_pattern_of_a_sketch_follows_its_original() {
+        let part = fixture("nist/INV_nist_ctc_03_asme1_2021");
+        let d = write(&part, "p");
+        assert!(d.json.to_string().contains("\"type\":\"pattern_point\""));
+        assert!(d.losses.iter().chain(&part.losses).all(|l| !l.message.contains("fbdb891f")));
+        let said = crate::script::losses(&part);
+        assert_eq!((said.len(), said[0].code, said[0].severity), (1, "sketch-pattern", "degraded"));
+
+        let with = |quarter: [f64; 2]| {
+            let mut part = crate::model::tests::sample();
+            let Step::Sketch(s) = &mut part.steps[0] else {
+                panic!("the sample starts with a sketch")
+            };
+            for (id, at) in [("s1", [7.0, 0.0]), ("s2", quarter), ("s3", [-7.0, 0.0]), ("s4", [0.0, -7.0])] {
+                s.items.push(Item::Point { id: id.into(), at });
+            }
+            s.items.push(Item::Pattern(SketchPattern {
+                kind: SketchPatternKind::Circular { center: "origin".into(), count: 4, angle: 360.0 },
+                seeds: vec!["s1".into()],
+                copies: (1..4).map(|i| ([i, 0], vec![format!("s{}", i + 1)])).collect(),
+                expressions: vec![("count", "n".into()), ("angle", "a".into())],
+            }));
+            write(&part, "p")
+        };
+        let d = with([0.0, 7.0]).json.to_string();
+        assert_eq!(d.matches("\"pattern_point\"").count(), 3);
+        assert!(d.contains("\"count_expression\":\"n\"") && d.contains("\"reversed\":false"));
+        // a copy that stands elsewhere: no pattern, and the report says so
+        let d = with([0.5, 7.0]);
+        assert!(!d.json.to_string().contains("pattern_point"));
+        assert!(d.losses.iter().any(|l| l.code == "sketch-pattern" && l.severity == "dropped"));
+    }
+
     #[test]
     fn collinear_fix_and_what_a_dimension_measures() {
         let mut part = crate::model::tests::sample();
@@ -3300,6 +3563,9 @@ pub(crate) mod tests {
         assert_eq!(ftc.losses.iter().filter(named).count(), 0);
     }
 
+    /// The flag in the fixtures (FORMAT.md "Sketch", "Shown or hidden"): `bar` hides every
+    /// sketch, also "base geometry", which no feature uses; NIST CTC 05 shows `Sketch12`,
+    /// which no feature uses, and hides the others.
     #[test]
     fn the_fixtures_sketches_are_hidden_as_the_files_have_them() {
         let sketches = |part: &Part| -> Vec<(String, Option<bool>)> {

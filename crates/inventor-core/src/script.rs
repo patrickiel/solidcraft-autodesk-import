@@ -179,6 +179,27 @@ fn constraint(c: &Constraint) -> Value {
 /// The sketch's own frame as a plane for `sketch.create`: where a sketch not placed on a face
 /// or an origin plane lies. It is also the plane a design document keeps beside a face pick;
 /// SolidCraft does not go by it when the pick finds no face (`selfcheck::check` does).
+/// What the commands cannot say of a part that the design file can.
+pub fn losses(part: &Part) -> Vec<crate::model::Loss> {
+    let mut out: Vec<crate::model::Loss> = Vec::new();
+    for step in &part.steps {
+        let Step::Sketch(s) = step else { continue };
+        let patterns = s.items.iter().filter(|i| matches!(i, Item::Pattern(_))).count();
+        if patterns > 0 {
+            out.push(crate::model::Loss {
+                severity: "degraded",
+                subject: s.name.clone(),
+                message: format!(
+                    "the copies of {patterns} pattern(s) in sketch {} are held where the file places them: they do not follow the pattern",
+                    s.name
+                ),
+                code: "sketch-pattern",
+            });
+        }
+    }
+    out
+}
+
 pub fn free_plane(s: &Sketch) -> Value {
     let f = &s.frame;
     frame(f.origin, f.x, f.y)
@@ -426,6 +447,11 @@ fn sketch(s: &Sketch, out: &mut Vec<Value>) {
                 command("sketch.constraint.fix", json!({ "entities": [curve], "fixed": true }))
             }
             Item::Constraint(c) => constraint(c),
+            // SolidCraft's command draws copies of its own: these stay where they are
+            Item::Pattern(p) => {
+                let copies: Vec<&String> = p.copies.iter().flat_map(|(_, copy)| copy).collect();
+                command("sketch.constraint.fix", json!({ "entities": copies, "fixed": true }))
+            }
         });
     }
     out.push(command("sketch.finish", json!({})));

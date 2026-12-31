@@ -288,12 +288,47 @@ positions, in 493 parts: the difference in x for 350 of 351 `00acc000`, in y for
 `0f177bb0` is told by its one entity: a point, a line or a circle, where horizontal and vertical
 name a line only.
 
-Not decoded: `fbdb891f` holds one copy of a sketch pattern (two entities of one kind, then the
-centre point or the direction line, then two `52534838`, then sometimes the count's parameter);
-`52534838` names a point, or a line and a parameter. `5d8c859d` (4 points, 3 lines) and
-`7a98ad0e` (4 lines, 4 points) tie a whole figure; `b4964e90` and `a789eeb0` name an
-ellipse and carry a parameter in their header (its two sizes, by their look); `7c6d149e` and
-`bf3b5c84` were not looked at.
+Not decoded: `5d8c859d` (4 points, 3 lines) and `7a98ad0e` (4 lines, 4 points) tie a whole
+figure; `b4964e90` and `a789eeb0` name an ellipse and carry a parameter in their header (its two
+sizes, by their look); `7c6d149e` names a spline `f9372fd4` and a point (400 of them in
+`5P.00.01.01-IB-VTP-Body.ipt`).
+
+#### Patterns in a sketch
+
+`b5d4dee6` is a circular pattern, `72c97d63` a rectangular one (1,349 parts of the corpus have
+one). In every release: header A, a u32 (`ffffffff`, also another number), then
+
+- a list of kind 6 with one row for each entity of each copy: the entity (0: deleted) and the
+  group `75a6689b` of its copy. A copy has its curves and all points they rest on, or single points
+  (hole centres);
+- the sketch, an empty list of kind 2, three bytes (`01 00 01` circular, `00 00 01` rectangular);
+- circular: u32 number of copies, the originals counted. Rectangular: u32 number along the
+  **second** direction, then u32 number along the **first**;
+- the groups in order, the originals first; the first direction runs fastest;
+- circular: the centre (a point, or a circle for its centre); i32 sense (1, -1); the parameter
+  of the total angle; the step `52534838`; a flag that repeats the sense; the count (an integer
+  parameter `bb1dd5df`); f64 the total angle;
+- rectangular: the two direction lines (0: none); two senses; the parameters of the two
+  spacings; two steps `52534838`; two flags; two counts; two f64 spacings (cm).
+
+A flag is one byte, 8 bytes in older releases; what follows the flags is always the last 12 or
+24 bytes. A whole turn is divided by the count, a smaller angle by the count less one, and the
+sense -1 turns the other way; a spacing runs from the line's start to its end, times the sense.
+Held against the stored positions of every link: 672 of 680 circular patterns and 1,681 of
+1,696 rectangular ones fit in all of them. Not: `Beam_15mm.ipt` #169, `Rear Casing.ipt` #1514,
+`CE-1.3.2.ipt` #57, `Desafio 3 - MASA.ipt` #143, `V5 Shooter Frame Channel Bracket Part 3.ipt`
+#402 (why is open), and patterns with no group or no line (`Arduino_Uno`, `PCB_front`). With
+no first line the first count is 1 (`472-2921_HALF.ipt`).
+
+What else belongs to a pattern, and says nothing more:
+
+- `fbdb891f`, one link: from the end the copy (28), the entity it is tied to (24), the centre or
+  the direction line (20), two steps (16, 12), i32 how many steps apart (8), the pattern (4). A
+  copy is tied to the one before it, and a full ring's last to its first. Longer variants name
+  merged points first.
+- `52534838`, the step: the sketch, the centre or the direction line, the pattern.
+- `bf3b5c84`, a circular pattern's total angle as a dimension: from the end the parameter (39),
+  the centre (31), two points (27, 23); the value is the angle at the first point in 138 of 138.
 
 A `90874d94` coincident between a circle and a point also occurs with the point at the circle's
 centre instead of on it. A linear dimension between a point and a centre line occurs whose
