@@ -1973,10 +1973,11 @@ all; 12 the radius parameter; 13 a boolean, false in 7 (`Zaokrąglenie powierzch
 59, a reference in the 4 of `TITULEASA IOANA-ALEXANDRA_T3.ipt`, which run between surfaces; 15
 `0e6870ae`, the body, empty in those 4.
 
-- `d524c30a`: header; reference to side one; an empty reference; reference to side two.
+- `d524c30a`: header; reference to side one; reference to the side between them, empty in a face
+  fillet (see "Full round fillet"); reference to side two.
 - `04d026d2`, a side: header; list (kind 2) of references to its faces, one in all 126; u8, 1 only
-  in 3 fillets between surfaces (which way the surface looks?); u32, 0 for side one and 2 for side
-  two.
+  in 3 fillets between surfaces (which way the surface looks?); u32, 0 for side one, 1 for the side
+  between and 2 for side two.
 - `2801d6c6`, a face of a side: header; reference to the face item `509fb5cc`; list (kind 2) of one
   reference to `831ebce9`, which holds a picked point on the face (`ce52df3e`), its two surface
   parameters (`ccd87cba`) and the face item again.
@@ -1989,11 +1990,33 @@ The round faces have no name of the kind an ordinary fillet gives (feature and e
 faces"), only names with the feature as maker, by which its step is found. The round may take whole
 faces away: `Cubierta lateral.ipt` `Empalme de cara1`, 102.47 mm³ off 776.02.
 
+**Full round fillet**: the form of a face fillet with the side between filled in (`d524c30a`, its
+second reference) and property 12, the radius, empty. The Fillet command makes it under the class of
+an ordinary fillet (`dc15f7f1`; `podkl.ipt` `Zaokrąglenie1`), and a face fillet can come under that
+class too, so the sides in property 10 tell the kind and not the class. The round takes the place of the
+faces between and is tangent to all three; the file holds no radius. It is read from the faces the step
+left: those whose surface no face had before the step (they have no name of the kind an ordinary
+fillet gives), cylinders or tori of one radius (`474-4001.ipt` `Fillet5`: a cylinder of 8 mm;
+`A_Arm` `Fillet1`: a torus with a minor radius of 1.27 mm).
+
+**Variable radius fillet**: the class and the 17 properties of an ordinary fillet, with property 0
+empty and property 1 the sets `ca7aa850` (14 fillets in 8 parts of the corpus sample looked at, such as
+`Peça1-Rubia.ipt` `Arredondamento2`):
+
+- `ca7aa850`: header; list (kind 2) of references to sets `b799e9b2`.
+- `b799e9b2`: header; references to the edges `90874d51`, to the points `ba6e3112` and to a boolean.
+- `ba6e3112`: header; list (kind 2) of references to points `91b99a2c`, two in the set looked at.
+- `91b99a2c`: header; references to the point `ce52df3e`, to the parameter of the radius there and to the
+  edge item `375c6982` (`Arredondamento2`: 3 mm at one end, 1 mm at the other).
+
+Not carried over: SolidCraft's fillet has one radius along an edge. Open: the boolean of the set, and a
+point between the ends.
+
 **Chamfer**: a feature with 12 or 13 properties whose property 0 is an edge collection
 (`90874d51`, as inside a fillet set) and property 4 a chamfer kind (`7daa0032`). By position:
 0 the edges, 1 nothing or a face collection `24bcb2f1` (the face of the first distance, see
 below), 2 parameter *distance*, 3 parameter *second distance*, 4 the kind, 5 and 6 booleans (true in
-all 219 chamfers of 1500 parts), 8 `d83ef271`, 9 boolean (false), 10 parameter *angle*,
+all 219 chamfers of 1500 parts; false: see "The edge chain" below), 8 `d83ef271`, 9 boolean (false), 10 parameter *angle*,
 11 `0e6870ae`. All three parameters are always there; the kind says which count (the others
 keep a default such as 0.2 cm or π/4):
 
@@ -2029,6 +2052,17 @@ another of them (the first face of such an edge continues the named face smoothl
 face that runs on from the named cylinder); on 1 (`Arm - effector joint.ipt` `Chamfer7`) no
 pair of faces gives the stored distances. Booleans 5 and 6 are true in all, boolean 9 is true
 in 35 of the 411 and in 367 of kind 0; no link with the first face was found.
+
+**The edge chain.** Property 5 true: the cut runs on along the edges that go on smoothly from
+the picked ones; false: only the picked edges are cut. It is false in 26 chamfers of 20 corpus
+parts. `474-6116.ipt` `Chamfer1` shows the meaning (two edges, each running on smoothly into the
+rounds of `Fillet3`): with the picked edges alone the rebuilt part has the stored solid's volume
+and area (6431.01 mm³, 3389.04 mm²), with the edges that follow 6418.27 and 3368.89. Fourteen
+other parts rebuild equal with only the picked edges cut (`472-5322`, `472-5332`, `contact`,
+`Motor`, `my_attempt`); nothing runs on smoothly there, so they fit both readings.
+Property 6 is false in the three chamfers of `FAB-P0041 - Camera Support Plate V2.ipt` only
+(5 is false there too). Open: what it means; perhaps how the cuts meet at a corner of three
+edges.
 
 **The cut on an edge where two curved faces meet** is at the distance from the edge on both
 faces, as on straight edges. `PLS-P642H0588A00_M.ipt` (2020; 9 parts of that family)

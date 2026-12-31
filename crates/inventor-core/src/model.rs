@@ -131,6 +131,7 @@ impl Loss {
             "sketch-refused" => "Sketch refused by SolidCraft",
             "feature-refused" => "Feature refused by SolidCraft",
             "fillet-way" => "Fillet asked of SolidCraft another way",
+            "full-round" => "Full round as a fillet of the size the file's round has",
             "chamfer-side" => "Chamfer turned as SolidCraft was seen to cut it",
             "feature-kind" => "Feature kind not carried over",
             "body-import" => "Body brought in whole, without its source",
@@ -1381,6 +1382,9 @@ pub struct Chamfer {
     pub angle: Option<String>,
     /// The first face is the one of the two that looks upwards less.
     pub flip: bool,
+    /// The cut runs on along the edges that go on smoothly from the picked ones; off, only
+    /// the picked edges are cut.
+    pub tangent_chain: bool,
     /// Which face SolidCraft takes first is not known: `flip` is a guess until the face it
     /// cuts was looked at.
     pub unsure: Option<Unsure>,

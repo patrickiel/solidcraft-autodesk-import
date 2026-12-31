@@ -1589,12 +1589,24 @@ no edge. A round that takes a whole face away is refused by SolidCraft (`Cubiert
 Exact on both routes: 14 of the 19 parts that have one; in the other five something else stops
 them, except in `Cubierta lateral.ipt`.
 
-**Chamfer** → `solid.chamfer {edges: [[x, y, z], ...], distance, distance2? | angle?, flip?, name}`
-(document: `{"type": "chamfer", edges, distance, distance2?, angle?, flip?}`).
+**Full round** (FORMAT.md "Full round fillet") → one `solid.fillet` with every edge that the faces between
+share with either side and that are gone after the step (`Servo_Attachment.ipt`: the two ends of a slot
+go by one name, and each is a full round of its own), `tangent_chain: false`, and the radius of the round the file has after the step:
+SolidCraft has no command for a full round, but two rounds of half the width meet and nothing is left of
+the face between. The radius is a number, so it does not follow when the width changes: loss
+`full-round` (degraded). `feature-error` when the faces between meet only one side in an edge or the
+new faces are not cylinders or tori of one radius.
+Right on both routes: 13 of the 18 parts that have one (`podkl.ipt`, `474-4001.ipt`). In four of the others
+another feature differs; SolidCraft refuses `Fillet11` of `474-3503-1.ipt` (the round leaves the face
+it rolls on).
+
+**Chamfer** → `solid.chamfer {edges: [[x, y, z], ...], distance, distance2? | angle?, flip?, tangent_chain?, name}`
+(document: `{"type": "chamfer", edges, distance, distance2?, angle?, flip?, tangent_chain?}`).
 
 - kind 0 → `distance` = the distance parameter's name; kind 2 → also `distance2` = the second
-  distance; kind 1 → `distance` and `angle` = the angle parameter. Another kind, or a boolean
-  5 or 6 that is not true: `feature-error`. Kind 0 is taken as kind 2 when an edge's cut on the
+  distance; kind 1 → `distance` and `angle` = the angle parameter. Boolean 5
+  false → `tangent_chain: false` (only the picked edges are cut; SolidCraft's default is true).
+  Another kind, or boolean 6 not true: `feature-error`. Kind 0 is taken as kind 2 when an edge's cut on the
   body just after the step stands at the two distances and they differ (one part of 2008).
 - Each edge is located by *Edges*, rule 0, else by the face the chamfer left (rule 1). That
   face also says how the cut lies: for each of the two faces beside it, how far the cut reaches

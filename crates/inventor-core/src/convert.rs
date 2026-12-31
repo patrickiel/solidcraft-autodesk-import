@@ -6089,7 +6089,10 @@ impl<'a> Converter<'a> {
         {
             Some(Kind::Coil)
         } else if at(0) == Some(n::FILLET_SETS)
-            || class == Some(n::CLASS_FACE_FILLET) && at(10) == Some(n::FACE_FILLET_SIDES)
+            || class.is_some_and(|c| {
+                [n::CLASS_FACE_FILLET, n::CLASS_FULL_ROUND, n::CLASS_FILLET].contains(&c)
+            })
+                && at(10) == Some(n::FACE_FILLET_SIDES)
         {
             Some(Kind::Fillet)
         } else if at(0) == Some(n::EDGE_COLLECTION) && at(4) == Some(n::CHAMFER_KIND) {
@@ -7764,6 +7767,7 @@ impl<'a> Converter<'a> {
                         distance2: second.map(|v| format!("{} mm", text(v))),
                         angle: None,
                         flip: false,
+                        tangent_chain: true,
                         unsure: None,
                     })
                 }
@@ -13260,9 +13264,11 @@ impl<'a> Converter<'a> {
 
     /// A face fillet between two sides of a body: the edges that a face of the one side
     /// shares with a face of the other on the file's body just before the feature, rounded
-    /// with its radius (MAPPING.md "Face fillet").
+    /// with its radius (MAPPING.md "Face fillet"). A full round names the faces between its
+    /// sides too: the edges they share with either side, rounded with the radius of the round
+    /// the file has there, so that nothing is left of them (MAPPING.md "Full round").
     fn face_fillet(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
-        let Some(Body::FaceFilletSides { sides }) = self
+        let Some(Body::FaceFilletSides { sides, between }) = self
             .prop(properties, 10, n::FACE_FILLET_SIDES)
             .map(|r| &r.body)
         else {
@@ -13271,10 +13277,17 @@ impl<'a> Converter<'a> {
         let radius = properties
             .get(12)
             .and_then(|&p| self.parameter(p))
-            .map(String::from)
-            .ok_or("it has no radius parameter")?;
+            .map(String::from);
+        let full = *between != 0;
+        if full == radius.is_some() {
+            return Err(if full {
+                "it has a face between its sides and a radius too".into()
+            } else {
+                "it has no radius parameter".into()
+            });
+        }
         let mut ids: Vec<Vec<u32>> = Vec::new();
-        for &side in sides {
+        for &side in sides.iter().chain(full.then_some(between)) {
             let faces = match self.m.get_as(side, n::FACE_FILLET_SIDE).map(|r| &r.body) {
                 Some(Body::FaceFilletSide { faces }) if !faces.is_empty() => faces,
                 _ => return Err("the faces of one of its sides could not be read".into()),
@@ -13327,7 +13340,29 @@ impl<'a> Converter<'a> {
                     .flatten()
                     .collect()
             };
-            let mut shared: Vec<usize> = of(&ids[0]).intersection(&of(&ids[1])).copied().collect();
+            let [one, two] = [of(&ids[0]), of(&ids[1])];
+            let mut shared: Vec<usize> = match ids.get(2) {
+                Some(middle) => {
+                    let middle = of(middle);
+                    let [a, b] = [&one, &two].map(|side| middle.intersection(side).copied());
+                    let (a, b): (Vec<_>, Vec<_>) = (a.collect(), b.collect());
+                    if a.is_empty() != b.is_empty() {
+                        return Err(
+                            "the face it replaces meets only one of its two sides in an edge"
+                                .into(),
+                        );
+                    }
+                    // two faces can go by one name (the two ends of a slot): the face it
+                    // replaced is the one whose edges the step took away
+                    let stays = |e: &usize| {
+                        let at = solid.inner[*e][1];
+                        let mut points = around.after.iter().flat_map(|s| &s.inner);
+                        points.any(|inner| (0..3).all(|i| (inner[1][i] - at[i]).abs() < 1e-6))
+                    };
+                    a.into_iter().chain(b).filter(|e| !stays(e)).collect()
+                }
+                None => one.intersection(&two).copied().collect(),
+            };
             shared.sort_unstable();
             edges.extend(shared.iter().map(|&e| solid.inner[e][1]));
         }
@@ -13353,6 +13388,24 @@ impl<'a> Converter<'a> {
             }
             edges.extend(next);
         }
+        let radius = match radius {
+            Some(radius) => radius,
+            None => {
+                let size = round_of(&around.before, &around.after)?;
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "a full round in Inventor; here both edges of the face it replaces are \
+                         rounded by {} mm, the radius of the round in the file, which does not \
+                         follow when the width between its sides changes",
+                        text(size)
+                    ),
+                    "full-round",
+                );
+                format!("{} mm", text(size))
+            }
+        };
         let fillet = Fillet {
             name: name.to_string(),
             edges: edges.into_iter().map(vec3).collect(),
@@ -14215,11 +14268,14 @@ impl<'a> Converter<'a> {
             }
             _ => return Err("its kind could not be read".into()),
         };
-        for i in [5, 6] {
-            match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
-                Some(Body::Boolean { value: true }) => {}
-                _ => return Err(format!("it has a setting ({i}) that is not understood")),
-            }
+        let setting = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Some(*value),
+            _ => None,
+        };
+        // off: only the picked edges are cut, not those that run on smoothly from them
+        let tangent_chain = setting(5).ok_or("it has a setting (5) that could not be read")?;
+        if setting(6) != Some(true) {
+            return Err("it has a setting (6) that is not understood".into());
         }
         let parameter = |i: usize| {
             let p = *properties.get(i)?;
@@ -14518,6 +14574,7 @@ impl<'a> Converter<'a> {
                 distance2: distance2.as_ref().map(|(n, _)| n.clone()),
                 angle: angle.as_ref().map(|(n, _)| n.clone()),
                 flip,
+                tangent_chain,
                 unsure,
             }));
         }
@@ -16982,6 +17039,37 @@ fn stitch_can_be_checked(bytes: usize) -> R<()> {
     ))
 }
 
+/// The radius of the round a step left: of the faces whose surface no face had `before` it
+/// (they carry no name of a kind that is read), one for all its cylinders and tori.
+fn round_of(before: &[Solid], after: &[Solid]) -> R<f64> {
+    let mut size: Option<f64> = None;
+    for solid in after {
+        for face in &solid.faces {
+            let surface = &solid.surfaces[face.surface];
+            if before.iter().any(|s| s.surfaces.contains(surface)) {
+                continue;
+            }
+            let radius = match surface {
+                brep::Surface::Cone {
+                    radius,
+                    ratio,
+                    sine,
+                    ..
+                } if *sine == 0.0 && (*ratio - 1.0).abs() < 1e-9 => *radius,
+                brep::Surface::Torus { minor, .. } => *minor,
+                _ => return Err("the round the file has is not of one radius".into()),
+            };
+            match size {
+                Some(r) if (r - radius).abs() > 1e-6 => {
+                    return Err("the round the file has is not of one radius".into())
+                }
+                _ => size = Some(radius),
+            }
+        }
+    }
+    size.ok_or_else(|| "the round the file has could not be found".into())
+}
+
 #[cfg(test)]
 mod tests {
     /// A sketch off the wall goes onto it on its own side; one that touches it stays; one
@@ -17442,5 +17530,35 @@ mod tests {
             ["Mirror1"]
         );
         assert!(crate::oracle::lost_that_count(&none, [&aside, &pattern]).is_empty());
+    }
+
+    #[test]
+    fn a_full_round_has_the_radius_of_the_faces_its_step_left() {
+        let torus = |minor: f64| brep::Surface::Torus {
+            centre: [0.0; 3],
+            axis: [0.0, 0.0, 1.0],
+            u: [1.0, 0.0, 0.0],
+            major: 9.5,
+            minor,
+            outward: true,
+        };
+        let solid = |sizes: &[f64]| Solid {
+            surfaces: sizes.iter().map(|&r| torus(r)).collect(),
+            faces: (0..sizes.len())
+                .map(|surface| Face {
+                    surface,
+                    forward: true,
+                    loops: Vec::new(),
+                    blends: Vec::new(),
+                    made: Vec::new(),
+                    matched: Vec::new(),
+                })
+                .collect(),
+            ..Solid::default()
+        };
+        // the round of 3 mm was there before the step
+        assert_eq!(round_of(&[solid(&[3.0])], &[solid(&[3.0, 0.5])]), Ok(0.5));
+        assert!(round_of(&[solid(&[3.0])], &[solid(&[3.0, 0.5, 0.7])]).is_err());
+        assert!(round_of(&[solid(&[3.0])], &[solid(&[3.0])]).is_err());
     }
 }
