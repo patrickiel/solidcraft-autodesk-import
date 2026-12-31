@@ -620,7 +620,8 @@ component stays its solids):
 - The user parameters a component's history is given are those its features' parameters
   name, directly or through others; the ones no history names go to the first component
   with a history among those that hold bodies (a history whose body moved out is not in the
-  design, `takes_the_rest`). `parameters-of-sketches` counts the component's own.
+  design, `takes_the_rest`). Those only histories that give way were given are the loss
+  `parameters-with-history`, by name. `parameters-of-sketches` counts the component's own.
 
 - **A timeline of base features only is no history to import** (`base-features-only`;
   FORMAT.md "Base features"). Fusion keeps the bodies of a base feature without history

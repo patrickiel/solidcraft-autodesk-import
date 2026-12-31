@@ -2553,6 +2553,8 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     let mut all: Vec<Decided> = Vec::new();
     let alone = histories.len() == 1;
     let mut lenders: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    // the user parameters the histories came with: one that gives way takes its own along
+    let users: BTreeSet<String> = histories.iter().filter_map(|c| c.history.as_ref().ok()).flat_map(|h| h.users.iter().cloned()).collect();
     for mut candidate in histories {
         if alone {
             if let Ok(h) = &mut candidate.history {
@@ -2816,6 +2818,11 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
             None => loss.push(l.clone()),
         }
     }
+    let gone: Vec<&str> = users.iter().map(String::as_str).filter(|u| !kept.iter().filter_map(|d| d.history.as_ref()).any(|h| h.users.iter().any(|x| x == u))).collect();
+    if !kept.is_empty() && !gone.is_empty() {
+        let message = format!("user parameters used by components that stay as their exact solids are not imported ({})", gone.join(", "));
+        loss.push(json!({ "code": "parameters-with-history", "count": gone.len(), "message": message }));
+    }
     // components of base features only have no history to hold: counted apart
     let base = all.iter().filter(|d| d.about["outcome"] == "base").count();
     let none = all.iter().filter(|d| d.about["outcome"] == NONE).count();
@@ -3009,6 +3016,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "pcb-plating" => ("Plating of a PCB layout's holes as plain circles", "plated hole", "degraded"),
         "pcb-drills" => ("Drill holes of a PCB layout as plain circles", "drill hole", "degraded"),
         "parameters-of-sketches" => ("Parameters of sketch dimensions not imported", "parameter", "dropped"),
+        "parameters-with-history" => ("User parameters of components without history not imported", "parameter", "dropped"),
         "parameter-value" => ("Parameter expression replaced by its value", "parameter", "degraded"),
         "parameter-renamed" => ("Parameter renamed", "parameter", "degraded"),
         "parameter-text" => ("Text parameter not imported", "parameter", "dropped"),
@@ -5630,9 +5638,19 @@ mod tests {
         // a feature refused behind them may be so for a feature before it: it is asked again
         // without the imports, then once with its component in front, and then costs that one
         let mut host = Warns { also: Some("no edge at"), astray: false, opened: Vec::new(), solids: Vec::new() };
-        let got = history(all(), &solids, Some(&mut host), false);
+        let mut named = all();
+        for (k, users) in [(0, &["both"][..]), (3, &["both", "thread", "width"][..])] {
+            if let Ok(h) = &mut named[k].history {
+                h.users = users.iter().map(|u| u.to_string()).collect();
+            }
+        }
+        let got = history(named, &solids, Some(&mut host), false);
         assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![4, 7], vec![7, 4], vec![4]]);
         assert_eq!(reasons(&got), ["", "history-rebuild", "history-rebuild", "history-rebuild"]);
+        // the user parameters that only the one that gave way was given are named
+        let gone = got.report["loss"].as_array().unwrap().iter().find(|l| l["code"] == "parameters-with-history").unwrap();
+        assert_eq!(gone["count"], 2);
+        assert!(gone["message"].as_str().unwrap().ends_with("(thread, width)"));
         // many solids beside them: one that stands nowhere gives way, and the next opening is
         // the whole design although the histories left name an edge (the two bodies are
         // alike, so the first of them has the one that is there: each is written in front)
