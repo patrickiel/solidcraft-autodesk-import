@@ -44,6 +44,7 @@ pub mod occurrences;
 pub mod offset;
 pub mod oracle;
 pub mod part_work;
+mod path;
 pub mod pick;
 pub mod placing;
 pub mod script;

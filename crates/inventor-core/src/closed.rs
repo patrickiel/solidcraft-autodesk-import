@@ -79,9 +79,53 @@ pub fn plane(wire: &[LoneEdge]) -> Option<Frame> {
     })
 }
 
-/// The curves of `wire` (mm, in the part) in the sketch with `frame`, each fixed where it is.
-/// `flat`: a spline of the part in that sketch (cm) and how far (mm) it may be off.
+/// The plane of a chain of curves that need not span one: a straight one lies in any.
+pub fn plane_of_a_path(wire: &[LoneEdge]) -> Option<Frame> {
+    if let Some(frame) = plane(wire) {
+        return Some(frame);
+    }
+    let edge = wire.first()?;
+    if !wire.iter().all(|e| matches!(e.curve, Curve::Line { .. })) {
+        return None;
+    }
+    let along = unit(sub(edge.ends.1, edge.ends.0))?;
+    let least = (0..3).min_by(|&a, &b| along[a].abs().total_cmp(&along[b].abs()))?;
+    let mut to = [0.0; 3];
+    to[least] = 1.0;
+    let normal = unit(sub(to, mul(along, along[least])))?;
+    Some(Frame {
+        origin: mul(normal, dot(edge.ends.0, normal)),
+        x: along,
+        y: cross(normal, along),
+        normal,
+    })
+}
+
+/// The curves of the closed `wire`, as [`curves`] gives them.
 pub fn outline(
+    wire: &[LoneEdge],
+    frame: &Frame,
+    flat: impl Fn(Curve) -> Result<(Nurbs, f64), String>,
+) -> Result<Outline, String> {
+    let out = curves(wire, frame, flat)?;
+    let (Some((_, last)), Some((_, first))) = (out.pieces.last(), out.pieces.first()) else {
+        return Ok(out);
+    };
+    match apart(last, first) {
+        true => Err("its outline is not closed".into()),
+        false => Ok(out),
+    }
+}
+
+/// Whether the second piece starts elsewhere than the first ends.
+fn apart(p: &Piece, q: &Piece) -> bool {
+    let (p, q) = (p.at(1.0), q.at(0.0));
+    (p[0] - q[0]).hypot(p[1] - q[1]) > NEAR
+}
+
+/// The curves of `wire` (mm, in the part), end to end, in the sketch with `frame`, each fixed
+/// where it is. `flat`: a spline of the part in that sketch (cm) and how far (mm) it may be off.
+pub fn curves(
     wire: &[LoneEdge],
     frame: &Frame,
     flat: impl Fn(Curve) -> Result<(Nurbs, f64), String>,
@@ -207,12 +251,8 @@ pub fn outline(
         out.items.push(Item::Fix { curve: id.clone() });
         out.pieces.push((id, piece));
     }
-    let next = out.pieces.iter().cycle().skip(1);
-    for ((_, p), (_, q)) in out.pieces.iter().zip(next) {
-        let (p, q) = (p.at(1.0), q.at(0.0));
-        if (p[0] - q[0]).hypot(p[1] - q[1]) > NEAR {
-            return Err("its outline is not closed".into());
-        }
+    if out.pieces.windows(2).any(|w| apart(&w[0].1, &w[1].1)) {
+        return Err("its outline is not closed".into());
     }
     Ok(out)
 }

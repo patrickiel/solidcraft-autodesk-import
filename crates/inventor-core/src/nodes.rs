@@ -153,8 +153,9 @@ pub const LOFT_SECTION_PATCH: &str = "4fd0dc2a";
 pub const LOFT_CONDITION: &str = "3c6c1c6c";
 pub const LOFT_KIND: &str = "e0e3e202";
 pub const LOFT_POINT_MAP: &str = "04b1fcf0";
-/// What a patch lists for a section taken from the body or a 3D sketch.
-pub const LOFT_MODEL_CURVES: &str = "fc203f47";
+/// What a patch lists for a section of a loft, and a sweep for its path, taken from the body
+/// or a 3D sketch.
+pub const MODEL_CURVES: &str = "fc203f47";
 pub const LOOP: &str = "a3277869";
 pub const ENTITY_REFERENCE: &str = "90874d13";
 pub const FILLET_SETS: &str = "1b48e9da";
@@ -2074,11 +2075,21 @@ impl<'a> Model<'a> {
 
     /// The body of curves that is the outline of a loft's section (FORMAT.md "Loft").
     pub fn section_outline(&self, section: u32) -> Option<i32> {
+        self.body_of_curves(section, LOFT_SECTION)
+    }
+
+    /// The body of curves that is the path of a sweep drawn in no 2D sketch (FORMAT.md
+    /// "Sweep").
+    pub fn path_of_the_model(&self, path: u32) -> Option<i32> {
+        self.body_of_curves(path, MODEL_CURVES)
+    }
+
+    fn body_of_curves(&self, node: u32, type_id: &str) -> Option<i32> {
         let reader = |number: u32, type_id: &str| {
             let node = self.raw.get((number as usize).checked_sub(1)?)?;
             (node.type_id == type_id).then(|| Reader::new(&node.data, self.layout))
         };
-        let mut r = reader(section, LOFT_SECTION)?;
+        let mut r = reader(node, type_id)?;
         r.head_b().ok()?;
         let node = reader(r.reference().ok()?, crate::brep::BODY_NODE)?;
         Some(crate::layouts::body_descriptor(node.c.data)?.2)

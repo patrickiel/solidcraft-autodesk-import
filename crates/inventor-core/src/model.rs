@@ -119,6 +119,7 @@ impl Loss {
             "param-formula" => "Parameter formula replaced by its value",
             "param-text" => "Text parameter not carried over",
             "sketch3d" => "3D sketch carried over without its constraints",
+            "sweep-path" => "Path of a sweep drawn, no longer following the model",
             "sketch-face" => "Sketch detached from its face",
             "sketch-entity" => "Sketch geometry not carried over",
             "sketch-error" => "Sketch not carried over",
@@ -426,6 +427,25 @@ pub struct Sketch {
     /// Whether the file shows the sketch (`layouts::SKETCH_SHOWN`); none for a sketch the
     /// file does not hold as one.
     pub shown: Option<bool>,
+}
+
+impl Sketch {
+    /// A hidden 3D sketch the import draws itself.
+    pub fn drawn_3d(name: String, wires: Vec<Wire>) -> Sketch {
+        Sketch {
+            name,
+            plane: SketchPlane::Origin("XY"),
+            frame: Frame {
+                origin: [0.0; 3],
+                x: [1.0, 0.0, 0.0],
+                y: [0.0, 1.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+            },
+            items: Vec::new(),
+            wires,
+            shown: Some(false),
+        }
+    }
 }
 
 /// A curve or a point of a 3D sketch, in the part (mm).

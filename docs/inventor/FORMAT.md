@@ -2296,11 +2296,24 @@ the enumeration has in the release that made the feature (operation 5 with value
 | `a477243b` path | header B; reference to a `cc0f7521`, a body of curves (*Profiles closed at the solid*); u8 0. Its first attribute is a `54829655` (not decoded). 27 bytes up to 2018, 31 in 2019, 35 from 2021, 39 from 2024 |
 | `424eb7d7` path bound | laid out as a profile's bound `f9884c43`: header AS; list of references `loops`; from the end: reference `sketch` at −8 (not in 2011, "Release-dependent sizes"), reference `path` at −4. Exactly one refers to each path (505 of 505), and it has one loop |
 
-- **The path is always drawn in a 2D sketch**: the `sketch` of the path bound is a
-  `90874d11` in 505 of 505, and the entries below a sweep's label are 2D sketches only (two;
-  three with a guide rail). **No sweep of the corpus has its path in a 3D sketch** (42
-  sweeps are in files that have a 3D sketch `3ae9d8da`; none uses it), and none takes
-  edges of the body as its path other than through curves projected into a 2D sketch.
+- **The path is drawn in a 2D sketch, or taken from the model.** With a path `a477243b` the
+  `sketch` of the path bound is a `90874d11` in 505 of 505, and the entries below the
+  sweep's label are 2D sketches only (two; three with a guide rail).
+- **A path taken from the model** (152 sweeps of 96 parts; found 2026-12-31): property 1 is
+  a `fc203f47` in place of the `a477243b`: header B, reference to a `cc0f7521`, 27 bytes, 31
+  from 2019, its first attribute a `54829655` too. A `603428ae` names it together with a
+  `1e3a132c` (neither decoded). The `cc0f7521` names a body of curves in the store of the
+  sketch curves (*Profiles closed at the solid*, as a loft's section does), whose one wire
+  is **the whole path in the part's coordinates**, in millimetres: edges of the body, or the
+  curves of a 3D sketch. Operation 3 join (111), 1 new body (23), 2 cut (18); kind at 8 is 0
+  in 147 and 2 in 5 (`Hairdryer.ipt`, not decoded); 9 is 1 in one.
+  - The wires: 56 a single line; 25 line, cubic, line; the others chains of lines and arcs,
+    with splines of degree 3 (39 are one Bézier piece, tolerance 0), 4 (`kabel.ipt`) or 7
+    (8: helices, `WHEEL SUPPORT.ipt`, `Compress Spring11.ipt`), and 6 with arcs of ellipses
+    (`Paper Feed Guide Spring.ipt`).
+  - Four wires do not read: `00_coupler_5_3_nema_screw_nut.ipt`,
+    `00_coupler_5_3_nema_screw.ipt`, `sprezy2.ipt`, `OPENTRONS_Autofocus_spiral_Nema.ipt`,
+    each a spring or a screw thread. Open.
 - **The path's loop** is a `a3277869` with flags 0x8 whose entity references are the path's
   pieces in order: each piece starts at the point where the one before it ends (505 of
   505), with `forward` as in a profile loop. 435 paths are open; 70 are closed (43 chains

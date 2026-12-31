@@ -1916,6 +1916,19 @@ The rule:
   property 2.
 - `path_sketch`: the sketch of the path bound; `path`: the ids the SolidCraft sketch gave
   the curves of the path's loop, in the loop's order. Both sketches are converted first.
+- **A path taken from the model** (FORMAT.md "A path taken from the model") is drawn in a
+  hidden sketch `NAME_path` before the sweep and named as its `path_sketch`; loss
+  `sweep-path` (degraded: it no longer follows the model).
+  - A path that lies in a plane is a 2D sketch, its curves exact and fixed (`closed::curves`,
+    as a loft's section).
+  - Any other is a 3D sketch (`path.rs`): lines and arcs as they are (an arc in pieces of
+    half a turn at most), a spline of degree 1 to 3 that is not rational as one cubic for each
+    knot span, every other curve as a cubic spline over even knots within 0.0001 mm of it.
+  - SolidCraft puts the curves of a 3D sketch end to end from the one nearest the profile and
+    turns it so that its nearer end comes first. A profile that stands past the first joint
+    therefore ends in "the path curves are not connected end to end"; a 2D path is not
+    affected. When neither end of a 3D path lies in the profile's plane and it has no corner,
+    it is drawn as one spline (`pifhose.*.ipt`: the profile stands 0.1 mm in).
 - The profile's place is where the path goes through the plane of the profile's sketch:
   the place inside the profile's outline, else the one nearest to it; when an open path
   stops short of the plane, the end of the path nearer to it.

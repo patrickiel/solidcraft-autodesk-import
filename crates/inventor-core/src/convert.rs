@@ -376,6 +376,46 @@ impl SketchState {
     }
 }
 
+/// A piece of a sweep's path: a curve of a 2D sketch with that sketch's frame, or one of a 3D
+/// sketch.
+enum PathPiece {
+    Flat(Piece, Frame),
+    Wire(Wire),
+}
+
+impl PathPiece {
+    /// Its point (mm, in the part), `t` from 0 at its start to 1 at its end.
+    fn at(&self, t: f64) -> V3 {
+        match self {
+            PathPiece::Flat(piece, frame) => {
+                let p = piece.at(t);
+                frame.world(p[0], p[1], 0.0)
+            }
+            PathPiece::Wire(wire) => crate::path::at(wire, t),
+        }
+    }
+
+    fn line(&self) -> bool {
+        matches!(
+            self,
+            PathPiece::Flat(Piece::Line(..), _) | PathPiece::Wire(Wire::Line { .. })
+        )
+    }
+
+    /// In how many steps to follow it.
+    fn steps(&self) -> usize {
+        match self {
+            PathPiece::Flat(Piece::Line(..), _) | PathPiece::Wire(Wire::Line { .. }) => 1,
+            PathPiece::Flat(Piece::Arc { sweep, .. }, _) => {
+                (sweep.abs() / TAU * 64.0).ceil().max(1.0) as usize
+            }
+            PathPiece::Flat(Piece::Free { c, .. }, _) => c.samples(),
+            PathPiece::Wire(Wire::Spline { points }) => (8 * points.len()).max(32),
+            PathPiece::Wire(_) => 32,
+        }
+    }
+}
+
 #[derive(PartialEq, Clone, Copy)]
 enum Kind {
     Extrude,
@@ -6016,7 +6056,7 @@ impl<'a> Converter<'a> {
         if at(0) == Some(n::LOFT_SECTIONS) && at(1) == Some(n::OPERATION) {
             Some(Kind::Loft)
         } else if at(0) == Some(n::PATCH)
-            && at(1) == Some(n::PATH)
+            && matches!(at(1), Some(n::PATH | n::MODEL_CURVES))
             && at(2) == Some(n::OPERATION)
             && at(4) == Some(n::EXTENT)
         {
@@ -8944,49 +8984,76 @@ impl<'a> Converter<'a> {
         let Some(&(sketch, _)) = bounds.first() else {
             return Err("its profile was not found".into());
         };
-        let path = of(properties.get(1), n::PATH_BOUND);
-        let (path_sketch, path_loop) = match path.as_slice() {
-            [(sketch, [one])] => (*sketch, *one),
-            [] => return Err("its path was not found".into()),
-            _ => return Err("its path is not one chain of curves in one sketch".into()),
-        };
-        if m.type_of(path_sketch) != Some(n::SKETCH) {
-            return Err("its path is not drawn in a 2D sketch".into());
-        }
-        if path_sketch == sketch {
-            return Err("its path is drawn in the sketch of its profile".into());
-        }
-        let Some(Body::Loop { items, .. }) = m.get_as(path_loop, n::LOOP).map(|r| &r.body) else {
-            return Err("its path could not be read".into());
-        };
-        let path_slot = self.need_sketch(path_sketch)?;
-        let slot = self.need_sketch(sketch)?;
+        let of_model = properties
+            .get(1)
+            .copied()
+            .filter(|&p| m.type_of(p) == Some(n::MODEL_CURVES));
+        let slot;
+        let path_name;
+        let ids: Vec<String>;
+        let pieces: Vec<PathPiece>;
+        // the sketch of a path of the model, and how far (mm) its splines may be off
+        let mut drawn = None;
+        if let Some(path) = of_model {
+            path_name = format!("{name}_path");
+            let (mut sketch_of_path, mut curves, mut off) =
+                self.path_of_the_model(path, &path_name)?;
+            slot = self.need_sketch(sketch)?;
+            // SolidCraft puts the curves of a 3D sketch end to end from the end nearest the
+            // profile and goes the wrong way when that stands farther along: one curve then
+            let profile = self.sketches[slot].frame();
+            let stands = |p: V3| profile.local(p)[2].abs() <= 1e-3;
+            let ends = [curves.first().map(|c| c.1.at(0.0)), curves.last().map(|c| c.1.at(1.0))];
+            if sketch_of_path.wires.len() > 1 && !ends.into_iter().flatten().any(stands) {
+                if let Some(wire) = crate::path::joined(&sketch_of_path.wires) {
+                    curves = vec![("w1".to_string(), PathPiece::Wire(wire.clone()))];
+                    sketch_of_path.wires = vec![wire];
+                    off += crate::coil::FIT;
+                }
+            }
+            (ids, pieces) = curves.into_iter().unzip();
+            drawn = Some((sketch_of_path, off));
+        } else {
+            let path = of(properties.get(1), n::PATH_BOUND);
+            let (path_sketch, path_loop) = match path.as_slice() {
+                [(sketch, [one])] => (*sketch, *one),
+                [] => return Err("its path was not found".into()),
+                _ => return Err("its path is not one chain of curves in one sketch".into()),
+            };
+            if m.type_of(path_sketch) != Some(n::SKETCH) {
+                return Err("its path is not drawn in a 2D sketch".into());
+            }
+            if path_sketch == sketch {
+                return Err("its path is drawn in the sketch of its profile".into());
+            }
+            let Some(Body::Loop { items, .. }) = m.get_as(path_loop, n::LOOP).map(|r| &r.body)
+            else {
+                return Err("its path could not be read".into());
+            };
+            let path_slot = self.need_sketch(path_sketch)?;
+            slot = self.need_sketch(sketch)?;
 
-        // the path: every piece must be a whole curve that the SolidCraft sketch has
-        let ps = &self.sketches[path_slot];
-        let path_frame = ps.frame();
-        let path_name = ps.name.clone();
-        let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "path")?;
-        let ids = self.whole_curves(ps, items, &pieces, "path")?;
+            // the path: every piece must be a whole curve that the SolidCraft sketch has
+            let ps = &self.sketches[path_slot];
+            let frame = ps.frame();
+            path_name = ps.name.clone();
+            let (flat, _) = self.profile_loop(ps, items, &mut HashMap::new(), "path")?;
+            ids = self.whole_curves(ps, items, &flat, "path")?;
+            pieces = flat.into_iter().map(|p| PathPiece::Flat(p, frame)).collect();
+        }
+
         // the path in the part: points along it, end to end
         let mut along: Vec<V3> = Vec::new();
         for piece in &pieces {
-            let steps = match piece {
-                Piece::Line(..) => 1,
-                Piece::Arc { sweep, .. } => (sweep.abs() / TAU * 64.0).ceil().max(1.0) as usize,
-                Piece::Free { c, .. } => c.samples(),
-            };
-            for k in 0..=steps {
-                let p = piece.at(k as f64 / steps as f64);
-                along.push(path_frame.world(p[0], p[1], 0.0));
-            }
+            let steps = piece.steps();
+            along.extend((0..=steps).map(|k| piece.at(k as f64 / steps as f64)));
         }
 
         // a straight path only moves the profile: it cannot turn
         let straight = match (along.first(), along.last()) {
             (Some(&a), Some(&z)) => geom::unit(sub(z, a)).is_some_and(|d| {
                 let length = dot(sub(z, a), d);
-                pieces.iter().all(|p| matches!(p, Piece::Line(..)))
+                pieces.iter().all(PathPiece::line)
                     && along.iter().all(|&p| {
                         let off = sub(sub(p, a), mul(d, dot(sub(p, a), d)));
                         dot(off, off).sqrt() <= 1e-9 * length
@@ -9003,7 +9070,7 @@ impl<'a> Converter<'a> {
         }
         let st = std::mem::take(&mut self.sketches[slot]);
         let result = self.sweep_on(
-            &st, number, properties, name, &bounds, &along, &pieces, path_frame, straight,
+            &st, number, properties, name, &bounds, &along, &pieces, straight,
         );
         self.sketches[slot] = st;
         result?;
@@ -9020,6 +9087,24 @@ impl<'a> Converter<'a> {
             .last()
             .and_then(|(_, b)| b.operation)
             .unwrap_or(Operation::New);
+        if let Some((sketch, off)) = drawn {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "the path of {name} is taken from the model (edges of the body, or curves of \
+                     a 3D sketch); it is drawn as the {}sketch {path_name}, which does not \
+                     follow the model{}",
+                    if sketch.wires.is_empty() { "" } else { "3D " },
+                    match off > 0.0 {
+                        true => format!(" (its splines are within {} mm of the true curves)", num(off)),
+                        false => String::new(),
+                    }
+                ),
+                "sweep-path",
+            );
+            self.out.steps.push(Step::Sketch(sketch));
+        }
         self.out.steps.push(Step::Sweep(Sweep {
             name: name.to_string(),
             sketch: self.sketches[slot].name.clone(),
@@ -9030,6 +9115,61 @@ impl<'a> Converter<'a> {
             upright: None,
         }));
         Ok(())
+    }
+
+    /// The path `node` of a sweep that is no curve of a 2D sketch: the curves the store of
+    /// sketch curves keeps of it, in a sketch `name` of their own, each with its id, and how far
+    /// (mm) its splines may be off (FORMAT.md, MAPPING.md "Sweep"). A path that lies in a plane
+    /// is a 2D sketch: SolidCraft puts the curves of a 3D sketch end to end only from an end of
+    /// the path, so it refuses one whose profile stands farther along.
+    fn path_of_the_model(
+        &self,
+        node: u32,
+        name: &str,
+    ) -> R<(Sketch, Vec<(String, PathPiece)>, f64)> {
+        let what = "its path is taken from the model";
+        let id = self
+            .m
+            .path_of_the_model(node)
+            .ok_or_else(|| format!("{what}, and the node of its curves could not be read"))?;
+        let (parsed, store) = self.store_of_curves().map_err(|why| {
+            format!("{what}; its curves are in the part's store of curves, {why}")
+        })?;
+        let wires = crate::brep::wires(parsed, store, id)
+            .ok_or_else(|| format!("{what}, and its curves could not be read"))?;
+        let [wire] = wires.as_slice() else {
+            return Err(format!("{what}, and it is not one chain of curves"));
+        };
+        if let Some(frame) = crate::closed::plane_of_a_path(wire) {
+            let made = crate::closed::curves(wire, &frame, |curve| {
+                Self::flat_spline(curve, frame, true)
+            });
+            if let Ok(made) = made {
+                let sketch = Sketch {
+                    name: name.to_string(),
+                    plane: SketchPlane::Free,
+                    frame,
+                    items: made.items,
+                    wires: Vec::new(),
+                    shown: Some(false),
+                };
+                let pieces = made.pieces.into_iter();
+                let pieces = pieces.map(|(id, p)| (id, PathPiece::Flat(p, frame)));
+                return Ok((sketch, pieces.collect(), made.off));
+            }
+        }
+        let (wires, off) =
+            crate::path::curves(wire, NEAR_SPLINE).map_err(|why| format!("{what}; {why}"))?;
+        if wires.len() > SKETCH3D_MOST {
+            return Err(format!(
+                "{what}; it is {} curves, more than the {SKETCH3D_MOST} a 3D sketch is given",
+                wires.len()
+            ));
+        }
+        let pieces = wires.iter().cloned().map(PathPiece::Wire);
+        let ids = (1..=wires.len()).map(|i| format!("w{i}"));
+        let pieces = ids.zip(pieces).collect();
+        Ok((Sketch::drawn_3d(name.to_string(), wires), pieces, off))
     }
 
     /// The profile of a sweep in its sketch `st`, and where the path (points `along` it, in
@@ -9043,8 +9183,7 @@ impl<'a> Converter<'a> {
         name: &str,
         bounds: &[(u32, &[u32])],
         along: &[V3],
-        pieces: &[Piece],
-        path_frame: Frame,
+        pieces: &[PathPiece],
         straight: bool,
     ) -> R<()> {
         let frame = st.frame();
@@ -9067,7 +9206,7 @@ impl<'a> Converter<'a> {
         b.operation = Some(operation);
 
         // where the path goes through the plane of the profile
-        let height = |p: V2| frame.local(path_frame.world(p[0], p[1], 0.0))[2];
+        let height = |p: V3| frame.local(p)[2];
         let size = along
             .iter()
             .flat_map(|p| p.iter().map(|v| v.abs()))
@@ -9075,22 +9214,22 @@ impl<'a> Converter<'a> {
         let tol = 1e-7 * size;
         let mut crossings: Vec<(usize, f64)> = Vec::new();
         for (i, piece) in pieces.iter().enumerate() {
-            const N: usize = 64;
+            let n = piece.steps().max(64);
             // a piece that lies in the plane goes through it nowhere
-            if (0..=N).all(|k| height(piece.at(k as f64 / N as f64)).abs() <= tol) {
+            if (0..=n).all(|k| height(piece.at(k as f64 / n as f64)).abs() <= tol) {
                 continue;
             }
             let mut last = height(piece.at(0.0));
             if last.abs() <= tol {
                 crossings.push((i, 0.0));
             }
-            for k in 1..=N {
-                let t = k as f64 / N as f64;
+            for k in 1..=n {
+                let t = k as f64 / n as f64;
                 let h = height(piece.at(t));
                 if h.abs() <= tol {
                     crossings.push((i, t));
                 } else if last.abs() > tol && (h > 0.0) != (last > 0.0) {
-                    let (mut lo, mut hi) = ((k - 1) as f64 / N as f64, t);
+                    let (mut lo, mut hi) = ((k - 1) as f64 / n as f64, t);
                     for _ in 0..60 {
                         let mid = 0.5 * (lo + hi);
                         if (height(piece.at(mid)) > 0.0) == (last > 0.0) {
@@ -9104,10 +9243,7 @@ impl<'a> Converter<'a> {
                 last = h;
             }
         }
-        let world = |i: usize, t: f64| {
-            let p = pieces[i].at(t);
-            path_frame.world(p[0], p[1], 0.0)
-        };
+        let world = |i: usize, t: f64| pieces[i].at(t);
         // (the place, the sine of the angle between the path there and the plane's normal)
         let mut places: Vec<(V3, f64)> = Vec::new();
         let closed = along
@@ -12612,19 +12748,10 @@ impl<'a> Converter<'a> {
                 .filter(|w| w.len() <= SKETCH3D_MOST)
                 .ok_or("it runs out flat at an end, and its numbers give no path")?;
             let path_sketch = format!("{name}_path");
-            self.out.steps.push(Step::Sketch(Sketch {
-                name: path_sketch.clone(),
-                plane: SketchPlane::Origin("XY"),
-                frame: Frame {
-                    origin: [0.0; 3],
-                    x: [1.0, 0.0, 0.0],
-                    y: [0.0, 1.0, 0.0],
-                    normal: [0.0, 0.0, 1.0],
-                },
-                items: Vec::new(),
-                wires: wires.clone(),
-                shown: Some(false),
-            }));
+            self.out.steps.push(Step::Sketch(Sketch::drawn_3d(
+                path_sketch.clone(),
+                wires.clone(),
+            )));
             self.out.steps.push(Step::Sweep(Sweep {
                 name: name.to_string(),
                 sketch: st.name.clone(),

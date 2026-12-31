@@ -6,10 +6,10 @@ use crate::model::Wire;
 use std::f64::consts::{PI, TAU};
 
 /// How far the drawn path may lie off the true one, mm (a wire's own radius does not count).
-const FIT: f64 = 1e-4;
+pub(crate) const FIT: f64 = 1e-4;
 
 /// The most knot spans one curve gets: SolidCraft takes 500 control points, three more than spans.
-const SPANS: usize = 480;
+pub(crate) const SPANS: usize = 480;
 
 /// How an end runs out, in radians: flat for `flat`, and between that and the climb `transition`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -156,22 +156,25 @@ pub fn spline_points(points: &[V3]) -> Vec<V3> {
     let Some(spans) = points.len().checked_sub(3).filter(|n| *n > 0) else {
         return points.to_vec();
     };
-    let knot = |i: usize| i.saturating_sub(3).min(spans) as f64;
     (0..=spans * STEPS)
-        .map(|k| {
-            let t = k as f64 / STEPS as f64;
-            let span = (k / STEPS).min(spans - 1);
-            let mut d: [V3; 4] = [0, 1, 2, 3].map(|j| points[span + j]);
-            for r in 1..=3 {
-                for j in (r..=3).rev() {
-                    let (a, b) = (knot(span + j), knot(span + j + 4 - r));
-                    let share = (t - a) / (b - a);
-                    d[j] = add(mul(d[j - 1], 1.0 - share), mul(d[j], share));
-                }
-            }
-            d[3]
-        })
+        .map(|k| spline_point(points, k as f64 / STEPS as f64))
         .collect()
+}
+
+/// The point at `t` of that spline of four control points or more, its knots 0, 1, 2, ...
+pub fn spline_point(points: &[V3], t: f64) -> V3 {
+    let spans = points.len() - 3;
+    let knot = |i: usize| i.saturating_sub(3).min(spans) as f64;
+    let span = (t.max(0.0) as usize).min(spans - 1);
+    let mut d: [V3; 4] = [0, 1, 2, 3].map(|j| points[span + j]);
+    for r in 1..=3 {
+        for j in (r..=3).rev() {
+            let (a, b) = (knot(span + j), knot(span + j + 4 - r));
+            let share = (t - a) / (b - a);
+            d[j] = add(mul(d[j - 1], 1.0 - share), mul(d[j], share));
+        }
+    }
+    d[3]
 }
 
 #[cfg(test)]
