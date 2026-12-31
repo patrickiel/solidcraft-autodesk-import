@@ -160,7 +160,8 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
 
 0. **Projected arcs.** A reference arc (flag 0x40 or having a projection link, `closed` = 0)
    whose place exactly one drawn arc of another sketch takes (same centre, radius and end points,
-   on a parallel plane): that sketch is emitted first, and the arc becomes
+   on a parallel plane, and the same side of the circle: `HA09.ipt` projects the edge that is
+   left of a circle, whose other part is an arc of `Sketch1` with the same ends): that sketch is emitted first, and the arc becomes
    `sketch.project {refs: [{sketch: name, curve: id}]}`. Otherwise, when its source edge is found
    (see *Projected curves* below): `sketch.project {refs: [{edge: [x, y, z]}]}`. Either takes the
    next arc id; its points are `p<n>`, `p<n+1>`, `p<n+2>` (centre, start, end counter-clockwise

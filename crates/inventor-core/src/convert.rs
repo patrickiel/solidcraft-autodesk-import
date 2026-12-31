@@ -3543,9 +3543,13 @@ impl<'a> Converter<'a> {
                 let Some((oc, oa, ob)) = key(self, &other, &o) else {
                     continue;
                 };
+                // both run counter-clockwise in their own sketch: seen from behind, the same arc
+                // has its ends the other way round, and the same order is the rest of the circle
+                let same_side = dot(other.normal, frame.normal) > 0.0;
+                let ends = if same_side { (oa, ob) } else { (ob, oa) };
                 if near(oc, centre, tol)
-                    && ((near(oa, a, tol) && near(ob, b, tol))
-                        || (near(oa, b, tol) && near(ob, a, tol)))
+                    && near(ends.0, a, tol)
+                    && near(ends.1, b, tol)
                     && !found.contains(&(number, e))
                 {
                     found.push((number, e));
