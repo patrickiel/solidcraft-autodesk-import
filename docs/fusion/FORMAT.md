@@ -75,6 +75,13 @@ All 723 files of the corpus (611 `.f3d`, 112 `.f3z`) walked on 2026-12-02 with a
   `defm_int_cur`, `degenerate_curve`, `wire`, and attributes (`NMx_…-NamingMatching-attrib`,
   `rgb_color-st-attrib`, `name_attrib-gen-attrib` kinds, `DXID-attrib`). Which of them the
   shared reader carries over is not measured.
+- **`sweep_sur`, the fit of its net:** the net behind the recipe (a straight line swept with a twist, the law
+  `ROTATE(SIN(...))`) carries its own fit tolerance, 0.0034749743 cm in the tools of Combine1 and Combine2 of
+  `Claw_Undermount v8` (`CENTERSTAGE_Off_Season_Fusion360.f3z`), above the 0.01 mm of Inventor's five. The net
+  lies up to 0.034 mm off its face's edges, which are the true ones: a face 0.0009 mm wide lies wholly beside its own
+  surface. The knots run only from 0 to 1.7476651e-5; rescaling them changes nothing for SolidCraft. What the true
+  surface is only the recipe says, and the recipe is not read. Laying a ruled surface between the long edges
+  is right for the slivers and wrong for the wide faces (up to 0.92 mm off an edge).
 
 ## 1. The container
 

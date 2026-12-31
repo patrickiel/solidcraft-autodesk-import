@@ -2830,6 +2830,14 @@ exactly the stored solids: `Design 7 v2.f3d` (whole), a component of `Carrot_Pat
 the main one of `macro keyboard v2.f3z`. Read and held by a refusal of SolidCraft's: `Spoon.f3d`, `Jig`,
 `Case_Revision 1` v14 and v15 (`REFUSALS.md` "Behind a named piece of a cut").
 
+What it costs is the component's whole decision, not the telling: 0.1 s for `Desk` of `TinyEngineer.f3d` and 11 s
+for `mcu_base_einsy v2` (117 features up to the cut), but a component refused unasked before is now asked for in
+every way. `Desk` ends at Fillet7 or Fillet2 in each of them, 51 openings of about 10 s; the file takes 924 s with it and
+419 s without. No two of the 51 are the same design up to and with the refused feature, but the last full
+one, which gathers the report's refusals: there is no answer to take again. 338 of the 495 s go to the ways behind the
+first, which differ from it in front of the refused fillet. To leave them out would be a guess about a body
+built otherwise.
+
 **Several bodies of one extrude** (`history::told_apart`, `entries_of`; FORMAT.md "Which record is
 which lump"): an extrude that makes new bodies, with a profile of one sketch and one pieces object that
 has as many entries as the extrude has bodies, has its bodies told apart. Its `body_names` then
