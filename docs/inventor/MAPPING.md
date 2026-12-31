@@ -1946,7 +1946,10 @@ The rule:
     takes whole curves; neither occurs in the corpus);
   - **the path leaves the plane of the profile at a slant** (more than 0.06° off the right
     angle at the profile's place; 12 sweeps): SolidCraft builds another body than Inventor
-    there (`Chip block.ipt`: area +0.02 %, the far end 0.28 mm lower). On a **straight**
+    there (`Chip block.ipt`: area +0.02 %, the far end 0.28 mm lower). What Inventor builds
+    is known (FORMAT.md "A path at a slant"); not written, it would take the narrowed profile
+    on a plane square to the path, the path carried on backwards, and a cut at the profile's
+    plane, for about 20 distinct parts of which most lose other features too. On a **straight**
     path (lines in one line) nothing can turn, the sweep is a slanted extrusion, and it is
     carried over (`bpSupArc.ipt`: 3.7°, the part rebuilds equal);
   - value 1 at 9 (the profile is presumably not turned with the path) on a path that is

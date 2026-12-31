@@ -2336,10 +2336,19 @@ the enumeration has in the release that made the feature (operation 5 with value
 - **The profile turns with the path** (value 0 at 9): its plane stays square to the path.
   In 434 of the 450 the path leaves the plane at a right angle. 15 leave it at a slant
   (`Chip block.ipt` 29.6°, `winding_staircase.ipt` 40° and 50°, `Choke.ipt` 2.8°,
-  `bpSupArc.ipt` 3.7° on a straight path, `Heat Sink.ipt` 15°): what the body is then is
-  not understood. On `Chip block.ipt` (a bent pin whose path ends in the plane it started
-  in) the stored solid reaches 0.176 mm below that plane; SolidCraft's sweep of the same
-  profile along the same path reaches 0.457 mm below it (MAPPING.md "Sweep").
+  `bpSupArc.ipt` 3.7° on a straight path, `Heat Sink.ipt` 15°).
+- **A path at a slant** (read from the stored solids, 2026-12-31): the section swept is the
+  profile **projected along the path's first direction onto the plane square to it**, and it
+  stays square to the path; the body begins in the plane of the profile, with the profile
+  itself as its first face.
+  - `Paper Guide Tension Spring.ipt` `Sweep2` (circle of radius 0.25, 21.4°): the last face
+    is an ellipse in the plane with normal (0, 0.5, 0.866), the path's last direction.
+  - `Chip block.ipt` (circle of radius 0.6, 29.6°): the first face is the circle in the plane
+    z = -1.5; the last has the normal (0, 0.3425, -0.9395), the direction of the last arc at
+    its end. The solid reaches 0.176 mm below the plane, as half the narrowed width does
+    (0.6 · cos 29.6° · 0.3425 = 0.179); SolidCraft's sweep of the same profile along the same
+    path reaches 0.457 mm below it (MAPPING.md "Sweep").
+  - Open: how the body goes on between the two planes when the path starts with an arc.
 
 **Loft** (labelled `Loft…`, a surface loft `LoftSrf…`, also user names; class `2f54efe0`,
 `af008b80` on surface lofts, zero in 12; found 2026-11-21): a feature whose property 0 is a list
