@@ -523,10 +523,16 @@ const ENDED: u8 = 5;
 /// assembly").
 fn output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
     let out = cmd.output()?;
+    not_ended_by_a_signal(out.status);
+    Ok(out)
+}
+
+/// Ends this program as [`output`] says when `status` is of a run a signal ended.
+fn not_ended_by_a_signal(status: std::process::ExitStatus) {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
-        if let Some(signal) = out.status.signal() {
+        if let Some(signal) = status.signal() {
             eprintln!(
                 "no result: SolidCraft's process was ended by signal {signal}{}",
                 if signal == 9 {
@@ -538,7 +544,8 @@ fn output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
             std::process::exit(ENDED.into());
         }
     }
-    Ok(out)
+    #[cfg(not(unix))]
+    let _ = status;
 }
 
 /// The commands of a script whose `params` the key of a kept answer leaves out: they cannot
