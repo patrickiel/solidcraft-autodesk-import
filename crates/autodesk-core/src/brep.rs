@@ -3941,6 +3941,39 @@ pub fn read_as_made_in(parsed: &Parsed, node: &[u8], id: i32) -> Result<Solid, B
     body_after(stream, history, body, at)
 }
 
+/// The bodies with the identifiers `made`, which one step of the history made, and those with
+/// the identifiers `held`, which it had by then, as they all were at the end of that step
+/// (docs/fusion/FORMAT.md "The pieces of a cut"): of `held` and then `made`, each in its order.
+pub fn read_as_parted_in(parsed: &Parsed, node: &[u8], held: &[i32], made: &[i32]) -> Result<Vec<Solid>, Blocked> {
+    let no = || Blocked::one("the history kept with the stored solid does not say when a cut parted the body");
+    let (stream, history) = parsed.with_history(node)?;
+    // the newest step from the `from`-th on that made a body with the identifier
+    let maker = |id: i32, from: usize| {
+        history.iter().enumerate().skip(from).find_map(|(i, state)| {
+            state.changes.iter().find_map(|&change| match change {
+                (None, Some(n)) if stream.records.get(n).and_then(|r| body_id(stream.data, r)) == Some(id) => Some((i, n)),
+                _ => None,
+            })
+        })
+    };
+    let made: Vec<(usize, usize)> = made.iter().map(|id| maker(*id, 0)).collect::<Option<_>>().ok_or_else(no)?;
+    let at = made.first().ok_or_else(no)?.0;
+    if made.iter().any(|m| m.0 != at) {
+        return Err(no());
+    }
+    // made in front of that step, and there behind it
+    let mut bodies = Vec::with_capacity(held.len() + made.len());
+    for id in held {
+        let (since, body) = maker(*id, at + 1).ok_or_else(no)?;
+        if history[at..since].iter().any(|state| state.changes.iter().any(|c| *c == (Some(body), None))) {
+            return Err(no());
+        }
+        bodies.push(body);
+    }
+    bodies.extend(made.iter().map(|m| m.1));
+    bodies.into_iter().map(|body| body_after(parsed.with_history(node)?.0, history, body, at)).collect()
+}
+
 /// The body with the identifier `id` as it was just before the oldest step of the history in
 /// which a face, edge or vertex got a name from one of the `features` (by their `index`);
 /// where no step names one of them, as it is now.
@@ -6590,6 +6623,24 @@ mod tests {
             check_closed(&first);
             assert!(!first.faces.is_empty(), "{name}");
             assert!(first.faces.len() <= last.faces.len(), "{name}");
+        }
+    }
+
+    /// The bodies a step made, beside those it had: `bar`'s first body alone, as it was made;
+    /// a body no step made, and one that was not there in front of that step, are refused.
+    #[test]
+    fn bodies_as_a_cut_parted_them() {
+        let data = std::fs::read(format!("{}/../../tests/fixtures/bar.ipt", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let file = inventor_core::container::PartFile::open(&data, None).unwrap();
+        let nodes = file.segment(inventor_core::SOLID_SEGMENT).unwrap().unwrap();
+        let node = nodes.iter().find(|n| n.type_id == inventor_core::brep::SOLID_NODE).unwrap();
+        let id = solid_ids(nodes.iter().filter(|n| n.type_id == inventor_core::brep::BODY_NODE).map(|n| n.data.as_slice())).unwrap()[0];
+        let parsed = Parsed::of(&node.data).unwrap();
+        let got = read_as_parted_in(&parsed, &node.data, &[], &[id]).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].faces.len(), as_made("bar").unwrap().faces.len());
+        for (held, made) in [(&[][..], &[-77][..]), (&[id], &[id]), (&[-77], &[id]), (&[id], &[])] {
+            assert!(read_as_parted_in(&parsed, &node.data, held, made).is_err());
         }
     }
 

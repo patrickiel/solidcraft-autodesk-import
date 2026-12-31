@@ -363,6 +363,14 @@ pub fn as_made(blob: &Blob, key: u64) -> Result<Solid, Blocked> {
     brep::read_as_made_in(&parsed, &stream, key)
 }
 
+/// The bodies with the keys `held` and `made` of a blob with a history (`.smbh`) at the end of
+/// the step that made those of `made` ([`brep::read_as_parted_in`]).
+pub fn as_parted(blob: &Blob, held: &[u64], made: &[u64]) -> Result<Vec<Solid>, Blocked> {
+    let (parsed, stream) = parsed(blob)?;
+    let ids = |keys: &[u64]| keys.iter().map(|k| i32::try_from(*k)).collect::<Result<Vec<i32>, _>>().map_err(|_| Blocked::one(NOT_IN_BLOB));
+    brep::read_as_parted_in(&parsed, &stream, &ids(held)?, &ids(made)?)
+}
+
 /// One body of a blob, read on its own.
 pub struct BodyRead {
     /// The key the design lists it by; `None` when every body of the blob was asked for.

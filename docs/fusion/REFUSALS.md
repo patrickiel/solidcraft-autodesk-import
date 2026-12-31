@@ -6,7 +6,7 @@ a small design of our own in `docs/fusion/refusals/` (written by `make.py` there
 name or number of a third-party file) and one command that shows it. Third-party files are
 not attached.
 
-Every design below was run on 0.72.1 on 2026-12-25 (the two `join-that` designs on 2026-12-29): SolidCraft refuses and builds each as
+Every design below was run on 0.72.1 on 2026-12-25 (the two `join-that` designs on 2026-12-29, cases 7 and 8 on 2026-12-31): SolidCraft refuses and builds the older ones as
 0.68.0 did and in its words (a refusal no longer begins "not supported yet: ";
 `round-at-a-foot-onto-a-rounded-edge.both-pieces` adds that one pick lies on no edge of the
 body now and was carried to the nearest one), and the two `face-with-a-hole` designs give the
@@ -122,6 +122,8 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
 | 4b | `round-at-a-foot-onto-a-rounded-edge.both-pieces` | "the fillet meets a corner of this kind, which SMLib's blends do not handle yet (where its edges run on tangentially into each other, or meet in a way no blend corner builds)" | 3 / 3 with these words (0.62.0; not looked at) | |
 | 5 | `chamfers-at-a-step-on-a-cylinder` | "SMLib chamfer: operation: the blend failed (status 1001): not_found: the fillet edge matches none of the 8 edges of the fillet B-rep" | 1 / 1 (0.68.0), these words for two of its edges, "no distance tried builds" for the feature | `issue-18-plant-platform/Plant Platform.f3d` |
 | 5b | `chamfers-at-a-step-on-a-cylinder.foot` | "SMLib chamfer: operation: the blend failed (status 1001): failed: a step of the fillet executive failed (the error info says which): Fillet Corner Error: Vertex Computation Failure" | the same file | |
+| 7 | `hole-beside-a-wall` | "the hole's depth, measured from its position, ends at or above the face it enters" | 1 / 1, these words | `Prusawire.2026.R1_Modeled_Belts.f3z` `mcu_base_einsy v2` Hole7 |
+| 8 | `tool-with-a-sliver` | "Tool is a surface body, and a join needs solids: Thicken it first, or Stitch closed surfaces with Surface › Stitch" | 1 / 1, these words | `CENTERSTAGE_Off_Season_Fusion360.f3z` `Claw_Undermount v8` Combine1 |
 
 1. **A round larger than the cylinder it rolls in.** A pin of radius 5 mm with a conical tip
    (revolve), the edge between cylinder and cone rounded with 20 mm. The round is a piece of a
@@ -188,6 +190,19 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
    feature that makes them one face. The digits our numbers are written with are not the
   cause here (`8-2`, `8-3` and `Pinion` are refused at twelve decimals too). `8-2` and `8-3 Sample File.f3d` Fillet1, `Splad v25.f3z`
    Fillet1, `Pinda2_adapter` of `Pinion.f3d` Fillet19.
+
+7. **A hole whose axis stands in the air beside the wall it cuts.** A floor of 2 mm with a wall on it, 10 mm
+   high; a hole of 4.6 mm from the height of the wall's top, 5 mm deep, its axis 2 mm in front of the wall. Its
+   rim cuts a notch into the wall, but SolidCraft holds the depth against the first face the *axis* meets, the
+   floor far below. With the axis on the wall's edge or behind it, it builds. That it is possible:
+   `hole-beside-a-wall.possible`, the same circle and depth as a cut (2397.697 mm³ of 2400), and the hole from
+   (8, 10, 5) upwards, the same solid.
+8. **A closed solid with a sliver whose surface lies beside its edges.** An imported block (STEP) with a strip of
+   0.001 mm along its top, whose spline surface lies 0.0347 mm beside it, joined to another block. The import
+   leaves the strip out ("off the surface's range") and gives seven open faces, so the join has no solid. At
+   0.0005 mm beside it too; a strip of 1 mm with 0.0347 mm is read as a solid. That it is possible:
+   `tool-with-a-sliver.possible`, the surface on the strip's edges, is a solid of 1000 mm³ and joins. The
+   sample's import says it of its sliver in other words (below, "Behind a named piece of a cut").
 
 ## Fillets and chamfers of the samples, reading checked
 
@@ -645,6 +660,31 @@ history SolidCraft refuses anyway:
 - `New assembly.f3z` `new toolhead` DeleteFace2 and `PrintNC_Logo.f3d` DeleteFace1: "the gap left by face 17
   (15) cannot close: no neighbouring plane extends across it".
 - `Arms_Body v1`: a later feature names a base mesh body that is "not closed".
+
+## Behind a named piece of a cut
+
+Asked on 0.72.1 with the pieces under their own names (MAPPING.md "The pieces of a cut"):
+
+- `Spoon.f3d` (one solid, whole but for this) Fillet2: "larger than the faces beside its edges allow".
+- `Gripper v0` of `Robot Assemble.f3z`: a fillet by the same words, and Fillet3 "the blend failed".
+- `Case_Revision 1` v14 and v15, Extrude11: "unknown profile at [-112.971, -57.219] in Sketch1", an engraved
+  icon of 0.3 mm whose cubic splines cross the lines of a square by 0.003 mm; the sliver region is not found.
+- `Jig` of `Air_Quality_Sensor_Assembly.f3z`, DeleteFace1: a spline face beside a torus.
+- `mcu_base_einsy v2` of `Prusawire.2026.R1_Modeled_Belts.f3z`, Hole7, before the cut: **case 7**, not ours. Our body before
+  it is the file's of that step (51998.2098 mm³, 149 faces), and the file's next one has the hole: a notch of its
+  cylinder in the wall beside it, 5 mm deep (51995.907 mm³, 151 faces). Extrude45 has taken the material on the
+  hole's axis away before. A cut of the same circle and depth builds exactly the file's next step, and so does
+  the hole drilled from its other end; the rest up to the cut then builds, with its two pieces the file's
+  (31927.787 and 7227.999 mm³). Not written so: behind the cut SolidCraft refuses DeleteFace9 and DeleteFace10 ("a corner
+  of face 437 touches a face that cannot move") and Fillet3 ("the blend failed"), and the component stays its solid.
+- `Claw_Undermount v8` of `CENTERSTAGE_Off_Season_Fusion360.f3z`, Combine1 and Combine2: **case 8**, not ours. Target and
+  tool are the file's bodies under their names. Each tool has a sliver face (0.0009 mm wide, 19.6 and 4.8 mm long) on a
+  `sweep_sur` spline that the file stores within 0.0347 mm (FORMAT.md, `sweep_sur`),
+  wholly beside the face's edges. SolidCraft leaves the face out ("loop encloses no (u, v) area") and reads
+  the solid as surfaces. With the slivers' surfaces laid on their edges it reads both as solids (12573.565
+  and 17399.033 mm³) and refuses the joins all the same: "SMLib's check refuses the result (the second operand already
+  fails it)", an edge 0.0151 mm off its faces, 0.01 allowed.
+- `Practica2_Jarron v2` of `DecorativeVase.f3d`, Shell1 (2.5 mm), before the cut: "an edge of the wall closes to nothing".
 
 ## Would need a feature the design does not have
 

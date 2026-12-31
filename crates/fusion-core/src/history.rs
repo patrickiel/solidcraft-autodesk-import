@@ -1279,6 +1279,39 @@ pub struct History {
     /// The components, by their ids in the design, whose features stand here because they made
     /// or changed the body that was moved into this one.
     pub lenders: BTreeSet<u64>,
+    /// The cuts that parted a body a later feature names a piece of, in their order
+    /// ([`History::with_pieces_told`]).
+    pub parted: Vec<Parted>,
+}
+
+/// A cut or intersect that parted a body (docs/fusion/MAPPING.md "The pieces of a cut").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parted {
+    /// Its name among the features: an extrude, a revolve or a Combine.
+    feature: String,
+    /// The names of the bodies it made, a piece each, in the file's order.
+    made: Vec<String>,
+    /// The bodies it changed and those it made, as the file keeps each from the end of that step.
+    pub pieces: Vec<PartedBody>,
+}
+
+/// A body at the end of the step that parted it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartedBody {
+    pub name: String,
+    /// The body object the design lists it by.
+    pub body: u64,
+    /// Whether the step made it.
+    pub made: bool,
+    /// Its solid as STEP; empty until it is read.
+    pub step: String,
+}
+
+#[cfg(test)]
+impl Parted {
+    pub fn of(feature: &str, pieces: Vec<PartedBody>) -> Self {
+        Parted { feature: feature.into(), made: pieces.iter().filter(|p| p.made).map(|p| p.name.clone()).collect(), pieces }
+    }
 }
 
 /// Another way to ask SolidCraft for the same fillet or chamfer (docs/fusion/MAPPING.md "A
@@ -1436,6 +1469,30 @@ impl Outlined {
 }
 
 impl History {
+    /// The place among the features of the cut that parted a body.
+    pub fn place_of(&self, parted: &Parted) -> Option<usize> {
+        self.features.iter().position(|f| matches!(f, Feature::Extrude { name, .. } | Feature::Revolve { name, .. } | Feature::Combine { name, .. } if *name == parted.feature))
+    }
+
+    /// The history in which the features up to the `k`-th cut that parted a body name the bodies
+    /// so that behind it each piece has its own name: `told` gives the name of the piece that
+    /// SolidCraft gives another one's. `None`: SolidCraft made a name from one of these in front
+    /// of the cut.
+    pub fn with_pieces_told(&self, k: usize, told: &BTreeMap<String, String>) -> Option<History> {
+        let mut out = self.clone();
+        let at = self.place_of(&self.parted[k])?;
+        let names = out.features[..=at].iter_mut().flat_map(Feature::body_names).chain(out.parted[..=k].iter_mut().flat_map(|p| &mut p.made));
+        for name in names {
+            if told.keys().any(|t| name.starts_with(&format!("{t} ("))) {
+                return None;
+            }
+            if let Some(own) = told.get(name) {
+                name.clone_from(own);
+            }
+        }
+        Some(out)
+    }
+
     pub fn sketches(&self) -> usize {
         let is = |f: &&Feature| matches!(f, Feature::Sketch { .. });
         self.features.iter().filter(is).count()
@@ -2182,6 +2239,11 @@ impl History {
         }
     }
 
+    /// The names of the bodies the cut `name` made of those it parted.
+    fn made_by_cut(&self, name: &str) -> Option<&[String]> {
+        self.parted.iter().find(|p| p.feature == name).map(|p| &p.made[..])
+    }
+
     /// Takes the feature at `at` out. Those behind it name their sketches, and patterns their
     /// features, by place.
     fn take_out(&mut self, at: usize) {
@@ -2383,9 +2445,9 @@ impl History {
     /// feature that names it, and adds this history's names to `taken`: SolidCraft finds a
     /// body by its name among those of every component.
     pub fn distinct_bodies(&mut self, taken: &mut BTreeSet<String>) {
-        // the second piece of a cut body is `NAME (1)`, after the body
+        // a name SolidCraft makes of a body's is `NAME (1)`, after the body
         let stem = |name: &str| name.split(" (").next().unwrap_or_default().to_string();
-        let own: BTreeSet<String> = self.features.iter_mut().flat_map(Feature::body_names).map(|n| stem(n)).filter(|n| !n.is_empty()).collect();
+        let own: BTreeSet<String> = self.features.iter_mut().flat_map(Feature::body_names).chain(self.parted.iter_mut().flat_map(|p| &mut p.made)).map(|n| stem(n)).filter(|n| !n.is_empty()).collect();
         let mut new: HashMap<String, String> = HashMap::new();
         for name in own {
             let mut given = name.clone();
@@ -2396,7 +2458,7 @@ impl History {
             }
             new.insert(name, given);
         }
-        for name in self.features.iter_mut().flat_map(Feature::body_names) {
+        for name in self.features.iter_mut().flat_map(Feature::body_names).chain(self.parted.iter_mut().flat_map(|p| &mut p.made)) {
             let old = stem(name);
             if let Some(given) = new.get(&old) {
                 *name = format!("{given}{}", &name[old.len()..]);
@@ -2430,6 +2492,9 @@ impl History {
     /// feature that makes it, when it makes one body only and nothing else names it. No
     /// other body can take their edges and faces, and the body keeps the name SolidCraft gives it.
     pub fn alone(&mut self) {
+        if !self.parted.is_empty() {
+            return;
+        }
         let mut makers = 0;
         for f in &mut self.features {
             match f {
@@ -2511,6 +2576,9 @@ impl History {
                             feature["thin"]["side"] = json!(side);
                         }
                     }
+                    if let Some(made) = self.made_by_cut(name) {
+                        feature["body_names"] = json!(made);
+                    }
                     // SolidCraft names its bodies itself unless a Combine has to find them
                     if !bodies.is_empty() {
                         feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
@@ -2531,6 +2599,9 @@ impl History {
                     }
                     if let Some(angle2) = angle2 {
                         feature["angle2"] = json!(angle2);
+                    }
+                    if let Some(made) = self.made_by_cut(name) {
+                        feature["body_names"] = json!(made);
                     }
                     if !bodies.is_empty() {
                         feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
@@ -2697,10 +2768,16 @@ impl History {
                     }
                     feature
                 }
-                Feature::Combine { name, operation, target, tools, keep } => json!({
-                    "type": "combine", "id": id, "name": name, "operation": operation, "target": target,
-                    "tools": tools, "keep_tools": keep, "component": component,
-                }),
+                Feature::Combine { name, operation, target, tools, keep } => {
+                    let mut feature = json!({
+                        "type": "combine", "id": id, "name": name, "operation": operation, "target": target,
+                        "tools": tools, "keep_tools": keep, "component": component,
+                    });
+                    if let Some(made) = self.made_by_cut(name) {
+                        feature["body_names"] = json!(made);
+                    }
+                    feature
+                }
                 // the id makes the file's name the only one of the design
                 Feature::Base { name, step, named, .. } => {
                     let file = format!("{} {id}.step", autodesk_core::design::file_stem(name));
@@ -11500,7 +11577,7 @@ struct Known<'k> {
     patterned: &'k BTreeSet<u64>,
     /// The joins that took bodies in whole.
     taken: &'k [Taken],
-    /// The extrudes whose several bodies are told apart.
+    /// The extrudes whose several bodies are told apart, and the cuts whose pieces are.
     told: &'k BTreeSet<u64>,
 }
 
@@ -11540,6 +11617,28 @@ impl Known<'_> {
             bodies.push(body(record));
         }
         Ok(bodies)
+    }
+
+    /// The records of the bodies the extrude `f` acts on; `None`: one is not read.
+    fn held(&self, design: &Design, f: u64) -> Option<Vec<u64>> {
+        let mut held = Vec::new();
+        for holder in sweep(design, f)?.1?.holders {
+            for selection in selections(design, holder)? {
+                let [record] = design.refs_of(selection, BODY_RECORD)[..] else { return None };
+                if !held.contains(&record) {
+                    held.push(record);
+                }
+            }
+        }
+        Some(held)
+    }
+
+    /// The bodies the extrude or revolve `f`, a cut or intersect written as `name`, parted, where
+    /// each of them has a name here; `made`: the records it made.
+    fn pieces_of(&self, design: &Design, f: u64, name: &str, made: &[u64], features: &mut [Feature]) -> Option<Parted> {
+        let held = self.held(design, f)?;
+        self.named(design, &held, features).ok()?;
+        parted_by(design, name, &held, made)
     }
 
     /// The names of the bodies the join, cut or intersect `f` acts on, the one that stays first, where
@@ -11597,7 +11696,7 @@ impl Known<'_> {
     /// when joins took every such piece back into the body: it is one again, with its name.
     fn parted(&self, design: &Design, record: u64) -> bool {
         let back = |piece: &u64| self.taken.iter().any(|t| t.into == record && t.used.contains(piece));
-        self.before.iter().filter(|f| self.records.get(f).is_some_and(|made| !made.iter().all(back))).any(|f| {
+        self.before.iter().filter(|f| !self.told.contains(f) && self.records.get(f).is_some_and(|made| !made.iter().all(back))).any(|f| {
             let Some((2 | 3, acts)) = sweep(design, *f) else { return false };
             let holders = acts.map(|a| a.holders).unwrap_or_default();
             holders.iter().flat_map(|h| selections(design, *h).unwrap_or_default()).any(|s| design.refs_of(s, BODY_RECORD).contains(&record))
@@ -11760,6 +11859,19 @@ fn took_in(design: &Design, f: u64) -> Option<(u64, Vec<u64>)> {
     }
     let gone = |r: &u64| named.contains(r) && body_record(design, *r).is_some_and(|b| b.2);
     acts.used.iter().all(gone).then_some((left?, acts.used))
+}
+
+/// Whether a selection of a body names one of the bodies `made`.
+fn names_one(design: &Design, made: &[u64]) -> bool {
+    !made.is_empty() && design.of(BODY_SELECTION).into_iter().any(|s| design.refs_of(s, BODY_RECORD).iter().any(|r| made.contains(r)))
+}
+
+/// The cut `feature` that changed the bodies `held` and made the bodies `made` of them, by
+/// their records; `None`: one of the records is not read.
+fn parted_by(design: &Design, feature: &str, held: &[u64], made: &[u64]) -> Option<Parted> {
+    let piece = |record: &u64, made: bool| Some(PartedBody { name: format!("Body {record}"), body: body_record(design, *record)?.0, made, step: String::new() });
+    let pieces: Vec<PartedBody> = held.iter().map(|r| piece(r, false)).chain(made.iter().map(|r| piece(r, true))).collect::<Option<_>>()?;
+    (!held.is_empty()).then(|| Parted { feature: feature.into(), made: made.iter().map(|r| format!("Body {r}")).collect(), pieces })
 }
 
 /// The body selections a holder lists.
@@ -14596,6 +14708,24 @@ struct Brought {
     beside: Vec<u64>,
 }
 
+/// Whether the one body `made` is the copy of the features `held`: joins, with the blends on them,
+/// whose copy touched no body (docs/fusion/FORMAT.md "Mirror"). That of a cut may leave a piece.
+fn joins_apart(design: &Design, held: &[u64], made: &[u64]) -> bool {
+    let join = |f: &u64| matches!(sweep(design, *f), Some((1, _)));
+    made.len() == 1 && held.iter().any(join) && held.iter().all(|f| join(f) || matches!(design.group(*f), FILLET | CHAMFER))
+}
+
+/// The one body of which the cut or intersect `f`, which does `of`, left `record` as a piece.
+fn cut_from(design: &Design, f: u64, of: &Change, record: u64) -> Option<u64> {
+    let [whole] = of.changed[..] else { return None };
+    let cuts = match design.group(f) {
+        COMBINE => combine_record(design, f).is_some_and(|c| !c.component && combined(c.operation).is_some_and(|o| o != "join")),
+        EXTRUDE | REVOLVE => matches!(sweep(design, f), Some((2 | 3, Some(_)))),
+        _ => false,
+    };
+    (cuts && whole != record).then_some(whole)
+}
+
 /// The features that give a component the body the ComponentFromBodies `mover` brought it,
 /// `own` being the component's own: every feature in front of the mover that made the body,
 /// changed it or did so with a body that went into it, in the order of the feature list,
@@ -14683,8 +14813,10 @@ fn brought_by(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64
             }
             let copy = matches!(design.group(maker), MIRROR | PATTERN | CIRCULAR);
             let piece = design.group(maker) == SPLIT;
+            // a piece a cut left of the one body it changed: with what made that body
+            let cut_of = changes.place.get(&maker).and_then(|p| cut_from(design, maker, &changes.of[*p], record));
             // Fusion keeps no history of what a Form or a Convert Mesh is: an import feature, as anywhere
-            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | CONTOUR_FLANGE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER | SPHERE | TORUS | COIL) {
+            if !copy && !piece && cut_of.is_none() && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | CONTOUR_FLANGE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER | SPHERE | TORUS | COIL) {
                 return Err(made_by(maker));
             }
             let place = changes.place.get(&maker).copied().filter(|p| *p < until).ok_or_else(third)?;
@@ -14692,11 +14824,11 @@ fn brought_by(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64
                 return Err(made_by(maker));
             }
             let of = &changes.of[place].changed;
-            if !piece && !of.is_empty() && !of.contains(&record) {
+            if !piece && cut_of.is_none() && !of.is_empty() && !of.contains(&record) {
                 return Err(no("a piece of another body", &format!("the body, or one that went into it, was made by {}, which changed another body with it", kind_of(maker))));
             }
             members.insert(place);
-            next.extend(needed(place, &from).into_iter().map(|r| (r, place)));
+            next.extend(needed(place, &from).into_iter().chain(cut_of).map(|r| (r, place)));
         }
         // the next feature that changes one of the bodies, or repeats one that does
         let acts = |place: usize, at: usize| changes.of[place].changed.iter().any(|r| records.get(r).is_some_and(|until| at < *until));
@@ -15577,8 +15709,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut pipes_in_space, mut pipes_past, mut paths_drawn): (usize, usize, BTreeSet<u64>) = (0, 0, BTreeSet::new());
     // the bodies a Combine used up or a RemoveBody removed
     let mut gone: BTreeSet<u64> = BTreeSet::new();
-    // the second piece of each body a Combine cut in two, by the name SolidCraft gives it
-    let mut pieces: HashMap<u64, String> = HashMap::new();
     // the joins that took bodies in whole
     let mut taken: Vec<Taken> = Vec::new();
     // the extrudes whose several bodies are told apart: their records stand in the order
@@ -15649,10 +15779,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             for record in beside.iter().filter(|b| b.0 == $place).flat_map(|b| b.1) {
                 let known = Known { before: &list[..$place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 let no = |(what, _): (String, String)| refusal(MOVED, &format!("ComponentFromBodies: another body beside it: {what}"), "the features that made the body before it was moved into this component leave another body beside it, which has no name here to remove it by".into());
-                let bodies = match pieces.get(record) {
-                    Some(piece) => vec![piece.clone()],
-                    None => known.named(design, &[*record], &mut out.features).map_err(no)?,
-                };
+                let bodies = known.named(design, &[*record], &mut out.features).map_err(no)?;
                 gone.insert(*record);
                 out.features.extend(bodies.into_iter().map(|body| Feature::Remove { name: unique("Remove".into()), body }));
             }
@@ -15847,14 +15974,20 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if let [one] = made {
                     mirrored.insert(*one);
                 }
-            } else if let ([piece], "cut") = (made, operation) {
-                // the target cut in two: one piece stays the target, the other is the Combine's
-                pieces.insert(*piece, format!("{} (1)", body(used[0].0)));
+            }
+            let name = unique(named(d, "Combine", place));
+            // the target in pieces: one stays the target, the others are the Combine's
+            if target.is_none() && operation != "join" && names_one(design, made) {
+                if let Some(parted) = parted_by(design, &name, &[used[0].0], made) {
+                    out.parted.push(parted);
+                    mirrored.extend(made);
+                    told.insert(f);
+                }
             }
             // kept are the component's own tools: a copy goes
             let keep = c.keep && !own.is_empty();
             out.features.push(Feature::Combine {
-                name: unique(named(d, "Combine", place)),
+                name,
                 operation,
                 target: target.unwrap_or_else(|| body(used[0].0)),
                 tools: own.iter().map(|u| body(u.0)).chain(foreign.iter().cloned()).collect(),
@@ -16017,10 +16150,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("remove-body", "body still there", me("names a body the file says is still there")));
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
-            let bodies = match pieces.get(&record) {
-                Some(piece) if !gone.contains(&record) => vec![piece.clone()],
-                _ => known.named(design, &[record], &mut out.features).map_err(|(what, why)| refusal("remove-body", &what, me(&why)))?,
-            };
+            let bodies = known.named(design, &[record], &mut out.features).map_err(|(what, why)| refusal("remove-body", &what, me(&why)))?;
             gone.insert(record);
             out.features.extend(bodies.into_iter().map(|body| Feature::Remove { name: unique(named(d, "RemoveBody", place)), body }));
             continue;
@@ -16059,7 +16189,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 // the body a copy of a new-body step is has its name; of several they have none,
                 // and a later feature that names one is refused
                 let mut made = Vec::new();
-                if repeated.one_body_each(&held, &m.made, 1, &makers, &records) {
+                if repeated.one_body_each(&held, &m.made, 1, &makers, &records) || joins_apart(design, &held, &m.made) {
                     made.push(format!("Body {}", m.made[0]));
                     mirrored.insert(m.made[0]);
                 }
@@ -18136,8 +18266,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.acted(design, f, false, &mut out.features);
+            let name = unique(named(d, "Revolve", place));
+            let made = records.get(&f).map(Vec::as_slice).unwrap_or_default();
+            if matches!(operation, "cut" | "intersect") && names_one(design, made) {
+                if let Some(parted) = known.pieces_of(design, f, &name, made, &mut out.features) {
+                    out.parted.push(parted);
+                    mirrored.extend(made);
+                    told.insert(f);
+                }
+            }
             out.features.push(Feature::Revolve {
-                name: unique(named(d, "Revolve", place)),
+                name,
                 sketch: sketch.place,
                 points,
                 origin: start.map(|c| num(c * MM)),
@@ -19528,9 +19667,19 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let point = aside(&out.features[sketch.place]).unwrap_or(sketch.origin);
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = if operation == "new_body" { Vec::new() } else { known.acted(design, f, several, &mut out.features) };
+            let name = unique(named(d, "Extrude", place));
+            // the bodies it parted: a piece of each stays that body, the others are its own
+            let made = records.get(&f).map(Vec::as_slice).unwrap_or_default();
+            if matches!(operation, "cut" | "intersect") && !several && faces_at.is_none() && names_one(design, made) {
+                if let Some(parted) = known.pieces_of(design, f, &name, made, &mut out.features) {
+                    out.parted.push(parted);
+                    mirrored.extend(made);
+                    told.insert(f);
+                }
+            }
             out.features.push(Feature::Extrude {
                 bodies,
-                name: unique(named(d, "Extrude", place)),
+                name,
                 sketch: sketch.place,
                 points,
                 // of two sides with its sign, else the side is the direction's
@@ -19893,8 +20042,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
     }
     for at in exchanges {
+        let Feature::Split { body, pieces, .. } = &out.features[at] else { continue };
+        let (body, piece) = (body.clone(), pieces[0].clone());
         if !names_exchanged(&mut out.features, at) {
             split_sides += 1;
+            continue;
+        }
+        // of the cuts in front of it too
+        let before: Vec<bool> = out.parted.iter().map(|p| out.place_of(p).is_some_and(|k| k < at)).collect();
+        for p in out.parted.iter_mut().zip(before).filter(|p| p.1).map(|p| p.0) {
+            for name in p.made.iter_mut().chain(p.pieces.iter_mut().map(|p| &mut p.name)).filter(|n| **n == body) {
+                name.clone_from(&piece);
+            }
         }
     }
     let sketches = out.sketches();
@@ -25035,6 +25194,77 @@ mod tests {
         assert!(!after(2, &[34, 35], &[10], 33, &[into(33, &[34]), into(33, &[35])]));
         assert!(after(2, &[34, 35], &[10], 33, &[into(33, &[34])]));
         assert!(after(2, &[34], &[10], 33, &[into(32, &[34])]));
+    }
+
+    /// `Spoon.f3d`: Combine1 leaves the piece 562 its target's name and makes 593; SolidCraft
+    /// gives the names the other way round.
+    #[test]
+    fn the_pieces_of_a_cut_are_named_and_told_apart_by_what_the_names_are_behind_it() {
+        let combine = |name: &str, operation, target: &str, tools: Vec<String>| Feature::Combine { name: name.into(), operation, target: target.into(), tools, keep: false };
+        let mut h = History::default();
+        h.features = vec![
+            combine("Combine1", "cut", "Body 562", vec!["Body 7".into()]),
+            Feature::Remove { name: "Remove1".into(), body: "Body 562".into() },
+            combine("Combine2", "join", "Body 593", vec!["Body 8".into()]),
+        ];
+        let piece = |name: &str, body, made| PartedBody { name: name.into(), body, made, step: String::new() };
+        h.parted = vec![Parted::of("Combine1", vec![piece("Body 562", 1, false), piece("Body 593", 2, true)])];
+        assert_eq!(h.place_of(&h.parted[0]), Some(0));
+        let names = |h: &History| {
+            let f = h.written(4, 2);
+            (f[0]["target"].clone(), f[0]["body_names"].clone(), f[1].to_string().contains("Body 562"), f[2]["target"].clone(), f[2]["body_names"].clone())
+        };
+        assert_eq!(names(&h), (json!("Body 562"), json!(["Body 593"]), true, json!("Body 593"), Value::Null));
+        // the names change places up to the cut, and the features behind it keep theirs
+        let told = BTreeMap::from([("Body 562".to_string(), "Body 593".to_string()), ("Body 593".into(), "Body 562".into())]);
+        let swapped = h.with_pieces_told(0, &told).unwrap();
+        assert_eq!(names(&swapped), (json!("Body 593"), json!(["Body 562"]), true, json!("Body 593"), Value::Null));
+        // a name SolidCraft made of the body's in front of the cut would not follow it
+        let mut made = h.clone();
+        made.features.insert(0, Feature::Remove { name: "Remove0".into(), body: "Body 562 (1)".into() });
+        assert!(made.with_pieces_told(0, &told).is_none());
+        // the cut is gone
+        h.features.remove(0);
+        assert!(h.place_of(&h.parted[0]).is_none() && h.with_pieces_told(0, &told).is_none());
+    }
+
+    #[test]
+    fn a_cut_that_makes_a_body_leaves_it_as_a_piece_of_the_one_it_changed() {
+        let of = |changed: &[u64]| Change { changed: changed.to_vec(), ..Default::default() };
+        let extrude = |operation| sweeps(EXTRUDE, sweep(false, operation, &[&[], &[], &[15]], 0), &[], &[]);
+        let from = |operation, changed: &[u64], record| {
+            let (meta, bulk) = extrude(operation);
+            cut_from(&Design::new(&meta, &bulk).unwrap(), 10, &of(changed), record)
+        };
+        assert_eq!([2, 3].map(|operation| from(operation, &[33], 34)), [Some(33), Some(33)]);
+        // a join; of two bodies which one is not said; the body itself
+        assert_eq!([from(1, &[33], 34), from(2, &[32, 33], 34), from(2, &[33], 33)], [None; 3]);
+        let combine = |operation, component| {
+            let (meta, bulk) = combine_streams(operation, false, component, false, true);
+            let meta = structure::meta(&meta).unwrap();
+            cut_from(&Design::new(&meta, &bulk).unwrap(), 10, &of(&[34]), 35)
+        };
+        assert_eq!([combine(1, false), combine(2, false), combine(0, false), combine(1, true)], [Some(34), Some(34), None, None]);
+
+        // the records of the pieces, with the bodies the design lists them by
+        let (meta, bulk) = extrude(2);
+        let design = Design::new(&meta, &bulk).unwrap();
+        let piece = |record: u64, body, made| PartedBody { name: format!("Body {record}"), body, made, step: String::new() };
+        assert_eq!(parted_by(&design, "Extrude1", &[33], &[34]), Some(Parted::of("Extrude1", vec![piece(33, 43, false), piece(34, 44, true)])));
+        assert_eq!(parted_by(&design, "Extrude1", &[33], &[99]), None);
+        assert_eq!(parted_by(&design, "Extrude1", &[], &[34]), None);
+        assert!(names_one(&design, &[34]) && !names_one(&design, &[99]) && !names_one(&design, &[]));
+    }
+
+    #[test]
+    fn the_one_body_a_mirror_makes_is_the_copy_of_joins_that_touch_no_body() {
+        let apart = |operation, held: &[u64], made: &[u64]| {
+            let (meta, bulk) = sweeps(EXTRUDE, sweep(false, operation, &[&[], &[], &[15]], 0), &[(FILLET, 11, vec![0, 0]), (SHELL, 18, vec![0, 0])], &[]);
+            joins_apart(&Design::new(&meta, &bulk).unwrap(), held, made)
+        };
+        assert!(apart(1, &[10], &[34]) && apart(1, &[10, 11], &[34]));
+        // two bodies, a cut, blends alone, another feature with the join
+        assert!(!apart(1, &[10], &[33, 34]) && !apart(2, &[10], &[34]) && !apart(1, &[11], &[34]) && !apart(1, &[10, 18], &[34]));
     }
 
     /// The same, and what [`taken_whole`] gives.

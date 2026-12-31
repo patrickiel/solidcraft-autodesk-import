@@ -47,6 +47,72 @@ def blend(kind, id_, edges, size):
     return {'type': kind, 'id': id_, 'name': '%s%d' % (kind.capitalize(), id_), 'edges': [list(e) for e in edges], 'radius' if kind == 'fillet' else 'distance': size, 'component': 2}
 
 
+def drilled(id_, at, diameter, depth):
+    """A hole straight down from `at`, its depth measured from there."""
+    return {'type': 'hole', 'id': id_, 'name': 'Hole%d' % id_, 'position': list(at), 'direction': [0.0, 0.0, -1.0], 'diameter': diameter, 'hole': {'type': 'simple'},
+            'depth': depth, 'measure_from': 'position', 'component': 2}
+
+
+def block_with_a_sliver(width, off):
+    """STEP of a block of 20 x 10 x 5 mm whose top has a strip `width` mm wide along its
+    middle. The strip's surface is a flat spline patch as large as the strip and `off` mm
+    beside it, as a spline fitted within a tolerance lies beside its face's own edges."""
+    out = []
+
+    def add(text):
+        out.append(text)
+        return '#%d' % len(out)
+
+    def numbers(kind, values):
+        return add("%s('',(%s))" % (kind, ','.join(repr(float(v)) for v in values)))
+
+    def placed(at, z, x):
+        return add("AXIS2_PLACEMENT_3D('',%s,%s,%s)" % (numbers('CARTESIAN_POINT', at), numbers('DIRECTION', z), numbers('DIRECTION', x)))
+
+    # the corners of either end (x = 0 and 20): around the bottom, then along the top
+    ring = {'a': (0, 0), 'b': (10, 0), 'c': (10, 5), 'd': (5 + width, 5), 'e': (5, 5), 'f': (0, 5)}
+    at = {n + str(k): (20 * k,) + yz for k in (0, 1) for n, yz in ring.items()}
+    corner = {n: add("VERTEX_POINT('',%s)" % numbers('CARTESIAN_POINT', p)) for n, p in at.items()}
+    edges = {}
+
+    def edge(a, b):
+        if (b, a) in edges:
+            return edges[b, a], '.F.'
+        if (a, b) not in edges:
+            way = [q - p for p, q in zip(at[a], at[b])]
+            line = (numbers('CARTESIAN_POINT', at[a]), numbers('DIRECTION', [w / math.hypot(*way) for w in way]))
+            edges[a, b] = add("EDGE_CURVE('',%s,%s,%s,.T.)" % (corner[a], corner[b], add("LINE('',%s,%s)" % (line[0], add("VECTOR('',%s,1.)" % line[1])))))
+        return edges[a, b], '.T.'
+
+    def face(names, surface):
+        loop = names.split()
+        used = [add("ORIENTED_EDGE('',*,*,%s,%s)" % edge(a, b)) for a, b in zip(loop, loop[1:] + loop[:1])]
+        bound = add("FACE_OUTER_BOUND('',%s,.T.)" % add("EDGE_LOOP('',(%s))" % ','.join(used)))
+        return add("ADVANCED_FACE('',(%s),%s,.T.)" % (bound, surface))
+
+    def plane(at, z, x):
+        return add("PLANE('',%s)" % placed(at, z, x))
+
+    net = [[numbers('CARTESIAN_POINT', (x, y + off, 5)) for y in (5, 5 + width)] for x in (0, 20)]
+    patch = "B_SPLINE_SURFACE_WITH_KNOTS('',1,1,(%s),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)" % ','.join('(%s)' % ','.join(row) for row in net)
+    faces = [face('a1 b1 c1 d1 e1 f1', plane((20, 0, 0), (1, 0, 0), (0, 1, 0))), face('a0 f0 e0 d0 c0 b0', plane((0, 0, 0), (-1, 0, 0), (0, 1, 0))),
+             face('a0 a1 f1 f0', plane((0, 0, 0), (0, -1, 0), (1, 0, 0))), face('b1 b0 c0 c1', plane((0, 10, 0), (0, 1, 0), (1, 0, 0))),
+             face('a1 a0 b0 b1', plane((0, 0, 0), (0, 0, -1), (1, 0, 0))), face('f0 f1 e1 e0', plane((0, 0, 5), (0, 0, 1), (1, 0, 0))),
+             face('d0 d1 c1 c0', plane((0, 0, 5), (0, 0, 1), (1, 0, 0))), face('e0 e1 d1 d0', add(patch))]
+    solid = add("MANIFOLD_SOLID_BREP('Tool',%s)" % add("CLOSED_SHELL('',(%s))" % ','.join(faces)))
+    mm = add('(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))')
+    units = (mm, add('(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))'), add('(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())'))
+    near = add("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),%s,'distance_accuracy_value','')" % mm)
+    context = add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((%s))GLOBAL_UNIT_ASSIGNED_CONTEXT((%s,%s,%s))REPRESENTATION_CONTEXT('',''))" % ((near,) + units))
+    shape = add("ADVANCED_BREP_SHAPE_REPRESENTATION('',(%s,%s),%s)" % (placed((0, 0, 0), (0, 0, 1), (1, 0, 0)), solid, context))
+    app = add("APPLICATION_CONTEXT('automotive design')")
+    formation = add("PRODUCT_DEFINITION_FORMATION('','',%s)" % add("PRODUCT('Tool','Tool','',(%s))" % add("PRODUCT_CONTEXT('',%s,'mechanical')" % app)))
+    product = add("PRODUCT_DEFINITION('design','',%s,%s)" % (formation, add("PRODUCT_DEFINITION_CONTEXT('part definition',%s,'design')" % app)))
+    add('SHAPE_DEFINITION_REPRESENTATION(%s,%s)' % (add("PRODUCT_DEFINITION_SHAPE('','',%s)" % product), shape))
+    head = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('Tool','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n"
+    return head + ''.join('#%d=%s;\n' % (k + 1, text) for k, text in enumerate(out)) + 'ENDSEC;\nEND-ISO-10303-21;\n'
+
+
 def design(name, features):
     return {'format': 'solidcraft/101', 'name': name, 'units': 'mm', 'params': [], 'features': features, 'components': [{'id': 2, 'name': name, 'parent': 0}],
             'occurrences': [{'id': 3, 'component': 2, 'parent': 0, 'name': name + ':1', 'grounded': True,
@@ -143,6 +209,23 @@ def designs():
                 sketch(8, XY, rest, lines), extrude(9, 8, [(0, 0)], '6 mm', 'join')]
     out['join-that-leaves-a-gap'] = design('join-that-leaves-a-gap', filled(1.03e-5))
     out['join-that-closes-a-gap'] = design('join-that-closes-a-gap', filled(9e-6))
+    # 7. A hole whose axis stands in the air in front of a wall and whose rim cuts into it: a
+    # floor of 2 mm with a wall of 10 mm on it, the hole 0.3 mm less than its radius from the
+    # wall, from the wall's top down to 5 mm, above the floor.
+    plate = sketch(4, XZ, [(0, 0), (20, 0), (20, 10), (10, 10), (10, 2), (0, 2)], [('line', 1, 2), ('line', 2, 3), ('line', 3, 4), ('line', 4, 5), ('line', 5, 6), ('line', 6, 1)])
+    body = [plate, extrude(5, 4, [(15, 5)], '-20 mm')]
+    out['hole-beside-a-wall'] = design('hole-beside-a-wall', body + [drilled(6, (8.0, 10.0, 10.0), '4.6 mm', '5 mm')])
+    top = {'type': 'custom', 'plane': {'origin': [0.0, 0.0, 10.0], 'x_dir': [1.0, 0.0, 0.0], 'y_dir': [0.0, 1.0, 0.0]}}
+    out['hole-beside-a-wall.possible'] = design('hole-beside-a-wall.possible', body + [
+        sketch(6, top, [(8, 10)], [('circle', 1, 2.3)]), extrude(7, 6, [(8, 10)], '-5 mm', 'cut', 'positive')])
+    # 8. A closed solid with a sliver face (0.001 mm wide) whose spline surface lies 0.0347 mm
+    # beside the face's edges, joined to a block. Possible: the same solid with the surface on
+    # the edges.
+    square = sketch(4, XY, [(0, 0), (20, 0), (20, 10), (0, 10)], [('line', 1, 2), ('line', 2, 3), ('line', 3, 4), ('line', 4, 1)])
+    for name, off in (('tool-with-a-sliver', 0.0347), ('tool-with-a-sliver.possible', 0.0)):
+        tool = {'type': 'import', 'id': 6, 'name': 'Import6', 'file': 'Tool.step', 'step': block_with_a_sliver(0.001, off), 'component': 2, 'body_names': ['Tool']}
+        join = {'type': 'combine', 'id': 7, 'name': 'Combine7', 'operation': 'join', 'target': 'Body1', 'tools': ['Tool'], 'keep_tools': False, 'component': 2}
+        out[name] = design(name, [square, extrude(5, 4, [(10, 5)], '-3 mm'), tool, join])
     return out
 
 
