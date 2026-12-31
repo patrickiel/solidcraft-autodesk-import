@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use fusion_core::import;
-use fusion_core::selfcheck::{self, Route};
+use fusion_core::selfcheck::{self, Listed, Route};
 use inventor_core::oracle::Measure;
 use serde_json::{json, Value};
 
@@ -138,6 +138,35 @@ fn of_each_body(folder: &Path, input: &str, command: &str, key: &str) -> (Value,
     }
 }
 
+/// The faces and the edges of each body of the design `input` in `folder` after each of the
+/// features `after`: `[[[[name, faces], ...], [[name, edges], ...]], ...]`.
+fn rolled_once(folder: &Path, input: &str, after: &[u64]) -> (Value, bool) {
+    let roll = |id: &u64| json!({ "command": "timeline.roll_to", "params": { "feature": id } });
+    let names = after.iter().flat_map(|id| [roll(id), json!({ "command": "inspect.measure", "params": { "names_only": true } })]).collect();
+    let bodies: Vec<Vec<Value>> = match answers(folder, input, &names) {
+        (Ok(r), _) => r.iter().skip(1).step_by(2).map(|r| r["bodies"].as_array().into_iter().flatten().map(|b| b["name"].clone()).collect()).collect(),
+        (Err(e), ran) => return (e, ran),
+    };
+    let mut commands = Vec::new();
+    for (id, names) in after.iter().zip(&bodies) {
+        commands.push(roll(id));
+        commands.extend(["model.faces", "model.edges"].iter().flat_map(|c| names.iter().map(move |n| json!({ "command": c, "params": { "body": n } }))));
+    }
+    let (replies, ran) = answers(folder, input, &Value::Array(commands));
+    let mut replies = match replies {
+        Ok(r) => r.into_iter(),
+        Err(e) => return (e, ran),
+    };
+    let mut each = Vec::new();
+    for names in &bodies {
+        replies.next();
+        let mut listed = |key: &str| names.iter().zip(replies.by_ref().take(names.len())).map(|(n, mut r)| json!([n, r[key].take()])).collect::<Vec<_>>();
+        let faces = listed("faces");
+        each.push(json!([faces, listed("edges")]));
+    }
+    (json!({ "reply": each }), ran)
+}
+
 /// Whether an answer lacks what `defects` says of its imports, the remarks a warning leaves out
 /// ("(+N more)") and the bodies that need repair: one kept before that was asked for does, and
 /// one that names these bodies without the remark.
@@ -213,6 +242,18 @@ impl selfcheck::Host for CliHost<'_> {
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Vec<(String, Vec<Value>)>, String> {
         self.listed(design, "fusion body faces", "model.faces", "faces")
+    }
+
+    fn rolled(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, after: &[u64]) -> Option<Vec<(Listed, Listed)>> {
+        let mut bytes = Vec::new();
+        design(&mut bytes).ok()?;
+        let folder = self.folder;
+        std::fs::write(folder.join(STAGED), &bytes).ok()?;
+        let started = Instant::now();
+        let mut answer = asked(self.cache, folder, &format!("fusion faces and edges after {after:?}"), &bytes, || rolled_once(folder, STAGED, after));
+        self.seconds += started.elapsed().as_secs_f64();
+        let _ = std::fs::remove_file(folder.join(STAGED));
+        serde_json::from_value(answer["reply"].take()).ok()
     }
 }
 
