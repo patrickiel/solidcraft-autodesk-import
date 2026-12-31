@@ -262,6 +262,7 @@ pub const NAME_BLEND_FACE_8E: &str = "8e5d4198";
 
 pub const COINCIDENT: &str = "90874d94";
 pub const PARALLEL: &str = "90874d95";
+pub const COLLINEAR: &str = "5a9a7be0";
 pub const PERPENDICULAR: &str = "90874d96";
 pub const TANGENT: &str = "90874d97";
 pub const HORIZONTAL: &str = "90874d98";
@@ -278,7 +279,10 @@ pub const DISTANCE: &str = "11058558";
 pub const ANGLE: &str = "590d0a10";
 pub const DIAMETER: &str = "74df96e0";
 pub const RADIUS: &str = "671bb700";
-pub const POINT_DISTANCE: &str = "00acc000";
+pub const HORIZONTAL_DISTANCE: &str = "00acc000";
+pub const VERTICAL_DISTANCE: &str = "3683ff40";
+pub const ARC_LENGTH: &str = "43c7376d";
+pub const FIX: &str = "0f177bb0";
 
 /// What a unit with a single factor of this type measures (values are stored in cm and radians
 /// whatever the unit).
@@ -303,10 +307,10 @@ pub fn formula_unit_kind(factor_type: &str) -> Option<&'static str> {
 /// How many entity references follow the header of a plain constraint.
 pub fn constraint_arity(type_id: &str) -> Option<usize> {
     match type_id {
-        COINCIDENT | PARALLEL | PERPENDICULAR | EQUAL_LENGTH | EQUAL_RADIUS | CENTER_TIE
-        | MIDPOINT | TANGENT | SAME_X | SAME_Y => Some(2),
+        COINCIDENT | PARALLEL | COLLINEAR | PERPENDICULAR | EQUAL_LENGTH | EQUAL_RADIUS
+        | CENTER_TIE | MIDPOINT | TANGENT | SAME_X | SAME_Y => Some(2),
         SYMMETRIC => Some(3),
-        HORIZONTAL | VERTICAL => Some(1),
+        HORIZONTAL | VERTICAL | FIX => Some(1),
         OFFSET => Some(4),
         _ => None,
     }
@@ -315,7 +319,13 @@ pub fn constraint_arity(type_id: &str) -> Option<usize> {
 pub fn is_dimension(type_id: &str) -> bool {
     matches!(
         type_id,
-        DISTANCE | ANGLE | DIAMETER | RADIUS | POINT_DISTANCE
+        DISTANCE
+            | ANGLE
+            | DIAMETER
+            | RADIUS
+            | ARC_LENGTH
+            | HORIZONTAL_DISTANCE
+            | VERTICAL_DISTANCE
     )
 }
 
@@ -2010,7 +2020,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 items: vec![r.reference()?, r.reference()?],
             }
         }
-        POINT_DISTANCE => {
+        HORIZONTAL_DISTANCE | VERTICAL_DISTANCE => {
             // the header's parameter field is not a reference here; the parameter follows the points
             r.head_constraint()?;
             let items = vec![r.reference()?, r.reference()?];
@@ -2020,7 +2030,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 items,
             }
         }
-        DIAMETER | RADIUS => {
+        DIAMETER | RADIUS | ARC_LENGTH => {
             let (parameter, parameter_is_ref) = r.head_constraint()?;
             Body::Constraint {
                 parameter,

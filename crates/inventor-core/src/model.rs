@@ -605,6 +605,7 @@ pub enum Measure {
     Angle,
     Diameter,
     Radius,
+    ArcLength,
 }
 
 /// Constraints name points and curves by id.
@@ -627,6 +628,15 @@ pub enum Constraint {
         vertical: bool,
     },
     Parallel {
+        a: String,
+        b: String,
+    },
+    /// The point stays where it is.
+    Fix {
+        p: String,
+    },
+    /// Two lines on one line.
+    Collinear {
         a: String,
         b: String,
     },

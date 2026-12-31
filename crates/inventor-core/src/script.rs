@@ -123,6 +123,11 @@ fn constraint(c: &Constraint) -> Value {
     match c {
         Constraint::Coincident { a, b } => pair("coincident", a, b),
         Constraint::Parallel { a, b } => pair("parallel", a, b),
+        Constraint::Collinear { a, b } => pair("collinear", a, b),
+        Constraint::Fix { p } => command(
+            "sketch.constraint.fix",
+            json!({ "entities": [p], "fixed": true }),
+        ),
         Constraint::Perpendicular { a, b } => pair("perpendicular", a, b),
         Constraint::Equal { a, b } => pair("equal", a, b),
         Constraint::Tangent { a, b } => pair("tangent", a, b),
@@ -162,6 +167,7 @@ fn constraint(c: &Constraint) -> Value {
                     Measure::Angle => "angle",
                     Measure::Diameter => "diameter",
                     Measure::Radius => "radius",
+                    Measure::ArcLength => "arc_length",
                 };
                 params.insert("type".into(), json!(kind));
             }

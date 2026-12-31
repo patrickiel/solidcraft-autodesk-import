@@ -309,6 +309,7 @@ fn rename(item: &mut Item, names: &HashMap<String, String>) {
             Constraint::Coincident { a, b }
             | Constraint::PointsAligned { a, b, .. }
             | Constraint::Parallel { a, b }
+            | Constraint::Collinear { a, b }
             | Constraint::Perpendicular { a, b }
             | Constraint::Equal { a, b }
             | Constraint::Tangent { a, b }
@@ -318,7 +319,7 @@ fn rename(item: &mut Item, names: &HashMap<String, String>) {
                 id(a);
                 id(b);
             }),
-            Constraint::Midpoint { point, .. } => id(point),
+            Constraint::Midpoint { point, .. } | Constraint::Fix { p: point } => id(point),
             Constraint::Dimension { entities, .. } => entities.iter_mut().for_each(id),
             Constraint::LineDirection { .. } => {}
         },

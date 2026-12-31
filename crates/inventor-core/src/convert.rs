@@ -4457,17 +4457,19 @@ impl<'a> Converter<'a> {
         distances: &mut HashMap<(u32, u32), (String, f64)>,
     ) {
         let m = self.m;
-        // a dimension between two points: a distance dimension whose parameter sits elsewhere
-        let t = if t == n::POINT_DISTANCE {
-            n::DISTANCE
-        } else {
-            t
+        // a horizontal or vertical distance between two points: a distance dimension that says
+        // what it measures
+        let (t, upright) = match t {
+            n::HORIZONTAL_DISTANCE => (n::DISTANCE, Some(false)),
+            n::VERTICAL_DISTANCE => (n::DISTANCE, Some(true)),
+            _ => (t, None),
         };
         let mut ids: Vec<Option<String>> = items.iter().map(|e| st.ids.get(e).cloned()).collect();
         let mut kinds: Vec<&str> = items.iter().map(|&e| m.type_of(e).unwrap_or("")).collect();
         let label = match t {
             n::COINCIDENT => "coincident",
             n::PARALLEL => "parallel",
+            n::COLLINEAR => "collinear",
             n::PERPENDICULAR => "perpendicular",
             n::EQUAL_LENGTH | n::EQUAL_RADIUS => "equal",
             n::CENTER_TIE => "concentric",
@@ -4480,6 +4482,8 @@ impl<'a> Converter<'a> {
             n::DISTANCE => "distance",
             n::ANGLE => "angle",
             n::DIAMETER => "diameter",
+            n::ARC_LENGTH => "arc length",
+            n::FIX => "fix",
             _ => "radius",
         };
         let dimension = n::is_dimension(t);
@@ -4608,17 +4612,27 @@ impl<'a> Converter<'a> {
         }
         let accepts: &[&str] = match t {
             n::COINCIDENT => &["pp", "pl", "lp", "pc", "cp"],
-            n::PARALLEL | n::PERPENDICULAR | n::EQUAL_LENGTH | n::ANGLE => &["ll"],
+            n::PARALLEL | n::COLLINEAR | n::PERPENDICULAR | n::EQUAL_LENGTH | n::ANGLE => &["ll"],
             n::EQUAL_RADIUS => &["cc"],
             n::HORIZONTAL | n::VERTICAL => &["l"],
+            n::FIX => &["p"],
             n::MIDPOINT => &["lp"],
             n::DISTANCE => &["pp", "pl", "lp", "ll"],
-            n::DIAMETER | n::RADIUS => &["c"],
+            n::DIAMETER | n::RADIUS | n::ARC_LENGTH => &["c"],
             n::TANGENT => &["lc", "cl", "cc"],
             n::SYMMETRIC => &["ppl", "lll", "ccl"],
             n::SAME_X | n::SAME_Y => &["pp"],
             _ => &[],
         };
+        if t == n::FIX && shape != "p" {
+            self.lose(
+                "dropped",
+                name,
+                format!("{what} on a curve of sketch {name} is not carried over: SolidCraft would hold the curve's ends and size too"),
+                "constraint-kind",
+            );
+            return;
+        }
         if !accepts.contains(&shape.as_str()) {
             self.lose(
                 "dropped",
@@ -4689,6 +4703,16 @@ impl<'a> Converter<'a> {
             n::PARALLEL => {
                 let (a, b) = two(&ids);
                 self.push_constraint(Constraint::Parallel { a, b });
+            }
+            // the sketch's origin stands still anyway
+            n::FIX => {
+                if ids[0] != "origin" {
+                    self.push_constraint(Constraint::Fix { p: ids.remove(0) })
+                }
+            }
+            n::COLLINEAR => {
+                let (a, b) = two(&ids);
+                self.push_constraint(Constraint::Collinear { a, b });
             }
             n::PERPENDICULAR => {
                 let (a, b) = two(&ids);
@@ -4826,15 +4850,18 @@ impl<'a> Converter<'a> {
                     let size = value.abs();
                     let (dx, dy) = ((a.x - b.x).abs(), (a.y - b.y).abs());
                     let tol = 1e-6 * size.max(1.0);
-                    measure = Some(if (hypot(dx, dy) - size).abs() <= tol {
+                    let across = (dx - size).abs() <= tol && upright != Some(true);
+                    let along = (dy - size).abs() <= tol && upright != Some(false);
+                    let straight = (hypot(dx, dy) - size).abs() <= tol;
+                    measure = Some(if straight && (upright.is_none() || st.swap.is_none()) {
                         Measure::Distance
-                    } else if (dx - size).abs() <= tol && st.swap.is_some() {
+                    } else if across && st.swap.is_some() {
                         if st.swap == Some(true) {
                             Measure::Vertical
                         } else {
                             Measure::Horizontal
                         }
-                    } else if (dy - size).abs() <= tol && st.swap.is_some() {
+                    } else if along && st.swap.is_some() {
                         if st.swap == Some(true) {
                             Measure::Horizontal
                         } else {
@@ -4866,10 +4893,10 @@ impl<'a> Converter<'a> {
                 value,
             }),
             _ => {
-                let measure = if t == n::DIAMETER {
-                    Measure::Diameter
-                } else {
-                    Measure::Radius
+                let measure = match t {
+                    n::DIAMETER => Measure::Diameter,
+                    n::ARC_LENGTH => Measure::ArcLength,
+                    _ => Measure::Radius,
                 };
                 self.push_constraint(Constraint::Dimension {
                     entities: ids,
@@ -4960,6 +4987,13 @@ impl<'a> Converter<'a> {
                     (if t == n::PARALLEL { sin } else { cos }).abs() <= 1e-6
                 }))
             }
+            n::COLLINEAR => match geo[..] {
+                [Geo::L(a1, b1), Geo::L(a2, b2)] => {
+                    yes([a2, b2].iter().all(|&p| off(p, a1, b1) <= tol)
+                        && [a1, b1].iter().all(|&p| off(p, a2, b2) <= tol))
+                }
+                _ => Held::No,
+            },
             n::EQUAL_LENGTH => match geo[..] {
                 [Geo::L(a1, b1), Geo::L(a2, b2)] => yes((hypot(b1[0] - a1[0], b1[1] - a1[1])
                     - hypot(b2[0] - a2[0], b2[1] - a2[1]))
@@ -4971,6 +5005,7 @@ impl<'a> Converter<'a> {
                 [Geo::C(_, r1), Geo::C(_, r2)] => yes((r1 - r2).abs() <= tol),
                 _ => Held::No,
             },
+            n::FIX => Held::Yes,
             n::HORIZONTAL | n::VERTICAL => match geo[..] {
                 [Geo::L(a, b)] => yes(direction(a, b)
                     .is_some_and(|d| (if t == n::HORIZONTAL { d[1] } else { d[0] }).abs() <= 1e-6)),
@@ -5029,6 +5064,16 @@ impl<'a> Converter<'a> {
                     },
                     (n::DIAMETER, [Geo::C(_, r)]) => yes((2.0 * r - value.abs()).abs() <= vtol),
                     (n::RADIUS, [Geo::C(_, r)]) => yes((r - value.abs()).abs() <= vtol),
+                    (n::ARC_LENGTH, [Geo::C(c, r)]) => {
+                        let ends = self.circle(items[0]).filter(|c| !c.closed).and_then(|c| {
+                            Some((self.point(*c.ends.first()?)?, self.point(*c.ends.get(1)?)?))
+                        });
+                        yes(ends.is_some_and(|(a, b)| {
+                            let turn = |p: Point| (p.y - c[1]).atan2(p.x - c[0]);
+                            let sweep = (turn(b) - turn(a)).rem_euclid(std::f64::consts::TAU);
+                            (sweep * r - value.abs()).abs() <= vtol
+                        }))
+                    }
                     _ => Held::No,
                 }
             }

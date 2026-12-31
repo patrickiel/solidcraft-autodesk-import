@@ -262,7 +262,8 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
      one of its own points or an arc to one of its own end points; a point "on" a circle that sits at its centre → coincident with the
      circle's centre
    - horizontal / vertical → `sketch.constraint.horizontal_vertical {line, mode}`
-   - parallel / perpendicular / equal → `sketch.constraint.parallel|perpendicular|equal {a, b}`
+   - parallel / collinear / perpendicular / equal →
+     `sketch.constraint.parallel|collinear|perpendicular|equal {a, b}`
    - midpoint → `sketch.constraint.midpoint {point, line}`. When the line is a piece of an
      origin axis that is projected as the axis (step 1) and the point is not at the origin's
      foot in the sketch: `sketch.constraint.coincident {a: point, b: axis}` (document
@@ -286,7 +287,13 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
    - two points with equal x / equal y → `sketch.constraint.horizontal_vertical {points: [a, b],
      mode: "vertical" | "horizontal"}` (swapped when the sketch landed on a face with its axes
      swapped; loss `constraint-kind` when its axes are along neither)
-   - the dimension between two points (`00acc000`) → as a distance between two points
+   - the horizontal and the vertical distance between two points → `sketch.dimension` with that
+     `type` (the other one when the sketch landed with its axes swapped; `distance` when its axes
+     are along neither and the two points lie straight apart)
+   - the length of an arc → `sketch.dimension {entities: [arc], type: "arc_length", value}`
+   - fix, of a point → `sketch.constraint.fix {entities: [point], fixed: true}` (document: a
+     constraint `fix`; nothing for the origin and a projected point, which stand still). Of a
+     line or a circle: loss `constraint-kind`; SolidCraft would hold its ends and its size too
    - a dimension whose `parameter` field has its top bit clear has no parameter: loss
      `constraint-ref`
    - distance → `sketch.dimension {entities: [a, b], value: parameter name}`; between two points add

@@ -228,6 +228,15 @@ fn constraint(t: &mut Tables, c: &Constraint) -> Option<()> {
             None,
         ),
         Constraint::Parallel { a, b } => (curves(t, "parallel", a, b)?, None),
+        Constraint::Collinear { a, b } => (curves(t, "collinear", a, b)?, None),
+        Constraint::Fix { p } => {
+            let p = point(t, p)?;
+            // a projected point stands still already
+            if t.points[p].get("link").is_some() || t.points[p]["fixed"] == json!(true) {
+                return Some(());
+            }
+            (json!({ "type": "fix", "p": p }), None)
+        }
         Constraint::Perpendicular { a, b } => (curves(t, "perpendicular", a, b)?, None),
         Constraint::Equal { a, b } => (curves(t, "equal", a, b)?, None),
         Constraint::Tangent { a, b } => (curves(t, "tangent", a, b)?, None),
@@ -260,6 +269,9 @@ fn constraint(t: &mut Tables, c: &Constraint) -> Option<()> {
                 }
                 Some(Measure::Diameter) => {
                     json!({ "type": "diameter", "c": curve(t, first)?, "value": size })
+                }
+                Some(Measure::ArcLength) => {
+                    json!({ "type": "arc_length", "c": curve(t, first)?, "value": size })
                 }
                 Some(Measure::Radius) => {
                     json!({ "type": "radius", "c": curve(t, first)?, "value": size })
@@ -3255,6 +3267,39 @@ pub(crate) mod tests {
     /// The flag in the fixtures (FORMAT.md "Sketch", "Shown or hidden"): `bar` hides every
     /// sketch, also "base geometry", which no feature uses; NIST CTC 05 shows `Sketch12`,
     /// which no feature uses, and hides the others.
+    #[test]
+    fn collinear_fix_and_what_a_dimension_measures() {
+        let mut part = crate::model::tests::sample();
+        let Step::Sketch(s) = &mut part.steps[0] else {
+            panic!("the sample starts with a sketch")
+        };
+        let fix = |p: &str| Item::Constraint(Constraint::Fix { p: p.into() });
+        s.items.push(fix("l1.start"));
+        // the origin stands still already
+        s.items.push(fix("origin"));
+        s.items.push(Item::Constraint(Constraint::Dimension {
+            entities: vec!["a1".into()],
+            measure: Some(Measure::ArcLength),
+            parameter: "width".into(),
+            value: 2.5 * std::f64::consts::PI,
+        }));
+        let d = write(&part, "p").json;
+        let count = |d: &serde_json::Value, kind: &str| {
+            d.to_string().matches(&format!("\"type\":\"{kind}\"")).count()
+        };
+        assert_eq!((count(&d, "fix"), count(&d, "arc_length")), (1, 1));
+        let script = json!(crate::script::write(&part, "p")).to_string();
+        assert!(script.contains("sketch.constraint.fix") && script.contains("arc_length"));
+
+        // the file's ten collinear pairs and its vertical distances, five of them between
+        // points that stand right above each other
+        let ftc = fixture("nist/INV_nist_ftc_08_asme1_2021");
+        let d = write(&ftc, "ftc").json;
+        assert!(count(&d, "collinear") > 0 && count(&d, "distance_y") > 0);
+        let named = |l: &&crate::model::Loss| ["5a9a7be0", "3683ff40"].iter().any(|t| l.message.contains(t));
+        assert_eq!(ftc.losses.iter().filter(named).count(), 0);
+    }
+
     #[test]
     fn the_fixtures_sketches_are_hidden_as_the_files_have_them() {
         let sketches = |part: &Part| -> Vec<(String, Option<bool>)> {

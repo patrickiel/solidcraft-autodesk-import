@@ -259,6 +259,7 @@ Constraints and dimensions (all start with the constraint header):
 |---|---|---|
 | `90874d94` | coincident | 2 references |
 | `90874d95` | parallel | 2 references |
+| `5a9a7be0` | collinear: two lines on one line (720 of 722 nodes in 259 parts; one of the others names one line only, one is a sketch that was not solved again) | 2 references |
 | `90874d96` | perpendicular | 2 references |
 | `c681c2e0` | equal length | 2 references |
 | `442c7dd0` | equal radius | 2 references |
@@ -275,7 +276,24 @@ Constraints and dimensions (all start with the constraint header):
 | `590d0a10` | angle between two lines | u32; reference; reference |
 | `74df96e0` | diameter dimension | from the end: reference circle at −20 |
 | `671bb700` | radius dimension | from the end: reference circle at −20 |
-| `00acc000` | dimension between two points | reference; reference; reference `parameter`; 16 bytes. The header's `parameter` field is not a reference here. Whether it measures the aligned, horizontal or vertical distance is not known: compare the parameter's value with the stored positions. |
+| `00acc000` | horizontal distance between two points (the difference in x) | reference; reference; reference `parameter`; 16 bytes. The header's `parameter` field is not a reference here. |
+| `3683ff40` | vertical distance between two points (the difference in y) | as `00acc000` |
+| `43c7376d` | length of an arc | from the end: reference arc at −20 |
+| `0f177bb0` | fix | 1 reference: a point, a line or a circle |
+
+What the two distances and the arc's length measure is the parameter's value against the stored
+positions, in 493 parts: the difference in x for 350 of 351 `00acc000`, in y for 249 of 250
+`3683ff40` (226 and 189 of them could be nothing else), radius times sweep for all 72
+`43c7376d`; the two others are in `01-MQ-Case-Btm.ipt`, a sketch that was not solved again.
+`0f177bb0` is told by its one entity: a point, a line or a circle, where horizontal and vertical
+name a line only.
+
+Not decoded: `fbdb891f` holds one copy of a sketch pattern (two entities of one kind, then the
+centre point or the direction line, then two `52534838`, then sometimes the count's parameter);
+`52534838` names a point, or a line and a parameter. `5d8c859d` (4 points, 3 lines) and
+`7a98ad0e` (4 lines, 4 points) tie a whole figure; `b4964e90` and `a789eeb0` name an
+ellipse and carry a parameter in their header (its two sizes, by their look); `7c6d149e` and
+`bf3b5c84` were not looked at.
 
 A `90874d94` coincident between a circle and a point also occurs with the point at the circle's
 centre instead of on it. A linear dimension between a point and a centre line occurs whose
