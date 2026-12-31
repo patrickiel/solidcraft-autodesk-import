@@ -255,6 +255,35 @@ fn stepped_once(folder: &Path, input: &str, features: usize, silent: usize, open
     (answer["error"].is_string() || !silent || answer["reply"]["bodies"].is_array()).then_some((answer, ended))
 }
 
+/// The answers after each of the features at `places` of the design `input` in `folder`, whose
+/// marker is behind the first of them ([`selfcheck::tries`]). `None`: the session broke off.
+fn tried_once(folder: &Path, input: &str, places: &[usize]) -> Option<(Vec<Value>, bool)> {
+    let mut session = Session::open(folder, input)?;
+    let broke = || String::from("the session broke off");
+    // the design is opened at the first of them
+    let mut open = true;
+    let replies = selfcheck::tries(places, |to| {
+        if !std::mem::take(&mut open) {
+            session.command("timeline.roll_to", json!({ "position": to })).ok_or_else(broke)?;
+        }
+        session.command("document.inspect", json!({ "bodies": false })).ok_or_else(broke)
+    });
+    let ended = session.close();
+    Some((replies.ok()?, ended))
+}
+
+/// The edges of each body after the feature `after` of the design open in `session`.
+fn edges_after(session: &mut Session, after: u64) -> Option<Listed> {
+    session.command("timeline.roll_to", json!({ "feature": after }))?;
+    let mut bodies = session.command("inspect.measure", json!({ "names_only": true }))?;
+    let mut out = Vec::new();
+    for body in bodies["bodies"].as_array_mut()? {
+        let mut reply = session.command("model.edges", json!({ "body": body["name"] }))?;
+        out.push((body["name"].as_str()?.to_string(), serde_json::from_value(reply["edges"].take()).ok()?));
+    }
+    Some(out)
+}
+
 /// What `command` lists under `key` for each body of the design `input` in `folder`:
 /// `[[name, list], ...]`.
 fn of_each_body(folder: &Path, input: &str, command: &str, key: &str) -> (Value, bool) {
@@ -385,7 +414,8 @@ impl selfcheck::Host for CliHost<'_> {
                 (Value::Null, false)
             })
         });
-        if let (0, Some(session)) = (silent, open) {
+        // one refused before the features that must stand is a way given up
+        if let (true, Some(session)) = (answer["silent"] == true, open) {
             self.open = unmarked(&bytes).map(|design| (design, session));
         }
         self.seconds += started.elapsed().as_secs_f64();
@@ -398,6 +428,37 @@ impl selfcheck::Host for CliHost<'_> {
             };
             if answer["silent"] == true { Stepped::Silent(reply) } else { Stepped::NotSilent(reply) }
         })
+    }
+
+    fn tried(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, places: &[usize]) -> Option<Vec<Value>> {
+        let mut bytes = Vec::new();
+        design(&mut bytes).ok()?;
+        let folder = self.folder;
+        std::fs::write(folder.join(STAGED), &bytes).ok()?;
+        let started = Instant::now();
+        let mut answer = asked(self.cache, folder, &format!("fusion ways at {places:?}"), &bytes, || match tried_once(folder, STAGED, places) {
+            Some((replies, ended)) => (json!({ "reply": replies }), ended),
+            None => (Value::Null, false),
+        });
+        self.seconds += started.elapsed().as_secs_f64();
+        let _ = std::fs::remove_file(folder.join(STAGED));
+        serde_json::from_value(answer["reply"].take()).ok()
+    }
+
+    fn edges_after(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>, after: u64) -> Option<Listed> {
+        let mut bytes = Vec::new();
+        design(&mut bytes).ok()?;
+        let (open, session) = self.open.as_mut()?;
+        if unmarked(&bytes).as_ref() != Some(open) {
+            return None;
+        }
+        let started = Instant::now();
+        let edges = edges_after(session, after);
+        self.seconds += started.elapsed().as_secs_f64();
+        if edges.is_none() {
+            self.open = None;
+        }
+        edges
     }
 
     fn refused(&mut self) -> Option<&mut selfcheck::Refused> {
