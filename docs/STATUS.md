@@ -90,13 +90,15 @@ as it is handed over.
 bodies alone, about 685 s the histories, of them 207 s `LED Carrier`, whose Chamfer2 SolidCraft refuses
 only after minutes). It is a TIMEOUT in a full run.
 
-**Slower since run 17**, each near or over the check's 300 s: `Adjust_screw.f3d` (about 10 minutes, 404 s
-of them SolidCraft refusing OffsetFaces1; exact solids), `Case_Revision 1 v39.f3d` (289 s alone),
-`Annelise.f3z` (287 s, 67 s before; 4 of 6 components have their history, before 2); under the limit, `Extruder Swiveling Drag Chain v15.f3z` (91 s for 20: its
-intersects are read, then SolidCraft refuses Fillet2 and Chamfer6). A new TIMEOUT of
-one of them in the next full run is that. Ask `Adjust_screw` again on the next SolidCraft.
-`sr42-keyboard.f3d` takes 239 to 292 s (whole; run 18: 22 s in the plugin, without its history): SolidCraft builds its 104 to 110 features
-nine times at about 20 s; measured beside other work.
+**Slower since run 17**, over or near the check's 300 s on the command line: `Adjust_screw.f3d` (544 s
+alone, most of them SolidCraft refusing OffsetFaces1; exact solids), and, measured two at a time beside
+other work: `the-circuit-graver-ii v42.f3z` (about 600 s), `ba_drive_units.f3d` (440 s), `Case_Revision 1`
+`v51` and `v39` (340 s and 320 s), `Annelise.f3z` (290 s; 4 of 6 components have their history),
+`z_carriage_front.f3d` (250 s). A new TIMEOUT of one of them in the next full run is that. Ask
+`Adjust_screw` again on the next SolidCraft. Alone on the machine, since a history is asked for step by
+step (`docs/fusion/MAPPING.md`): `sr42-keyboard.f3d` 116 s, `z_carriage_rear.f3d` 132 s, `xy_joints.f3d`
+213 s (before: 177, 169 and 327 s). Known and left: `z_carriage_rear` asks for one refused chamfer
+(about 30 s) twice, for another feature has to stand without a word each time.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
 history). Measured on run 17 with the reading of today

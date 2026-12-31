@@ -2898,6 +2898,22 @@ way, or something else is refused, the history stays as it was, refused. The edg
 the file's in every way and the solids are compared all the same. A pattern or mirror that repeats
 the blend repeats all its pieces. A history that builds other solids than the stored ones is asked
 once more with the chains off that the file marks so (`History::without_chains`).
+
+A history is asked for **step by step** (`Host::stepped`, `selfcheck::steps`): the design is opened with its
+marker behind the first feature, which then moves on one feature at a time, and the first refusal ends it.
+Opened whole, SolidCraft goes on past a refusal and looks for the largest size that fits each later refused
+blend, 5 to 45 s each time (docs/WORKING-NOTES.md "Limits and `evaluate`"). So:
+- a way that would be taken when it builds is asked for with the whole history: that every feature up to the
+  blend stands without a word says that the way builds, and the walk goes on to the next refusal or the end
+  (`goes_on`). The other questions end at the blend;
+- a history that stays refused is opened whole once, on the command line, for its message names every
+  refusal; not when the first is of the last feature. The command line goes
+  on in the design that stopped, kept open meanwhile (`CliHost::open`). The plugin's message names the first alone;
+- a history with moved faces is opened whole the first time: the faces missed are looked for together;
+- so is one with a feature that makes a body without naming it (`leaves_a_body_unnamed`): SolidCraft builds
+  such a design whole as it opens, wherever the marker is, and would build it twice (`Adjust_screw.f3d`);
+- a design refused once in an import is not asked again (`Host::refused`).
+
 With the chain off SolidCraft builds the picked edges and warns of those they run on into ("N edges
 that the picked edges run on into smoothly are still sharp because tangent_chain: false ..."). That
 refuses no history (`selfcheck::chain_left_sharp`): Fusion leaves them sharp too, and the bodies are
