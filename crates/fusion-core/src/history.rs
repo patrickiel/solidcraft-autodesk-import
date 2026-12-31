@@ -14941,12 +14941,13 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History,
 /// As [`read`]; `faces` gives the tagged faces of the design's model blobs (`.smb`), asked
 /// for once when a feature names a face.
 pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
-    read_past(meta_stream, bulk, faces, &Vec::new, &KeptAlone::default, &|_, _| None, &|_, _| None, None)
+    read_past(meta_stream, bulk, faces, &Vec::new, &KeptAlone::default, &|_, _| None, &|_, _| None, None, None)
 }
 
 /// [`read_with`]; `blockers` is given, for each component, everything that stands in the
 /// way of its history ([`blockers`]). What is read and refused is the same with or without.
-fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, alone: &dyn Fn() -> KeptAlone, sheet: &dyn Fn(&str, usize) -> Option<FlatSheet>, courses: &dyn Fn(&str, usize) -> Option<Courses>, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
+/// `holds`: the components that hold bodies ([`of_design_with`]).
+fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, alone: &dyn Fn() -> KeptAlone, sheet: &dyn Fn(&str, usize) -> Option<FlatSheet>, courses: &dyn Fn(&str, usize) -> Option<Courses>, holds: Option<&BTreeSet<u64>>, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
@@ -15122,13 +15123,14 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
             all.push((part.0, every(&design, &shared, part.0, list.as_deref(), &part.2, from.as_ref(), first)));
         }
     }
-    // what belongs to no component goes with the first history: the user parameters that no
+    // what belongs to no component goes with the first history of one with bodies: the user parameters that no
     // feature's parameter names, the parameters that are not read
     let users = shared.all.iter().filter(|p| p.item.is_none());
     let given: BTreeSet<&str> = out.iter().filter_map(|x| x.1.as_ref().ok()).flat_map(|h| h.users.iter().map(String::as_str)).collect();
     let rest: BTreeSet<&str> = users.map(|p| p.name.as_str()).filter(|n| !given.contains(n)).collect();
     if !rest.is_empty() || shared.unread_parameters > 0 {
-        if let Some(first) = out.iter().position(|x| x.1.is_ok()) {
+        let read: Vec<(u64, bool)> = out.iter().map(|x| (x.0, x.1.is_ok())).collect();
+        if let Some(first) = takes_the_rest(&read, holds) {
             let again = one(&parts[first], Some(&rest));
             if again.is_ok() {
                 out[first].1 = again;
@@ -15136,6 +15138,13 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         }
     }
     Ok(out)
+}
+
+/// Which of the components (its id, whether its history is read) is given what belongs to no
+/// component: the first read one among those that hold bodies (`holds`), else the first read one.
+fn takes_the_rest(read: &[(u64, bool)], holds: Option<&BTreeSet<u64>>) -> Option<usize> {
+    let first = read.iter().position(|x| x.1 && holds.is_none_or(|h| h.contains(&x.0)));
+    first.or_else(|| read.iter().position(|x| x.1))
 }
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a sphere, a fillet, a chamfer,
@@ -20191,7 +20200,7 @@ pub(crate) fn removed(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
 pub fn blockers(data: &[u8]) -> Result<Vec<(u64, Vec<Blocker>)>, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
     let mut out = Vec::new();
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), &|blob, record| face_courses(data, blob, record), Some(&mut out))?;
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), &|blob, record| face_courses(data, blob, record), None, Some(&mut out))?;
     Ok(out)
 }
 
@@ -20200,8 +20209,14 @@ pub type Histories = Vec<(u64, Result<History, Refusal>)>;
 
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
 pub fn of_design(data: &[u8]) -> Result<Histories, Refusal> {
+    of_design_with(data, None)
+}
+
+/// As [`of_design`]; `holds`: the components in which the file stores bodies. What belongs to
+/// no component goes with the first history of one of them: that of another is not in the design.
+pub fn of_design_with(data: &[u8], holds: Option<&BTreeSet<u64>>) -> Result<Histories, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), &|blob, record| face_courses(data, blob, record), None)
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), &|blob, record| face_courses(data, blob, record), holds, None)
 }
 
 /// The tagged faces of the model blobs (`.smb`) of the design in the archive `data`, as far
@@ -20370,6 +20385,16 @@ mod tests {
         for text in ["height / 2", "sqrt(d1)", "5 mil", "2 3", "d1 mm", "1e3 mm", "3.", "", "d1 ^ 2", "mm"] {
             assert_eq!(kept(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn what_belongs_to_no_component_goes_to_one_that_holds_bodies() {
+        let read = [(1, false), (2, true), (3, true)];
+        assert_eq!(takes_the_rest(&read, None), Some(1));
+        // the history of component 2 is read, but its body moved out: the design does not hold it
+        assert_eq!(takes_the_rest(&read, Some(&BTreeSet::from([1, 3]))), Some(2));
+        assert_eq!(takes_the_rest(&read, Some(&BTreeSet::from([1]))), Some(1));
+        assert_eq!(takes_the_rest(&[(1, false)], None), None);
     }
 
     #[test]

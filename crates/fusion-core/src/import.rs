@@ -503,7 +503,8 @@ fn read_designs(
     }
     // a design has one timeline: each component's history is its own features of it
     for (&d, components) in &of_design {
-        let mut histories = crate::history::of_design(&designs[d].1);
+        let holds: Option<std::collections::BTreeSet<u64>> = structures[d].1.as_ref().ok().map(|s| s.components.iter().filter(|x| x.body_blobs().any(|l| !l.bodies.is_empty())).map(|x| x.id).collect());
+        let mut histories = crate::history::of_design_with(&designs[d].1, holds.as_ref());
         let mut bases: Option<Option<std::collections::HashMap<u64, std::collections::BTreeSet<u64>>>> = None;
         for &c in components {
             let refuse = |code: &'static str, what: &str, message: &str| Err(Refusal { code, what: what.into(), message: message.into() });
