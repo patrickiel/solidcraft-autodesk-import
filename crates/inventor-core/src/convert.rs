@@ -10531,6 +10531,205 @@ impl<'a> Converter<'a> {
             .cloned()
     }
 
+    /// The outline of a flange's flat part, a rectangle (mm).
+    fn flange_outline(&self, planes: &[u32], corners: &[u32]) -> R<[V3; 4]> {
+        let frame = planes
+            .iter()
+            .rev()
+            .find_map(|&p| match self.m.get_as(p, n::PLANE)?.body {
+                Body::Plane { origin, dir_u, dir_v } => Some((origin, dir_u, dir_v)),
+                _ => None,
+            })
+            .ok_or("the plane of its outline could not be read")?;
+        let outline: Vec<V3> = corners
+            .iter()
+            .filter_map(|&c| self.point(c))
+            .map(|p| {
+                let at = add(frame.0, add(mul(frame.1, p.x), mul(frame.2, p.y)));
+                mul(at, 10.0)
+            })
+            .collect();
+        <[V3; 4]>::try_from(outline)
+            .ok()
+            .filter(|_| corners.len() == 4)
+            .ok_or_else(|| "its outline is not a rectangle".into())
+    }
+
+    /// A straight edge a flange stands on, as it was before it (`edges`), and its direction.
+    fn flange_edge(&self, edges: &[IdEdge], item: u32) -> R<(IdEdge, V3)> {
+        let Some(Body::EdgeItem { ids }) = self.m.get_as(item, n::EDGE_ITEM).map(|r| &r.body)
+        else {
+            return Err("an edge it stands on could not be read".into());
+        };
+        let on: Vec<&IdEdge> = edges.iter().filter(|e| ids.contains(&e.id)).collect();
+        let [on] = on[..] else {
+            return Err("an edge it stands on was not found in the body before it".into());
+        };
+        let along = unit(sub(on.end, on.start))
+            .ok()
+            .filter(|_| matches!(on.curve, Curve::Line { .. }))
+            .ok_or("an edge it stands on is not straight")?;
+        Ok((on.clone(), along))
+    }
+
+    /// A flat piece with four corners, pulled along `out` by `thick` (mm, and as an expression).
+    fn slab(
+        &mut self,
+        number: u32,
+        name: &str,
+        corners: [V3; 4],
+        out: V3,
+        (thick, expression): (f64, &str),
+        operation: Operation,
+    ) -> R<()> {
+        let x = unit(sub(corners[1], corners[0]))?;
+        let frame = Frame { origin: corners[0], x, y: cross(out, x), normal: out };
+        let flat = corners.map(|p| {
+            let v = sub(p, corners[0]);
+            [dot(v, frame.x), dot(v, frame.y)]
+        });
+        let inside = [0, 1].map(|i| flat.iter().map(|p| p[i]).sum::<f64>() / 4.0);
+        let sketch = format!("{name}_sketch");
+        self.out.steps.push(Step::Sketch(Sketch {
+            name: sketch.clone(),
+            plane: SketchPlane::Free,
+            frame: frame.clone(),
+            items: joining::polygon(&flat),
+            wires: Vec::new(),
+            shown: Some(false),
+        }));
+        self.out.steps.push(Step::Extrude(Extrude {
+            extend: false,
+            tilted: Default::default(),
+            name: name.to_string(),
+            sketch,
+            profiles: vec![inside],
+            operation,
+            direction: Direction::Positive,
+            distance: Some(expression.to_string()),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        if operation != Operation::Cut {
+            for p in corners {
+                self.grow(p);
+                self.grow(add(p, mul(out, thick)));
+            }
+        }
+        let mut b = Built::new(name, Kind::Plate);
+        b.frame = Some(frame);
+        b.outer = vec![flat.to_vec()];
+        (b.low, b.high) = (0.0, thick);
+        b.exact_range = true;
+        b.operation = Some(operation);
+        self.built.push((number, b));
+        Ok(())
+    }
+
+    /// A flange that is not turned: a plate beside the sheet, one thickness off it, that a bend
+    /// of its own joins to it later (FORMAT.md "Sheet metal flange", MAPPING.md the same).
+    fn level_flange(
+        &mut self,
+        number: u32,
+        name: &str,
+        thickness: u32,
+        edge: u32,
+        planes: &[u32],
+        corners: &[u32],
+    ) -> R<()> {
+        let thick = self.parameter_value(thickness).unwrap_or(0.0) * 10.0;
+        let expression = self.parameter(thickness).map(str::to_string);
+        let expression = expression.filter(|_| thick > 0.0).ok_or("its thickness is not above 0")?;
+        let outline = self.flange_outline(planes, corners)?;
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let edges = (self.edges_then)(Some(index)).map_err(|why| {
+            format!("the edge it stands on cannot be read from the file ({why})")
+        })?;
+        let (on, along) = self.flange_edge(&edges, edge)?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the sheet at it cannot be read from the file ({why})"))?;
+        let there = |solids: &[Solid], p: V3| {
+            solids.iter().flat_map(|s| &s.points).any(|q| long(sub(*q, p)) < 1e-4)
+        };
+        // the side of its outline the plate lies on
+        let square = unit(cross(sub(outline[1], outline[0]), sub(outline[2], outline[1])))
+            .map_err(|_| "its outline is not a rectangle".to_string())?;
+        let out = [square, mul(square, -1.0)];
+        let out: Vec<V3> = out
+            .into_iter()
+            .filter(|&n| outline.iter().all(|&p| there(&around.after, add(p, mul(n, thick)))))
+            .collect();
+        let ([out], true) = (&out[..], outline.iter().all(|&p| there(&around.after, p))) else {
+            return Err("the side of its outline it lies on was not found".into());
+        };
+        // the sheet's end, which the file already keeps cut back to where the bend starts
+        let middle = mul(outline.iter().fold([0.0; 3], |a, &p| add(a, p)), 0.25);
+        let away = sub(middle, on.start);
+        let away = sub(away, mul(along, dot(away, along)));
+        let way = unit(sub(away, mul(*out, dot(away, *out))))
+            .map_err(|_| "its outline has no height".to_string())?;
+        let ends = |s: &Solid| -> Vec<Vec<V3>> {
+            let end = |f: &brep::Face| flat_side(s, f).is_some_and(|n| dot(n, way) > 1.0 - 1e-9);
+            s.faces.iter().filter(|f| end(f)).map(|f| corners_of(s, f)).collect()
+        };
+        let within = |p: &V3, by: f64| {
+            let range = outline.iter().map(|q| dot(*q, along));
+            let (low, high) = range.fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
+            (low - by..=high + by).contains(&dot(*p, along))
+        };
+        let behind = |p: &V3| dot(sub(on.start, *p), way);
+        let beside = |p: &V3| dot(sub(*p, on.start), *out);
+        let end: Vec<Vec<V3>> = around
+            .after
+            .iter()
+            .flat_map(ends)
+            .filter(|face| {
+                face.iter().all(|p| {
+                    within(p, 1e-4)
+                        && behind(p) > 1e-4
+                        && beside(p) < 1e-4
+                        && beside(p) > -thick - 1e-4
+                })
+            })
+            .collect();
+        let [end] = &end[..] else {
+            return Err("the sheet's end beside it was not found".into());
+        };
+        // its two corners on the side away from the plate, one thickness below the other two
+        let mut foot: Vec<V3> = Vec::new();
+        for p in end.iter().filter(|p| (beside(p) + thick).abs() < 1e-4) {
+            if !foot.iter().any(|q| long(sub(*q, *p)) < 1e-4) {
+                foot.push(*p);
+            }
+        }
+        let [a, b] = foot[..] else {
+            return Err("the sheet's end beside it is not a rectangle".into());
+        };
+        let back = mul(way, behind(&a));
+        let past = [a, b, add(b, back), add(a, back)];
+        let trim = format!("{name}_trim");
+        self.slab(number, &trim, past, *out, (thick, &expression), Operation::Cut)?;
+        self.slab(number, name, outline, *out, (thick, &expression), Operation::Join)?;
+        // the plate stands for the feature, the cut goes with it
+        let last = self.built.len() - 1;
+        self.built[last].1.more.push(trim);
+        self.built.swap(last - 1, last);
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is carried over as an extrude of its outline: it does not follow its \
+                 height or the edge it stands on"
+            ),
+            "flange-as-extrude",
+        );
+        Ok(())
+    }
+
     /// A flange on an edge of the sheet, with its bend (FORMAT.md "Sheet metal flange",
     /// MAPPING.md "Sheet metal flange").
     fn flange(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
@@ -10555,6 +10754,9 @@ impl<'a> Converter<'a> {
                  picked on the body"
                     .into(),
             );
+        }
+        if (*position, *datum) == (0, 0) && self.parameter_value(*angle) == Some(0.0) {
+            return self.level_flange(number, name, *thickness, *edge, planes, corners);
         }
         let position = match position {
             1 => "material_outside",
@@ -10588,54 +10790,21 @@ impl<'a> Converter<'a> {
             return Err("its bend radius is 0, which SolidCraft does not bend".into());
         }
         let radius = expression(*radius, "bend radius")?;
-        // the outline of its flat part
-        let frame = planes
-            .iter()
-            .rev()
-            .find_map(|&p| match self.m.get_as(p, n::PLANE)?.body {
-                Body::Plane { origin, dir_u, dir_v } => Some((origin, dir_u, dir_v)),
-                _ => None,
-            })
-            .ok_or("the plane of its outline could not be read")?;
-        let outline: Vec<V3> = corners
-            .iter()
-            .filter_map(|&c| self.point(c))
-            .map(|p| {
-                let at = add(frame.0, add(mul(frame.1, p.x), mul(frame.2, p.y)));
-                mul(at, 10.0)
-            })
-            .collect();
-        if outline.len() != 4 || corners.len() != 4 {
-            return Err("its outline is not a rectangle".into());
-        }
+        let outline = self.flange_outline(planes, corners)?;
         // the edges it stands on, as they were before the flange: the one the outline is
         // drawn on, then the others
         let index = self.m.index_of(number).ok_or("it could not be read")?;
         let edges = (self.edges_then)(Some(index)).map_err(|why| {
             format!("the edge it stands on cannot be read from the file ({why})")
         })?;
-        let straight = |item: u32| -> R<(IdEdge, V3)> {
-            let Some(Body::EdgeItem { ids }) = self.m.get_as(item, n::EDGE_ITEM).map(|r| &r.body)
-            else {
-                return Err("an edge it stands on could not be read".into());
-            };
-            let on: Vec<&IdEdge> = edges.iter().filter(|e| ids.contains(&e.id)).collect();
-            let [on] = on[..] else {
-                return Err("an edge it stands on was not found in the body before it".into());
-            };
-            let along = unit(sub(on.end, on.start))
-                .ok()
-                .filter(|_| matches!(on.curve, Curve::Line { .. }))
-                .ok_or("an edge it stands on is not straight")?;
-            Ok((on.clone(), along))
-        };
+        let straight = |item: u32| self.flange_edge(&edges, item);
         let (on, along) = straight(*edge)?;
         let away = |p: V3| {
             let p = sub(p, on.start);
             sub(p, mul(along, dot(p, along)))
         };
         // from the side of the outline at the edge to the one away from it
-        let mut by_distance: Vec<V3> = outline.clone();
+        let mut by_distance: Vec<V3> = outline.to_vec();
         by_distance.sort_by(|a, b| long(away(*a)).total_cmp(&long(away(*b))));
         let up = unit(sub(away(by_distance[3]), away(by_distance[0])))
             .map_err(|_| "its outline has no height".to_string())?;
@@ -10710,7 +10879,7 @@ impl<'a> Converter<'a> {
         // where along the edge it runs
         let length = long(sub(on.end, on.start));
         let stretch = self.flange_stretch(properties)?.map(Vec::from);
-        let wide = stretch.as_ref().unwrap_or(&outline);
+        let wide = stretch.as_deref().unwrap_or(&outline);
         let spans: Vec<f64> = wide.iter().map(|&p| dot(sub(p, on.start), along)).collect();
         let from = spans.iter().copied().fold(f64::INFINITY, f64::min);
         let to = spans.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -11068,6 +11237,7 @@ impl<'a> Converter<'a> {
             radius,
             thick,
         )?;
+        let reliefs = joint.reliefs(&around.before, &around.after);
         let after: Vec<V3> = around.after.iter().flat_map(|s| s.points.iter().copied()).collect();
         let frame = Frame {
             origin: joint.origin,
@@ -11085,12 +11255,19 @@ impl<'a> Converter<'a> {
             cuts.extend(joint.corner);
         }
         let mut b = Built::new(name, Kind::JoiningBend);
-        let mut pull = |own: &str, (items, inside): (Vec<Item>, V2), operation: Operation| {
+        let whole = [0.0, joint.length];
+        let mut pull = |own: &str,
+                        (items, inside): (Vec<Item>, V2),
+                        [from, to]: [f64; 2],
+                        operation: Operation| {
             let sketch = format!("{own}_sketch");
             self.out.steps.push(Step::Sketch(Sketch {
                 name: sketch.clone(),
                 plane: SketchPlane::Free,
-                frame: frame.clone(),
+                frame: Frame {
+                    origin: add(frame.origin, mul(frame.normal, from)),
+                    ..frame.clone()
+                },
                 items,
                 wires: Vec::new(),
                 shown: Some(false),
@@ -11103,19 +11280,20 @@ impl<'a> Converter<'a> {
                 profiles: vec![inside],
                 operation,
                 direction: Direction::Positive,
-                distance: Some(format!("{} mm", num(joint.length))),
+                distance: Some(format!("{} mm", num(to - from))),
                 distance2: None,
                 to: None,
                 from: None,
                 taper: None,
             }));
         };
-        for (i, past) in cuts.into_iter().enumerate() {
+        let cuts = cuts.into_iter().map(|c| (c, whole)).chain(reliefs);
+        for (i, (cut, range)) in cuts.enumerate() {
             let own = format!("{name}_trim{}", i + 1);
-            pull(&own, past, Operation::Cut);
+            pull(&own, cut, range, Operation::Cut);
             b.more.push(own);
         }
-        pull(name, joint.bend, Operation::Join);
+        pull(name, joint.bend, whole, Operation::Join);
         for p in after {
             self.grow(p);
         }

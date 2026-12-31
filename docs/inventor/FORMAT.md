@@ -643,6 +643,12 @@ The history of a part is a tree of labels. Checked on the 1110 distinct parts of
   entries of the browser **in history order**. 1095 parts have one labelled root. 15 parts
   (sheet metal, release 2016) have a second root whose only content is `Definition1` (class
   `aaf21093`): the flat pattern, a second body description, not part of the folded history.
+  No name in the stored solid lists it as a maker. Of 119 distinct parts with one, 68 have a step of
+  its own for every feature the browser lists: in 66 of them no step that is nobody's changes a
+  solid of the part (the other two: `CB-900 00.00.00.02.ipt`, `Rebuild Flange Bearing Mount Tower
+  Mirror.ipt`). In 26 of the other 51 one does. So the changing step is most likely the listed
+  feature's that left no name (`Bottom Bracket.ipt`: `index` 2213 and 4094); the file has not been
+  found to prove it.
 - The children of the root's label are owners (the nodes the labels belong to), in this order:
   folders `3c7f67aa` (`Solid Bodies`, `Surface Bodies`), the origin `2b241309`, then the
   entries, and one end-of-part marker `8f41fd24` (its label has `position` 0xFFFFFFFF).
@@ -1431,6 +1437,10 @@ nothing but these three kinds.
 | u8, `299b2dce`, `ce52df40`, `fc203f47` | then the Plate's corner node, direction and section; newer files add the side and the body list |
 
 - 2 and 3 of the start are seen in parts that rebuild exact; 1 and 4 are few and by reading only.
+- **Start 0, measured from 0 and angle 0** (both u32 0): a plate that is not turned. It lies on the
+  plane of its outline, one thickness off the sheet and with no bend of its own; a later Bend
+  joins the two by an S. The Plate's step has already cut the sheet's end back to where that S
+  starts (`Plate7` of `Bottom Bracket.ipt`, definition #1041: x 349 to 347.268). Seen in that one part.
 - **The width node** (from the front): the edge, the width, a direction, the thickness, `8f2822f9`,
   then in `843a19fe` two planes `ce52df3e` and the two offsets, in `30892938` a plane, the offset and
   the width. The outline has the result: its extent along the edge is what the flange takes. An
@@ -1564,7 +1574,13 @@ no note in property 6.
   tangent to the sides of both plates, its shift along the bend about a cubic in the angle:
   `Bend1` of `USB Module.ipt` (1.5136 to 1.4634 cm over 30°, the cubic within 1e-5), `Bend1` of
   `Graphic Card Sheetmetal.ipt` (8 and 7 mm over 90°, off by up to 0.011).
-- Open: a narrow bend on a wide plate gets **reliefs** (`Bend3` of `Channel - Cover.ipt`: 11.06 mm³
+- **What the bend's step takes away beside it**: at each end where a plate is wider, a slot across
+  the zone of the bend, with a flat wall square to the axis on what stays of the plate. `Bend3` of
+  `Bottom Bracket.ipt`: both slots 0.01 mm wide, up to 1.5 mm past the bend's start. An S beside
+  another bend of the same sheet takes that one's strip away over its own run, down to where the
+  other bend starts, and leaves a flat wall there (`Bend4`, `Bend6` of `Bottom Bracket.ipt`: x 19.5 to
+  21.232, y -89 to -87.5, z 0 to 1.5).
+- Open: some **reliefs** (`Bend3` of `Channel - Cover.ipt`: 11.06 mm³
   for the 14.89 of the bend alone; `Bend2` to `Bend4` of `Case Top.ipt`); `Bend3` and `Bend4` of
   `Lower Mount.ipt` leave 2.1 mm³ more each and a face that is no plane or cylinder; `Bend3` of
   `Drag Lever Spring Arm.ipt`, whose arc middle is not at 0.5 rad; `Bend3` to `Bend5` of

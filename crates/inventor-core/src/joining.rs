@@ -1,7 +1,7 @@
 //! The bend that joins two plates drawn apart, as a profile across it (docs/inventor/FORMAT.md
 //! "Sheet metal contour flange", docs/inventor/MAPPING.md "Bend that joins two plates").
 
-use crate::brep::{Curve, Solid};
+use crate::brep::{Curve, Loop, Solid, Surface};
 use crate::geom::{add, cross, dot, mul, sub, unit, V2, V3};
 use crate::model::{Item, Place};
 
@@ -39,6 +39,117 @@ pub struct Joint {
     pub corner: Option<(Vec<Item>, V2)>,
     /// the world box of the corner over the bend's width
     pub corner_box: [V3; 2],
+    /// of an S between two parallel plates: from where to where it runs along `y`, and the
+    /// outer sides of the two plates along `x`
+    pub run: Option<[[f64; 2]; 2]>,
+    /// the outer radius
+    pub outer: f64,
+}
+
+/// A profile across the bend with a point inside, and from where to where it is pulled along it.
+pub type Pulled = ((Vec<Item>, V2), [f64; 2]);
+
+impl Joint {
+    /// The flat faces square to `way`: whether they look that way, and where they reach along
+    /// `x`, `y` and `normal`.
+    fn faces(&self, solids: &[Solid], way: V3) -> Vec<(bool, [[f64; 2]; 3])> {
+        let mut out = Vec::new();
+        for s in solids {
+            for f in &s.faces {
+                let Surface::Plane { normal, .. } = s.surfaces[f.surface] else {
+                    continue;
+                };
+                let lean = dot(normal, way) * if f.forward { 1.0 } else { -1.0 };
+                if lean.abs() < 1.0 - 1e-9 {
+                    continue;
+                }
+                let mut range = [[f64::MAX, f64::MIN]; 3];
+                let edges = f.loops.iter().filter_map(|l| match l {
+                    Loop::Edges(edges) => Some(edges),
+                    _ => None,
+                });
+                for e in edges.flatten() {
+                    for p in [s.edges[e.0].start, s.edges[e.0].end] {
+                        let v = sub(s.points[p], self.origin);
+                        for (r, way) in range.iter_mut().zip([self.x, self.y, self.normal]) {
+                            *r = [r[0].min(dot(v, way)), r[1].max(dot(v, way))];
+                        }
+                    }
+                }
+                out.push((lean > 0.0, range));
+            }
+        }
+        out
+    }
+
+    /// What goes of the plates and other bends beside this one, as the solid stored after it
+    /// shows it.
+    pub fn reliefs(&self, before: &[Solid], after: &[Solid]) -> Vec<Pulled> {
+        let mut found = self.slots(before, after);
+        found.extend(self.strips(before, after));
+        found
+    }
+
+    /// The slots at the ends of a bend narrower than its plate: the wall each leaves on the
+    /// plate, up to the bend.
+    fn slots(&self, before: &[Solid], after: &[Solid]) -> Vec<Pulled> {
+        let old = self.faces(before, self.normal);
+        // from the bend's axis to the nearest place of the wall
+        let gap = |r: [f64; 2]| r[0].max(-r[1]).max(0.0);
+        let mut found = Vec::new();
+        for (up, [x, y, z]) in self.faces(after, self.normal) {
+            let wide = if up { -z[0] } else { z[0] - self.length };
+            let near = |a: [f64; 2], b: [f64; 2]| a[0] < b[1] - NEAR && b[0] < a[1] - NEAR;
+            let was = |o: &(bool, [[f64; 2]; 3])| {
+                o.0 == up && (o.1[2][0] - z[0]).abs() < NEAR && near(o.1[0], x) && near(o.1[1], y)
+            };
+            if wide > NEAR
+                && wide < self.outer
+                && gap(x).hypot(gap(y)) < self.outer + NEAR
+                && !old.iter().any(was)
+            {
+                let along = if up { [z[0], 0.0] } else { [self.length, z[0]] };
+                found.push((rectangle(x, y), along));
+            }
+        }
+        found
+    }
+
+    /// What goes of another bend beside an S, over the whole run of it. The solid stored after
+    /// the bend shows it by the flat wall left where that other bend starts.
+    fn strips(&self, before: &[Solid], after: &[Solid]) -> Vec<Pulled> {
+        let Some([run, [low, high]]) = self.run else {
+            return Vec::new();
+        };
+        let near = |a: f64, b: f64| (a - b).abs() < NEAR;
+        let old = self.faces(before, self.x);
+        let mut found = Vec::new();
+        for (up, [x, y, z]) in self.faces(after, self.x) {
+            let below = z[1] < NEAR;
+            let beside = below || z[0] > self.length - NEAR;
+            let was = |(_, [ox, oy, _]): &(bool, [[f64; 2]; 3])| {
+                near(ox[0], x[0]) && oy[0] < y[1] - NEAR && oy[1] > y[0] + NEAR
+            };
+            let to = if up { high } else { low };
+            if !near(y[0], run[0])
+                || !near(y[1], run[1])
+                || !beside
+                || near(to, x[0])
+                || (to > x[0]) != up
+                || old.iter().any(was)
+            {
+                continue;
+            }
+            let along = if below { [z[0], 0.0] } else { [self.length, z[1]] };
+            found.push((rectangle([x[0], to], run), along));
+        }
+        found
+    }
+}
+
+fn rectangle(x: [f64; 2], y: [f64; 2]) -> (Vec<Item>, V2) {
+    let c = [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]];
+    (polygon(&c), mul2(add2(c[0], c[2]), 0.5))
 }
 
 /// The ends of the plates of the thickness `thick` that run across the plane square to them
@@ -141,7 +252,7 @@ fn drawn_past(drawn: &Drawn, centre: V3, end: &End, way: V3, thick: f64) -> Opti
     let cuts = drawn.walls.iter().filter_map(|[low, high]| {
         let ((a, low), (b, high)) = (run(low)?, run(high)?);
         let through = low.min(high) < inner + NEAR && low.max(high) > inner + thick - NEAR;
-        (through && (a - b).abs() < NEAR && a > NEAR).then_some(a)
+        (through && (a - b).abs() < NEAR && a > -NEAR).then_some(a.max(0.0))
     });
     cuts.chain([ends[beyond]]).min_by(f64::total_cmp)
 }
@@ -298,6 +409,8 @@ pub fn joint(
         past: past_items,
         corner: (corner_only && tip < 10.0 * outer).then(|| (polygon(&corners), inside)),
         corner_box,
+        run: None,
+        outer,
     })
 }
 
@@ -425,6 +538,8 @@ fn offset(
         past,
         corner: None,
         corner_box: [[0.0; 3]; 2],
+        run: Some([[0.0, far], [outer.min(d[0] - outer), outer.max(d[0] - outer)]]),
+        outer,
     })
 }
 
@@ -455,7 +570,7 @@ fn line(id: &str, a: V2, b: V2) -> Item {
     }
 }
 
-fn polygon(corners: &[V2]) -> Vec<Item> {
+pub(crate) fn polygon(corners: &[V2]) -> Vec<Item> {
     let next = corners.iter().cycle().skip(1);
     let sides = corners.iter().zip(next).enumerate();
     sides
@@ -466,7 +581,7 @@ fn polygon(corners: &[V2]) -> Vec<Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::brep::Edge;
+    use crate::brep::{Edge, Face};
 
     /// A box of straight edges.
     fn block(lo: V3, hi: V3) -> Solid {
@@ -490,6 +605,26 @@ mod tests {
                     direction,
                 });
             }
+        }
+        // the two sides square to x
+        for (far, normal) in [(0, [-1.0, 0.0, 0.0]), (1, [1.0, 0.0, 0.0])] {
+            let edges = (0..s.edges.len())
+                .filter(|&e| s.edges[e].start & 1 == far && s.edges[e].end & 1 == far)
+                .map(|e| (e, true))
+                .collect();
+            s.faces.push(Face {
+                surface: s.surfaces.len(),
+                forward: true,
+                loops: vec![Loop::Edges(edges)],
+                blends: Vec::new(),
+                made: Vec::new(),
+                matched: Vec::new(),
+            });
+            s.surfaces.push(Surface::Plane {
+                origin: s.points[far],
+                normal,
+                u: [0.0, 1.0, 0.0],
+            });
         }
         s
     }
@@ -577,5 +712,24 @@ mod tests {
         assert!((j.length - 4.0).abs() < 1e-9);
         let along = [j.origin[0], j.origin[0] + j.normal[0] * j.length];
         assert!((along[0].min(along[1]) - 4.8).abs() < 1e-9);
+    }
+
+    /// `Bend3` of `Sheet Metal Reference.ipt` leaves a wall 0.01 mm past its end, along what
+    /// stays of the plate.
+    #[test]
+    fn a_slot_beside_the_bend_is_read_from_its_new_wall() {
+        let stored = [
+            block([4.8, -9.0, 0.0], [8.8, 2.0, 1.0]),
+            block([4.0, 3.0, 2.0], [8.8, 4.0, 7.0]),
+        ];
+        let j = joint(&stored, &Drawn::default(), ARC, 1.0, 1.0).unwrap();
+        // the wall 0.01 mm beside the bend's lower end, then one farther from it than the slot
+        let slot = [block([4.0, 3.0, 2.0], [4.79, 4.0, 7.0])];
+        let found = j.reliefs(&stored, &slot);
+        assert_eq!(found.len(), 1);
+        assert!((found[0].1[1] - found[0].1[0]).abs() - 0.01 < 1e-9);
+        assert!(j.reliefs(&stored, &stored).is_empty());
+        let far = [block([4.0, 13.0, 12.0], [4.79, 14.0, 17.0])];
+        assert!(j.reliefs(&stored, &far).is_empty());
     }
 }

@@ -1224,6 +1224,11 @@ is a sheet from the start. Its Bend and Corner are part of it (`feature-aside`).
 - What follows on the sheet has the limits of a flange, and the part then keeps its exact solid:
   SolidCraft (0.72.1) refuses a chamfer on an edge across the thickness (`reference frame 01.01.ipt`).
 
+**Sheet metal flange that is not turned** (start, measure and angle 0) → a cut of the sheet's end
+back to where the later bend starts (`NAME_trim`), read from the stored solid after the step, and a
+join (`NAME`) of its outline by `Thickness`: it follows neither its height nor its edge
+(`flange-as-extrude`, degraded). SolidCraft's flange has no angle of 0.
+
 **Sheet metal bend that joins two plates** (FORMAT.md, the same name) → hidden sketches across the
 bend, each pulled over its width: cuts (`NAME_trim1`, ...) of what the plates have past the bend's
 start, then a join (`NAME`) of the ring between the two radii with what a plate lacks to reach it.
@@ -1239,8 +1244,11 @@ start, then a join (`NAME`) of the ring between the two radii with what a plate 
   the note's centre belongs to and the nearest end of the other plate that faces the other way.
 - The bend is as wide as what both plates share. The slanted side of a bend between two widths is
   a spline surface SolidCraft has no command for: it is left straight, and the comparison decides.
-- Not carried over (`feature-error`): an earlier feature lost; ends not found. Reliefs are not
-  made: the comparison refuses such a part.
+- What the bend takes away beside it (FORMAT.md) is read from the flat walls that are new in the stored
+  solid after the bend, and cut (`NAME_trim...`): a slot beyond an end of the bend, no wider than
+  its outer radius; the strip of another bend beside an S, over the whole run of the S.
+- Not carried over (`feature-error`): an earlier feature lost; ends not found. A relief of another
+  form is not made: the comparison refuses such a part.
 - `Motherboard Support.ipt` stops at `Cut2`, across the bends: SolidCraft does not unfold a sheet made
   by `sheet.flange` that a plain extrude was joined to; with its first plate as an extrude too,
   `sheet.recognize` refuses it ("a flange on a flange in a hole runs 1.015 mm past the hole's edge").
