@@ -859,6 +859,8 @@ const BAND_SAMPLES: usize = 64;
 /// ([`crate::step::UNCERTAINTY_MOST`]).
 const BAND_REACH: f64 = 0.1;
 
+/// How far (mm) the vertices of a face without area lie at most from one line.
+const ON_LINE: f64 = 1e-6;
 /// Of how many knot spans of a spline edge points are taken to measure how far it lies off a
 /// face given by numbers ([`Reader::edge_span_points`]).
 const SPANS_MOST: usize = 32;
@@ -5802,12 +5804,74 @@ fn reader_of(stream: Stream<'_>, other_bodies: usize) -> Reader<'_> {
     }
 }
 
+/// Whether a face has no area: straight edges bound it, all on one line.
+fn on_a_line(solid: &Solid, face: &Face) -> bool {
+    let mut points: Vec<V3> = Vec::new();
+    for l in &face.loops {
+        let Loop::Edges(uses) = l else { return false };
+        for &(e, _) in uses {
+            let edge = &solid.edges[e];
+            if !matches!(solid.curves[edge.curve], Curve::Line { .. }) {
+                return false;
+            }
+            points.extend([edge.start, edge.end].map(|v| solid.points[v]));
+        }
+    }
+    let Some(&from) = points.first() else {
+        return false;
+    };
+    let size = |v: V3| dot(v, v).sqrt();
+    let far = points
+        .iter()
+        .map(|p| sub(*p, from))
+        .fold([0.0; 3], |a, b| if size(b) > size(a) { b } else { a });
+    let along = mul(far, 1.0 / size(far).max(f64::MIN_POSITIVE));
+    points
+        .iter()
+        .all(|p| size(crate::geom::cross(sub(*p, from), along)) <= ON_LINE)
+}
+
+/// Takes out the solids whose every face is without area: they hold nothing
+/// (docs/inventor/FORMAT.md "Bodies without extent"). A model of nothing else keeps them.
+fn without_empty(solid: &mut Solid) {
+    let empty: Vec<bool> = solid
+        .solids
+        .iter()
+        .zip(&solid.voids)
+        .map(|(outer, voids)| {
+            voids.is_empty() && outer.iter().all(|&f| on_a_line(solid, &solid.faces[f]))
+        })
+        .collect();
+    if !empty.contains(&true) || !empty.contains(&false) {
+        return;
+    }
+    let gone: HashSet<usize> = (solid.solids.iter().zip(&empty))
+        .filter(|(_, &e)| e)
+        .flat_map(|(faces, _)| faces.iter().copied())
+        .collect();
+    let mut place = Vec::with_capacity(solid.faces.len());
+    let mut kept = 0;
+    for f in 0..solid.faces.len() {
+        place.push(kept);
+        kept += usize::from(!gone.contains(&f));
+    }
+    let mut keep = empty.iter().map(|e| !e);
+    solid.solids.retain(|_| keep.next().unwrap_or(true));
+    let mut keep = empty.iter().map(|e| !e);
+    solid.voids.retain(|_| keep.next().unwrap_or(true));
+    let mut f = 0..;
+    solid.faces.retain(|_| f.next().is_some_and(|f| !gone.contains(&f)));
+    let shells = solid.solids.iter_mut().chain(solid.voids.iter_mut().flatten());
+    shells.flatten().for_each(|f| *f = place[*f]);
+}
+
 /// The bodies at the record numbers `bodies` as the model.
 fn model(stream: Stream<'_>, bodies: &[usize], other_bodies: usize) -> Result<Solid, Blocked> {
     let mut reader = reader_of(stream, other_bodies);
     for &b in bodies {
         reader.body(b);
     }
+    without_empty(&mut reader.out);
     reader.bands();
     if !reader.reasons.is_empty() {
         return Err(Blocked {
@@ -9390,5 +9454,29 @@ mod effect_tests {
             .iter()
             .filter(|(k, _)| shared(k))
             .all(|(k, runs)| of.get(k) == Some(runs)));
+    }
+
+    /// Two faces between a straight edge and the same edge back hold nothing: that solid goes,
+    /// the block after it stays, its faces renumbered.
+    #[test]
+    fn a_solid_whose_faces_have_no_area_is_left_out() {
+        let block = flat(&corners(30.0, 20.0, 10.0), &SIDES.each_ref().map(|s| (s.0, &s.1[..])));
+        let mut both = block.clone();
+        let face = |s: &Solid| Face {
+            loops: vec![Loop::Edges(vec![(0, true), (0, false)])],
+            ..s.faces[0].clone()
+        };
+        both.faces.splice(0..0, [face(&block), face(&block)]);
+        both.solids = vec![vec![0, 1], (2..both.faces.len()).collect()];
+        both.voids = vec![Vec::new(); 2];
+        let mut cleaned = both.clone();
+        without_empty(&mut cleaned);
+        assert!(same_records(&cleaned, &block));
+        // a model of nothing else is left for the caller to refuse
+        both.solids.pop();
+        both.voids.pop();
+        both.faces.truncate(2);
+        without_empty(&mut both);
+        assert_eq!(both.solids.len(), 1);
     }
 }
