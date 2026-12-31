@@ -16,6 +16,8 @@ pub const CIRCLE: &str = "ce52df3b";
 /// An ellipse or a piece of one, a spline through fit points, any other curve as a spline.
 pub const ELLIPSE: &str = "4507d460";
 pub const FIT_SPLINE: &str = "f9372fd4";
+/// Ties a spline (`FIT_SPLINE`) to one of its own fit points or handles.
+pub const SPLINE_PART: &str = "7c6d149e";
 pub const CURVE: &str = "317b7346";
 pub const OFFSET_CURVE: &str = "3e55d947";
 pub const SKETCH: &str = "90874d11";
@@ -788,6 +790,10 @@ pub enum Body {
         items: Vec<u32>,
     },
     SketchPattern(SketchPattern),
+    /// The spline that has the fit point or handle a `SPLINE_PART` names.
+    SplinePart {
+        spline: u32,
+    },
     /// What a link of a sketch pattern (its pattern) or the angle dimension of one (the
     /// parameter) belongs to.
     SketchPatternPart {
@@ -2052,6 +2058,9 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 items: vec![r.reference()?, r.reference()?],
             }
         }
+        SPLINE_PART => Body::SplinePart {
+            spline: r.at_end(8)?.reference()?,
+        },
         SKETCH_PATTERN_LINK => Body::SketchPatternPart {
             of: r.at_end(4)?.reference()?,
         },

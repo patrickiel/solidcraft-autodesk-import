@@ -223,7 +223,8 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
      point then is `p<n>` (every point given by coordinates takes the next `p<n>`). For a
      spline through fit points: loss `sketch-entity` (degraded), since its fit points and
      their handles are not kept, only the curve (SolidCraft's fit-point spline would be
-     another curve between the points).
+     another curve between the points). The ties of the spline to those points (`7c6d149e`)
+     are part of that loss and not named again.
    - a curve of the store of sketch curves (a curve from a formula, a projected edge): the
      store's spline, seen along the sketch's normal (its points are in the part's space),
      under the same rules. Its ends are put on the node's two end points, which lie on it

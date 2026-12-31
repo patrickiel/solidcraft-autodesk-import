@@ -3561,6 +3561,11 @@ impl<'a> Converter<'a> {
             if texts && [n::TEXT_POINT, n::TEXT_FRAME].contains(&t) {
                 continue;
             }
+            // the note of the spline says already that its fit points and handles are not kept
+            if matches!(m.get(e).map(|r| &r.body), Some(Body::SplinePart { spline }) if m.type_of(*spline) == Some(n::FIT_SPLINE))
+            {
+                continue;
+            }
             if matches!(m.get(e).map(|r| &r.body), Some(Body::SketchPatternPart { of }) if patterns.said.contains(of))
                 || patterns.said.contains(&e)
             {

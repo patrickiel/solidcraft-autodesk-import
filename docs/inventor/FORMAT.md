@@ -290,8 +290,14 @@ name a line only.
 
 Not decoded: `5d8c859d` (4 points, 3 lines) and `7a98ad0e` (4 lines, 4 points) tie a whole
 figure; `b4964e90` and `a789eeb0` name an ellipse and carry a parameter in their header (its two
-sizes, by their look); `7c6d149e` names a spline `f9372fd4` and a point (400 of them in
-`5P.00.01.01-IB-VTP-Body.ipt`).
+sizes, by their look).
+
+`7c6d149e` is no constraint of its own: its last two references are a spline `f9372fd4` and one of
+that spline's own `points` (53,393 of the 53,771 in 319 parts) or a node `a644e76a` (365); in the
+13 others, all in `piston.ipt`, the spline itself is not read. `a644e76a` is by its look a handle
+of the spline: header B, `sketch`, a list of three points (its two ends and the fit point it is
+at: `Channel - Bumper.ipt` #97: 95, 96, 43), then an empty list and numbers that are not
+decoded; the spline names its handles in the two fields behind its `points`.
 
 #### Patterns in a sketch
 
