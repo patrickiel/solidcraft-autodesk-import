@@ -882,22 +882,7 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 params.insert("name".into(), json!(s.name));
                 out.push(command("solid.shell", Value::Object(params)));
             }
-            Step::Chamfer(c) => {
-                let mut params = Map::new();
-                params.insert("edges".into(), json!(c.edges));
-                params.insert("distance".into(), json!(c.distance));
-                if let Some(d) = &c.distance2 {
-                    params.insert("distance2".into(), json!(d));
-                }
-                if let Some(a) = &c.angle {
-                    params.insert("angle".into(), json!(a));
-                }
-                if c.flip {
-                    params.insert("flip".into(), json!(true));
-                }
-                params.insert("name".into(), json!(c.name));
-                out.push(command("solid.chamfer", Value::Object(params)));
-            }
+            Step::Chamfer(c) => out.push(chamfer(c)),
             Step::Mirror(m) => {
                 let plane = match &m.plane {
                     MirrorPlane::Origin(name) => json!(name),
@@ -1068,6 +1053,24 @@ fn work_commands(part: &Part, name: &str) -> Vec<Value> {
         out.push(command("browser.visibility", json!({ "visible": false, "items": hidden })));
     }
     out
+}
+
+/// The command that makes the chamfer.
+pub fn chamfer(c: &Chamfer) -> Value {
+    let mut params = Map::new();
+    params.insert("edges".into(), json!(c.edges));
+    params.insert("distance".into(), json!(c.distance));
+    if let Some(d) = &c.distance2 {
+        params.insert("distance2".into(), json!(d));
+    }
+    if let Some(a) = &c.angle {
+        params.insert("angle".into(), json!(a));
+    }
+    if c.flip {
+        params.insert("flip".into(), json!(true));
+    }
+    params.insert("name".into(), json!(c.name));
+    command("solid.chamfer", Value::Object(params))
 }
 
 #[cfg(test)]
@@ -1531,6 +1534,7 @@ mod tests {
             distance2: None,
             angle: None,
             flip: false,
+            unsure: None,
         };
         part.steps.push(Step::Chamfer(chamfer.clone()));
         let last = super::write(&part, "p").pop().unwrap();

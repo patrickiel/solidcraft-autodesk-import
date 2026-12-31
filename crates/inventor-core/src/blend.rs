@@ -6,6 +6,7 @@
 //! module works out a point there. Lengths are mm.
 
 use std::collections::HashMap;
+use std::f64::consts::PI;
 
 use crate::brep::{distance_from_curve, Curve, Face, Loop, Solid, Surface};
 use crate::geom::{add, cross, dot, mul, sub, unit, V3};
@@ -498,6 +499,8 @@ pub struct Cut {
     pub lead: Option<(f64, f64)>,
     /// The edge went all the way round: the cut meets each of the two faces in a closed edge.
     pub whole: bool,
+    /// Points of the cut's own face, where it meets the first of the two faces and the second.
+    pub touches: [V3; 6],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -598,6 +601,57 @@ pub fn edge_at(solid: &Solid, at: V3) -> Option<Between> {
         lead,
         whole: e.start == e.end,
     })
+}
+
+/// What a chamfer measures from the first face it is given: the distance on it and either the
+/// distance on the second or the angle between the first and the cut.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Second {
+    Distance(f64),
+    Angle(f64),
+}
+
+/// Points where a chamfer of the edge `cut` of `solid`, which the material fills less than half
+/// way round, meets its first face and its second, as [`Cut::touches`]: the steps `distance`
+/// and `second` square to the edge. `None` where a face is not straight that way.
+pub fn touches(solid: &Solid, cut: &Between, distance: f64, second: Second) -> Option<[V3; 6]> {
+    let edge = (0..solid.edges.len()).find(|&e| {
+        let middle = solid.inner.get(e).map(|m| m[1]);
+        middle.is_some_and(|m| length(sub(m, cut.at)) <= 1e-9)
+    })?;
+    let mut out = [[0.0; 3]; 6];
+    for (i, &p) in solid.inner[edge].iter().enumerate() {
+        let n = [
+            outward(solid, cut.faces[0], p)?,
+            outward(solid, cut.faces[1], p)?,
+        ];
+        let turn = dot(n[0], n[1]).clamp(-1.0, 1.0);
+        // into each face, away from the other one's outside
+        let into = |a: V3, b: V3| unit(sub(mul(a, turn), b));
+        let other = match second {
+            Second::Distance(d) => d,
+            Second::Angle(a) => {
+                // the triangle of the cut: the corner at the edge, the angle at the first face
+                let corner = PI - turn.acos();
+                let last = PI - corner - a;
+                if last <= 1e-6 {
+                    return None;
+                }
+                distance * a.sin() / last.sin()
+            }
+        };
+        let steps = [(into(n[0], n[1])?, distance), (into(n[1], n[0])?, other)];
+        for (side, (way, step)) in steps.into_iter().enumerate() {
+            let to = add(p, mul(way, step));
+            let surface = &solid.surfaces[solid.faces[cut.faces[side]].surface];
+            let (foot, _) = nearest(surface, to)?;
+            if length(sub(foot, to)) > 1e-7 {
+                return None;
+            }
+            out[3 * side + i] = to;
+        }
+    }
+    Some(out)
 }
 
 /// The middles of the other pieces of the edge of `before` whose middle is `at` that are gone
@@ -878,6 +932,9 @@ pub fn cut_edge(solid: &Solid, feature: u32, key: u32) -> Result<Vec<Cut>, Strin
                     at,
                     faces: [side(first, d1, a1), side(second, d2, a2)],
                     lead,
+                    touches: std::array::from_fn(|i| {
+                        solid.inner[if i < 3 { first } else { second }.edge][i % 3]
+                    }),
                     whole: [first, second].iter().all(|b| {
                         let e = &solid.edges[b.edge];
                         e.start == e.end
@@ -1013,6 +1070,36 @@ mod tests {
         assert_eq!(found.whole, solid.edges[e].start == solid.edges[e].end);
         assert_eq!(found.turned().turned(), found);
         assert!(edge_at(&solid, [1e6, 0.0, 0.0]).is_none());
+    }
+
+    /// seitenteil.ipt: a chamfer meets the two faces of an edge at its distances from it, on them.
+    #[test]
+    fn where_a_chamfer_meets_the_faces() {
+        let solid = fixture("seitenteil.ipt");
+        let mut looked = 0;
+        for e in 0..solid.edges.len() {
+            let Some(edge) = edge_at(&solid, solid.inner[e][1]) else {
+                continue;
+            };
+            let Some(points) = touches(&solid, &edge, 0.5, Second::Distance(0.2)) else {
+                continue;
+            };
+            looked += 1;
+            for (i, &p) in points.iter().enumerate() {
+                let from = length(sub(p, solid.inner[e][i % 3]));
+                assert!((from - [0.5, 0.2][i / 3]).abs() < 1e-9);
+                let surface = &solid.surfaces[solid.faces[edge.faces[i / 3]].surface];
+                assert!(length(sub(nearest(surface, p).unwrap().0, p)) < 1e-7);
+            }
+            // the same cut by its angle, where the faces are square to each other
+            let n = edge.faces.map(|f| outward(&solid, f, edge.at).unwrap());
+            if dot(n[0], n[1]).abs() < 1e-9 {
+                let angle = Second::Angle((0.2f64 / 0.5).atan());
+                let same = touches(&solid, &edge, 0.5, angle).unwrap();
+                assert!((0..6).all(|i| length(sub(same[i], points[i])) < 1e-9));
+            }
+        }
+        assert!(looked > 0);
     }
 
     /// bar.ipt: no edge has a further piece while the body stays as it is; with another

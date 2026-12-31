@@ -130,6 +130,7 @@ impl Loss {
             "sketch-refused" => "Sketch refused by SolidCraft",
             "feature-refused" => "Feature refused by SolidCraft",
             "fillet-way" => "Fillet asked of SolidCraft another way",
+            "chamfer-side" => "Chamfer turned as SolidCraft was seen to cut it",
             "feature-kind" => "Feature kind not carried over",
             "body-import" => "Body brought in whole, without its source",
             "profile-sliver" => "Thin region left out of a profile",
@@ -327,7 +328,53 @@ pub struct Import {
     pub step: String,
 }
 
+impl Chamfer {
+    /// Gives the first distance to the other face when the side is unsure: with `flip`, then
+    /// with the two sizes in each other's place, since `flip` changes nothing where both faces
+    /// stand upright (for an angle as it is between faces square to each other). Whether there
+    /// was another way to give.
+    pub fn turn(&mut self) -> bool {
+        let Some(unsure) = &mut self.unsure else {
+            return false;
+        };
+        unsure.turns += 1;
+        match (unsure.turns, &mut self.distance2, &mut self.angle) {
+            (1, _, _) => self.flip = !self.flip,
+            (2, Some(second), _) => std::mem::swap(&mut self.distance, second),
+            (2, None, Some(angle)) => {
+                self.distance = format!("({}) * tan({angle})", self.distance);
+                *angle = format!("90 deg - ({angle})");
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
 impl Part {
+    /// SolidCraft cuts the chamfer step at `at` as the file has it: nothing is unsure of it
+    /// any more. Gives the loss that no longer holds and the one in its place.
+    pub fn settle(&mut self, at: usize) -> Option<(Loss, Loss)> {
+        let Some(Step::Chamfer(c)) = self.steps.get_mut(at) else {
+            return None;
+        };
+        let gone = c.unsure.take()?.loss;
+        let said = Loss {
+            severity: "degraded",
+            subject: gone.subject.clone(),
+            message: format!(
+                "which face of the edge has the first distance of {} was found by looking at what SolidCraft cuts: both faces look upwards alike where it compares them, so a change of the features before it can turn the cut the other way round",
+                c.name
+            ),
+            code: "chamfer-side",
+        };
+        if let Some(i) = self.losses.iter().position(|l| *l == gone) {
+            self.losses.remove(i);
+        }
+        self.losses.push(said.clone());
+        Some((gone, said))
+    }
+
     /// Drops SolidCraft's names of the walls: they hold the ids of the steps before them.
     pub fn forget_walls(&mut self) {
         for step in &mut self.steps {
@@ -1314,6 +1361,51 @@ pub struct Chamfer {
     pub angle: Option<String>,
     /// The first face is the one of the two that looks upwards less.
     pub flip: bool,
+    /// Which face SolidCraft takes first is not known: `flip` is a guess until the face it
+    /// cuts was looked at.
+    pub unsure: Option<Unsure>,
+}
+
+/// What tells whether a [`Chamfer`] of one edge has its first distance on the right face
+/// (MAPPING.md "Asked which way round").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unsure {
+    /// Points on the cut the file stores, where it meets the two faces beside it.
+    pub touches: [V3; 6],
+    /// The loss that holds until SolidCraft was asked.
+    pub loss: Loss,
+    /// How many other ways [`Chamfer::turn`] gave already.
+    pub turns: u8,
+}
+
+impl Unsure {
+    /// Whether the cut the file stores is one of `faces`, as `model.faces` gives them: a flat
+    /// face or a cone through all its points.
+    pub fn stands(&self, faces: &[(String, Vec<serde_json::Value>)]) -> bool {
+        let v3 = |v: &serde_json::Value| -> Option<V3> {
+            Some([v.get(0)?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?])
+        };
+        let dot = |a: V3, b: V3| -> f64 { (0..3).map(|i| a[i] * b[i]).sum() };
+        let from = |p: V3, o: V3| -> V3 { std::array::from_fn(|i| p[i] - o[i]) };
+        // how far `p` is from the face's surface
+        let off = |face: &serde_json::Value, p: V3| -> Option<f64> {
+            if let Some(normal) = v3(&face["plane_normal"]) {
+                return Some(dot(from(p, v3(&face["point"])?), normal).abs());
+            }
+            let cone = &face["cone"];
+            let (apex, axis) = (v3(&cone["apex"])?, v3(&cone["axis"])?);
+            let half = cone["half_angle_deg"].as_f64()?.to_radians();
+            let d = from(p, apex);
+            let along = dot(d, axis);
+            let out = (dot(d, d) - along * along).max(0.0).sqrt();
+            Some((out * half.cos() - along.abs() * half.sin()).abs())
+        };
+        faces.iter().flat_map(|(_, faces)| faces).any(|face| {
+            self.touches
+                .iter()
+                .all(|&p| off(face, p).is_some_and(|d| d < 1e-5))
+        })
+    }
 }
 
 /// The shape of a hole at its start.
