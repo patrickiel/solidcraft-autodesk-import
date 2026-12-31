@@ -5284,6 +5284,28 @@ impl<'a> Converter<'a> {
         (far > 1e-6).then_some(side * far)
     }
 
+    /// The bodies just before and just after the feature at `number`, which has no step of its
+    /// own in the stored solid's history: as the step of the feature before it left them, and
+    /// as the step of the next one (at the end the stored solid) found them. Features between
+    /// that have no step either are part of the change.
+    fn between(&self, number: u32) -> Option<(Vec<Solid>, Vec<Solid>)> {
+        let (history, listed) = self.history();
+        let order: Vec<u32> = history[..listed].iter().map(Entry::number).collect();
+        let place = order.iter().position(|&n| n == number)?;
+        let step = |n: &u32| (self.around)(self.m.get(*n)?.index?).ok();
+        let earlier = order[..place].iter().rev().find_map(step)?;
+        let later = order[place + 1..].iter().find_map(step);
+        if !earlier.left_out.is_empty() {
+            return None;
+        }
+        let after = match later {
+            Some(around) if around.left_out.is_empty() => around.before,
+            Some(_) => return None,
+            None => vec![self.solid?.clone()],
+        };
+        Some((earlier.after, after))
+    }
+
     /// Where the extrude `number` ends when it left no face of its own, so that the stored
     /// solid's history names no step for it (a join that fills a hole flush, a cut that takes a
     /// lid away): how far along the normal of `frame`, on the side `towards`, the material goes
@@ -5295,20 +5317,8 @@ impl<'a> Converter<'a> {
         if self.around_of(index).is_ok() || b.sign == 0 {
             return None;
         }
-        let (history, listed) = self.history();
-        let order: Vec<u32> = history[..listed].iter().map(Entry::number).collect();
-        let place = order.iter().position(|&n| n == number)?;
-        let step = |n: &u32| (self.around)(self.m.get(*n)?.index?).ok();
-        let earlier = order[..place].iter().rev().find_map(step)?;
-        let later = order[place + 1..].iter().find_map(step);
-        if !earlier.left_out.is_empty() || later.as_ref().is_some_and(|a| !a.left_out.is_empty()) {
-            return None;
-        }
-        let had = Bodies::of(&earlier.after);
-        let has = match &later {
-            Some(around) => Bodies::of(&around.before),
-            None => Bodies::of(std::slice::from_ref(self.solid?)),
-        };
+        let (had, has) = self.between(number)?;
+        let (had, has) = (Bodies::of(&had), Bodies::of(&has));
         let side = f64::from(b.sign.signum());
         let along = geom::mul(frame.normal, side);
         // the highest and the lowest end, and up to where a plane behind the ends changes nothing
@@ -7207,10 +7217,16 @@ impl<'a> Converter<'a> {
                 for (step, _) in &steps {
                     self.out.bodies.entry(step.clone()).or_default().works_on = names.clone();
                 }
-                // a join of several bodies leaves one of them; which name it keeps is not known
-                if named.len() > 1 {
+                // a join that makes one body of several leaves it the name of the first it names
+                // here, whichever of them a later feature names; a cut leaves each its own
+                if named.len() > 1 && !steps.iter().all(|(_, o)| *o == Operation::Cut) {
+                    let one = joins && self.made_one(number, named.len());
                     for b in &named {
-                        self.body_names.remove(b);
+                        if one {
+                            self.body_names.insert(*b, names[0].clone());
+                        } else {
+                            self.body_names.remove(b);
+                        }
                     }
                 } else {
                     self.worked_on.extend(named.iter().map(|&b| (b, number)));
@@ -7265,6 +7281,18 @@ impl<'a> Converter<'a> {
         Some(pieces)
     }
 
+    /// Whether the step of the join at `number` made one body in one piece of `n` bodies, as
+    /// the stored solid's history shows.
+    fn made_one(&self, number: u32, n: usize) -> bool {
+        let Some(index) = self.m.get(number).and_then(|r| r.index) else {
+            return false;
+        };
+        let pieces = |solids: &[Solid]| solids.iter().map(|s| s.solids.len()).sum::<usize>();
+        (self.around)(index).is_ok_and(|a| {
+            a.left_out.is_empty() && pieces(&a.after) + n == pieces(&a.before) + 1
+        })
+    }
+
     /// The names of `bodies` here; none when one of them has none that stands for all of it.
     fn names_known(&mut self, bodies: &[u32]) -> Option<Vec<String>> {
         // a cut that divided a body, or a join or copy whose piece did not touch it, left it in
@@ -7287,7 +7315,8 @@ impl<'a> Converter<'a> {
     /// and the copies of the limited steps leave it alone (`Lifting frame.ipt` `Mirror1`: two
     /// bodies where the file has one). Those steps then work on every body they reach, as
     /// without the names, which is said (`feature-bodies`).
-    fn copies_named(&mut self, name: &str, sources: &[String]) {
+    fn copies_named(&mut self, number: u32, name: &str, sources: &[String]) {
+        let elsewhere = self.copied_elsewhere(number, sources);
         let new = |s: &Step| match s {
             Step::Extrude(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Revolve(x) => sources.contains(&x.name) && x.operation == Operation::New,
@@ -7297,7 +7326,7 @@ impl<'a> Converter<'a> {
             Step::Contour(x) => sources.contains(&x.name),
             _ => false,
         };
-        if !self.out.steps.iter().any(new) {
+        if !self.out.steps.iter().any(new) && !elsewhere {
             return;
         }
         for source in sources {
@@ -7313,12 +7342,49 @@ impl<'a> Converter<'a> {
                 source,
                 format!(
                     "{source} works in the part on some of the bodies alone; that is not carried \
-                     over because {name} copies it together with a new body: it works on every \
-                     body it reaches"
+                     over because {name} copies it {}: it works on every body it reaches",
+                    if elsewhere {
+                        "onto another body"
+                    } else {
+                        "together with a new body"
+                    }
                 ),
                 "feature-bodies",
             );
         }
+    }
+
+    /// Whether the mirror or pattern at `number` changed only bodies that none of its
+    /// `sources` changed, as the steps of the stored solid's history show.
+    fn copied_elsewhere(&self, number: u32, sources: &[String]) -> bool {
+        let mut limited = self
+            .built
+            .iter()
+            .filter(|(_, b)| sources.contains(&b.name))
+            .filter(|(_, b)| self.out.bodies.get(&b.name).is_some_and(|b| !b.works_on.is_empty()))
+            .peekable();
+        if limited.peek().is_none() {
+            return false;
+        }
+        let changed = |number: u32| -> Option<(usize, HashSet<usize>)> {
+            let (before, after) = match (self.around)(self.m.get(number)?.index?) {
+                Ok(a) if a.left_out.is_empty() => (a.before, a.after),
+                Ok(_) => return None,
+                Err(_) => self.between(number)?,
+            };
+            if before.len() != after.len() {
+                return None;
+            }
+            let other = (0..after.len()).filter(|&i| before[i].faces.len() != after[i].faces.len());
+            Some((after.len(), other.collect()))
+        };
+        let Some((n, copies)) = changed(number).filter(|(n, c)| *n > 1 && !c.is_empty()) else {
+            return false;
+        };
+        limited.all(|(source, _)| {
+            changed(*source)
+                .is_some_and(|(m, own)| m == n && !own.is_empty() && own.is_disjoint(&copies))
+        })
     }
 
     /// A mirror or pattern that copies the step making the only body there is so far: in the
@@ -15597,7 +15663,7 @@ impl<'a> Converter<'a> {
         };
         let second = made.next();
         self.copies_join(&sources);
-        self.copies_named(name, &sources);
+        self.copies_named(number, name, &sources);
         self.out.steps.push(Step::Pattern(Pattern {
             name: name.to_string(),
             features: sources,
@@ -16003,7 +16069,7 @@ impl<'a> Converter<'a> {
             self.sources_that_cut(features, &mut sources, name, &copied);
         }
         self.copies_join(&sources);
-        self.copies_named(name, &sources);
+        self.copies_named(number, name, &sources);
         if solids.as_ref().is_some_and(|s| s.join) {
             let joined = self.bodies_named(tail).unwrap_or_default();
             self.worked_on.extend(joined.iter().map(|&b| (b, number)));
@@ -16601,7 +16667,7 @@ impl<'a> Converter<'a> {
             normal: vec3(normal),
         });
         self.copies_join(&sources);
-        self.copies_named(name, &sources);
+        self.copies_named(number, name, &sources);
         let mut built = Built::new(name, Kind::Mirror);
         let named = self.bodies_named(tail).unwrap_or_default();
         match solids {

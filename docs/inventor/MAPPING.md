@@ -1047,8 +1047,7 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   or a corner, are one piece in the file but bodies of their own in SolidCraft:
   `22.10.2025-01.ipt` `Wyciągnięcie proste1`, four regions round a circle, four bodies;
   SolidCraft makes each piece of a new body a body of its own,
-  `NAME`, `NAME (2)`, ..., and refuses a `targets` with a name that does not exist), and no
-  join of several named bodies has taken it since, and no step that worked on it left the
+  `NAME`, `NAME (2)`, ..., and refuses a `targets` with a name that does not exist), and no step that worked on it left the
   bodies in more pieces than it found them (the solids just before and after the step in the
   history kept with the stored solid: a cut that divides the body, a join whose piece does not
   touch it; SolidCraft makes each such piece a body of its own, `NAME (1)`, ..., and a later
@@ -1058,6 +1057,18 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   around a step and costs the plugin work). Where it cannot be read, the step is taken as
   leaving the body in one piece. Else the feature is written without `targets` (it works on
   every body it reaches) with the loss item `feature-bodies` (degraded).
+- A body made in several pieces is named by all of them (`NAME`, `NAME (2)`, ...), as many as
+  the history shows the making step added, while a body in that many pieces is there before
+  the step that names it (`Motor Connector Plug.ipt` `Extrusion6`: six pins).
+- **A join that makes one body of several** leaves it the name of the first one in `targets`
+  (tested with both orders); a later feature that names any of them gets that name. Only when
+  the history shows one piece in the place of all (`GearedStepper_RotBase_B.ipt`
+  `Extrusion2`); else the names are dropped. A cut or hole through several bodies leaves each
+  its name (`Arm - forearm v2.ipt` `Hole4`).
+- A mirror or pattern copies the `targets` of its sources along. When the history shows that
+  the copies changed only bodies the source did not change, the source is written without
+  `targets`, with the loss `feature-bodies` (`Arm - forearm v2.ipt` `Mirror2`: the boss joins
+  `Main`, its image `Manifold`); not in general: `Arm - base v3.ipt` `Mirror1` needs them.
 - A join right after a pattern or mirror, while the features so far name one body only, is
   written without `targets` and without a loss: the copies of a cut can leave the body in loose
   pieces (the teeth of a bevel gear, `22.10.2025-p3 -p3.ipt`), of which the name stands for one.
