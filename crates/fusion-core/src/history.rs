@@ -4704,11 +4704,18 @@ fn name_imported(features: &mut [Feature], design: &Design, object: u64, name: S
 
 /// The loops of the profile the pieces object `pieces` holds.
 fn profile_loops(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<Loop>, Refusal> {
+    let (entries, newest) = profile_entries(design, pieces)?;
+    entry_loops(&entries, newest, sketch)
+}
+
+/// The entries of the pieces object `pieces` and the youngest curve they know.
+#[allow(clippy::type_complexity)]
+fn profile_entries(design: &Design, pieces: u64) -> Result<(Vec<Vec<(bool, Vec<Record>)>>, u64), Refusal> {
     let entries = outlines(design, pieces)
         .ok_or_else(|| refusal("profile-pieces", "", format!("the profile's pieces (object {pieces}) are not read")))?;
     // the ids of a sketch's curves grow with time: the youngest curve the profile knows
     let newest = entries.iter().flatten().flat_map(|l| &l.1).map(|r| r.primary).max().unwrap_or(0);
-    entry_loops(&entries, newest, sketch)
+    Ok((entries, newest))
 }
 
 /// The loops of the entries `entries` of a pieces object whose youngest curve is `newest`.
@@ -4744,9 +4751,16 @@ fn entry_loops(entries: &[Vec<(bool, Vec<Record>)>], newest: u64, sketch: &Sketc
     Ok(loops)
 }
 
-/// One point inside each region of the profile the pieces object `pieces` holds.
+/// One point inside each region of the profile the pieces object `pieces` holds: those of each of
+/// its entries, whose hole can be another one's outline.
 fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Refusal> {
-    region_points(&sketch.curves, &profile_loops(design, pieces, sketch)?)
+    outline_points(&sketch.curves, &profile_outlines(design, pieces, sketch)?)
+}
+
+/// The loops of each entry of the pieces object `pieces`, apart.
+fn profile_outlines(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<Vec<Loop>>, Refusal> {
+    let (entries, newest) = profile_entries(design, pieces)?;
+    entries.iter().filter(|e| !e.is_empty()).map(|e| entry_loops(std::slice::from_ref(e), newest, sketch)).collect()
 }
 
 /// One point inside each region of the sketch `sketch`, drawn on `plane` (origin, x, y), that
@@ -4762,8 +4776,13 @@ fn shown_regions(stored: &[StoredFace], made: &BTreeSet<u64>, plane: [[f64; 3]; 
 
 /// One point inside each region of the loops `loops` in a sketch of the curves `curves`.
 fn region_points(curves: &[Curve], loops: &[Loop]) -> Result<Vec<V2>, Refusal> {
+    outline_points(curves, &[loops.to_vec()])
+}
+
+/// One point inside each region of the outlines `outlines`, each the loops of one.
+fn outline_points(curves: &[Curve], outlines: &[Vec<Loop>]) -> Result<Vec<V2>, Refusal> {
     let shapes: Vec<Shape> = curves.iter().map(|c| shape(&c.piece)).collect();
-    match regions::picks_with_strips(&shapes, loops) {
+    match regions::picks_in_outlines(&shapes, outlines) {
         Ok((points, 0)) if !points.is_empty() => Ok(points.into_iter().map(|p| [num(p[0]), num(p[1])]).collect()),
         Ok(_) => Err(refusal("profile-regions", "", "a region of the profile is too thin to be told from its neighbours".into())),
         Err(why) => Err(refusal("profile-regions", "", format!("the profile's regions are not found: {why}"))),
@@ -4776,13 +4795,11 @@ fn region_points(curves: &[Curve], loops: &[Loop]) -> Result<Vec<V2>, Refusal> {
 fn told_apart(design: &Design, made: &[u64], pieces: u64, sketch: &Sketch, points: &[V2]) -> Option<Vec<u64>> {
     let entries = outlines(design, pieces).filter(|e| e.len() == made.len())?;
     let newest = entries.iter().flatten().flat_map(|l| &l.1).map(|r| r.primary).max()?;
-    let shapes: Vec<Shape> = sketch.curves.iter().map(|c| shape(&c.piece)).collect();
     // the entry each point lies in
     let mut within: Vec<Option<usize>> = vec![None; points.len()];
     for (k, entry) in entries.iter().enumerate() {
         let loops = entry_loops(std::slice::from_ref(entry), newest, sketch).ok()?;
-        for p in regions::picks_with_strips(&shapes, &loops).ok()?.0 {
-            let at = points.iter().position(|q| near(*q, p, 1e-6))?;
+        for (at, _) in points.iter().enumerate().filter(|(_, p)| regions::holds(&loops, **p)) {
             if within[at].replace(k).is_some() {
                 return None;
             }
@@ -12715,6 +12732,26 @@ enum Second {
     Angle(f64),
 }
 
+impl Second {
+    /// 45 degrees: two equal distances, at whatever angle the two faces meet (FORMAT.md "Chamfer").
+    fn even(self) -> bool {
+        matches!(self, Second::Angle(a) if (a - std::f64::consts::FRAC_PI_4).abs() < 1e-9)
+    }
+
+    /// How far along the other face the chamfer with the distance `first` reaches, the two faces
+    /// `between` apart inside the corner. `None`: it never meets that face.
+    fn beside(self, first: f64, between: f64) -> Option<f64> {
+        match self {
+            Second::Distance(d) => Some(d),
+            Second::Angle(_) if self.even() => Some(first),
+            Second::Angle(a) => {
+                let third = std::f64::consts::PI - between - a;
+                (third >= 1e-9).then(|| first * a.sin() / third.sin())
+            }
+        }
+    }
+}
+
 /// The outward unit normal at the point `at` (mm) of a planar, round cylindrical or round
 /// conical face that passes through it.
 fn normal_at(face: &StoredFace, at: [f64; 3]) -> Option<[f64; 3]> {
@@ -12771,17 +12808,8 @@ fn into_faces(n: [[f64; 3]; 2]) -> Option<[[f64; 3]; 2]> {
 fn chamfer_ways(at: [f64; 3], along: [f64; 3], n: [[f64; 3]; 2], first: f64, second: Second, stored: &[&StoredFace]) -> Vec<(usize, bool)> {
     let Some(into) = into_faces(n) else { return Vec::new() };
     let between = dot(into[0], into[1]).clamp(-1.0, 1.0).acos();
+    let Some(other) = second.beside(first, between) else { return Vec::new() };
     let holds = |f: usize, outer: bool| {
-        let other = match second {
-            Second::Distance(d) => d,
-            Second::Angle(a) => {
-                let third = std::f64::consts::PI - between - a;
-                if third < 1e-9 {
-                    return false;
-                }
-                first * a.sin() / third.sin()
-            }
-        };
         let side = if outer { 1.0 } else { -1.0 };
         let a = [0, 1, 2].map(|k| at[k] + side * first * into[f][k]);
         let b = [0, 1, 2].map(|k| at[k] + side * other * into[1 - f][k]);
@@ -12915,15 +12943,22 @@ fn exchange_sizes(distance: &mut String, key: &mut &'static str, size: &mut Stri
     (*key, *size) = ("distance2", std::mem::replace(distance, other));
 }
 
-/// A point on each edge of a chamfer, how it is asked for there, and whether that goes by the
-/// way SolidCraft's edge runs: its two faces are of equal height and the sizes can be exchanged.
-type AskedEdges = Vec<([f64; 3], Asked, bool)>;
+/// A point on an edge of a chamfer and how it is asked for there.
+struct AskedEdge {
+    at: [f64; 3],
+    way: Asked,
+    /// It goes by the way SolidCraft's edge runs: its two faces are of equal height.
+    level: bool,
+    /// It takes the distance on both faces: 45 degrees between faces that are not at right angles,
+    /// where SolidCraft's own angle is another cut.
+    even: bool,
+}
 
 /// How a chamfer with the distance `first` (mm) and `second` is asked for on each of the edges the
 /// object `holder` lists and of those with their middles at `borders`, the edges of its picked
 /// faces, and whether the stored faces show it for all of them; None when it is the same on
 /// either face. The refusal is (what, the sentence's end).
-fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders: &[[f64; 3]], first: f64, second: Second, marked: bool) -> Result<Option<(AskedEdges, bool)>, (&'static str, &'static str)> {
+fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders: &[[f64; 3]], first: f64, second: Second, marked: bool) -> Result<Option<(Vec<AskedEdge>, bool)>, (&'static str, &'static str)> {
     if matches!(second, Second::Distance(d) if (d - first).abs() < 1e-9) {
         return Ok(None);
     }
@@ -12970,10 +13005,10 @@ fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders:
         let along = border_along(stored, at).ok_or(not_found)?.0;
         edges.push((at, along, pair(at, along, None)));
     }
-    let half = std::f64::consts::FRAC_PI_4;
-    let even = matches!(second, Second::Angle(a) if (a - half).abs() < 1e-9);
-    if even && edges.iter().all(|e| e.2.is_some_and(|(n, _)| dot(n[0], n[1]).abs() < 1e-9)) {
-        return Ok(None);
+    let square = |n: &[[f64; 3]; 2]| dot(n[0], n[1]).abs() < 1e-9;
+    if second.even() {
+        let edges: Vec<AskedEdge> = edges.iter().map(|(at, _, pair)| AskedEdge { at: *at, way: Asked::Plain, level: false, even: !pair.as_ref().is_some_and(|p| square(&p.0)) }).collect();
+        return Ok(edges.iter().any(|e| e.even).then_some((edges, true)));
     }
     let (mut found, mut shown) = (Vec::with_capacity(edges.len()), true);
     for (at, along, pair) in edges {
@@ -12985,7 +13020,7 @@ fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders:
         };
         shown &= seen;
         // an angle in the other face's place is a distance only where the faces are square
-        let exchangeable = matches!(second, Second::Distance(_)) || dot(n[0], n[1]).abs() < 1e-9;
+        let exchangeable = matches!(second, Second::Distance(_)) || square(&n);
         let way = asked(n, f, outer)
             .filter(|w| *w != Asked::Swapped || exchangeable)
             .ok_or(("faces of equal height", "has two sizes on faces of which SolidCraft cannot be told the first"))?;
@@ -12996,11 +13031,9 @@ fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders:
     let all = told.len() == found.len();
     let way = match told.first() {
         Some(&way) if all || told.iter().all(|w| *w == way) => way,
-        // at 45 degrees it matters only where the two faces are not square
-        _ if even => Asked::Plain,
         _ => return Err(not_found),
     };
-    Ok(Some((found.into_iter().map(|(at, w)| w.map_or((at, way, false), |(way, level)| (at, way, level))).collect(), shown && all)))
+    Ok(Some((found.into_iter().map(|(at, w)| w.map_or(AskedEdge { at, way, level: false, even: false }, |(way, level)| AskedEdge { at, way, level, even: false })).collect(), shown && all)))
 }
 
 /// The component each of `objects` (features, parameter items) stands in, by the item list
@@ -15730,6 +15763,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut second_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     // chamfers with their two sizes in each other's place
     let mut swapped: Vec<usize> = Vec::new();
+    // those of 45 degrees that take the distance on both faces
+    let mut evened: Vec<usize> = Vec::new();
     // (the feature, SolidCraft's key of a hole's size, its parameter)
     let mut hole_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     // the cosmetic threads written, and those left out
@@ -16809,10 +16844,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 by_faces += usize::from(set.faces.is_some());
                 // the edges by how SolidCraft is asked for them: a feature for each way
-                let mut groups: Vec<(Asked, Vec<[f64; 3]>)> = Vec::new();
+                let mut groups: Vec<((Asked, bool), Vec<[f64; 3]>)> = Vec::new();
                 let mut level: Vec<[f64; 3]> = Vec::new();
                 match second {
-                    None => groups.push((Asked::Plain, edges)),
+                    None => groups.push(((Asked::Plain, false), edges)),
                     Some((key, p)) => {
                         let size = if key == "angle" { Second::Angle(p.value) } else { Second::Distance(p.value * MM) };
                         let found = set
@@ -16823,9 +16858,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         either_face += usize::from(found.is_none());
                         assumed += usize::from(found.as_ref().is_some_and(|f| !f.1));
                         for edge in edges {
-                            let told = found.iter().flat_map(|f| &f.0).find(|(at, ..)| (0..3).all(|k| (at[k] - edge[k]).abs() < 1e-5));
-                            let way = told.map_or(Asked::Plain, |e| e.1);
-                            if told.is_some_and(|e| e.2) {
+                            let told = found.iter().flat_map(|f| &f.0).find(|e| (0..3).all(|k| (e.at[k] - edge[k]).abs() < 1e-5));
+                            let way = told.map_or((Asked::Plain, false), |e| (e.way, e.even));
+                            if told.is_some_and(|e| e.level) {
                                 level.push(edge);
                             }
                             match groups.iter_mut().find(|g| g.0 == way) {
@@ -16840,13 +16875,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         wanted.push(p);
                     }
                 }
-                for (way, edges) in groups {
+                for ((way, even), edges) in groups {
                     let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                     let body = known.edged(&design, only, [set.edges, set.faces], &mut out.features);
                     distances.push((out.features.len(), distance));
                     second_sizes.extend(second.map(|(key, p)| (out.features.len(), key, p)));
                     if way == Asked::Swapped {
                         swapped.push(out.features.len());
+                    }
+                    if even {
+                        evened.push(out.features.len());
                     }
                     let name = unique(named(d, "Chamfer", place));
                     if no_chain {
@@ -20096,6 +20134,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             *second = Some((key, if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 }));
         }
     }
+    for k in evened {
+        if let Feature::Chamfer { distance, second: Some((key, size)), .. } = &mut out.features[k] {
+            (*key, *size) = ("distance2", distance.clone());
+        }
+    }
     for k in swapped {
         if let Feature::Chamfer { distance, second: Some((key, size)), .. } = &mut out.features[k] {
             exchange_sizes(distance, key, size);
@@ -22139,6 +22182,21 @@ mod tests {
         let turn = 60f64.to_radians();
         assert_eq!(first(on, Second::Angle(turn), &[&cut(2.0, 2.0 * turn.tan())]), Some((0, true, true)));
         assert_eq!(first(back, Second::Angle(turn), &[&cut(2.0 * turn.tan(), 2.0)]), Some((1, true, true)));
+        // between faces that are not square 45 degrees are two equal distances (13258 of
+        // `Motorcycle Suspension Linkage.f3d`), another angle the one at the first face (1671 of
+        // `umbilical_mount_bottom.f3d`)
+        let lean = [0.6, 0.0, 0.8];
+        let down = into_faces([top, lean]).unwrap()[1];
+        let between = dot([-1.0, 0.0, 0.0], down).acos();
+        let sine = |a: f64| 2.0 * a.sin() / (std::f64::consts::PI - between - a).sin();
+        let slant = 20f64.to_radians();
+        for (angle, other, ways) in [(45f64.to_radians(), 2.0, vec![(0, true), (1, true)]), (slant, sine(slant), vec![(0, true)]), (slant, 2.0 * slant.tan(), vec![])] {
+            let (a, b) = ([-2.0, 0.0, 0.0], down.map(|c| c * other));
+            let across = [0, 1, 2].map(|k| b[k] - a[k]);
+            let n = cross(across, on).map(|c| c / dot(across, across).sqrt());
+            let n = if n[2] < 0.0 { n.map(|c| -c) } else { n };
+            assert_eq!(chamfer_ways([0.0; 3], on, [top, lean], 2.0, Second::Angle(angle), &[&plane(a, n)]), ways);
+        }
         // an inner corner, where the chamfer fills: the faces lie on the other sides of the edge
         let fill = |a: f64, b: f64| {
             let long = a.hypot(b);

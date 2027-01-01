@@ -506,6 +506,18 @@ fn in_profile(loops: &[(f64, &Loop)], p: V2) -> bool {
         .is_some_and(|(_, l)| l.outer)
 }
 
+/// Does the point lie in the profile of the loops `loops`?
+pub fn holds(loops: &[Loop], p: V2) -> bool {
+    let sized: Vec<(f64, &Loop)> = loops.iter().map(|l| (loop_area(&l.pieces).abs(), l)).collect();
+    in_profile(&sized, p)
+}
+
+/// Does the point lie in one of the outlines? Each decides alone: what is a hole of one can
+/// be the outer loop of another.
+fn in_any(outlines: &[Vec<(f64, &Loop)>], p: V2) -> bool {
+    outlines.iter().any(|loops| in_profile(loops, p))
+}
+
 /// Whether the disc about `at` with the radius `radius` lies outside the profile: its centre
 /// does, and no loop comes nearer to it than the radius (less `tol`).
 pub fn clear_of(loops: &[Loop], at: V2, radius: f64, tol: f64) -> bool {
@@ -529,7 +541,7 @@ pub fn picks(curves: &[Shape], loops: &[Loop]) -> Result<Vec<V2>, String> {
 /// no point keeps its distance from the curves, so that it is not known whether they belong
 /// to the profile.
 pub fn picks_and_slivers(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, usize), String> {
-    walk(curves, loops, false)
+    walk(curves, &[loops], false)
 }
 
 /// As [`picks_and_slivers`], with a point in each strip too: a region of less area than the
@@ -537,13 +549,25 @@ pub fn picks_and_slivers(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, u
 /// that miss each other by some micrometres. SolidCraft does not find every such region: it can
 /// take the point for one of the region beside it and refuse the feature.
 pub fn picks_with_strips(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, usize), String> {
-    walk(curves, loops, true)
+    walk(curves, &[loops], true)
 }
 
-fn walk(curves: &[Shape], loops: &[Loop], strips: bool) -> Result<(Vec<V2>, usize), String> {
+/// As [`picks_with_strips`], of a profile of several outlines, each the loops of one: a point in
+/// every region that lies in one of them. An outline without one is an error: what it covers
+/// would be missing in silence.
+pub fn picks_in_outlines(curves: &[Shape], outlines: &[Vec<Loop>]) -> Result<(Vec<V2>, usize), String> {
+    let (points, slivers) = walk(curves, &outlines.iter().map(Vec::as_slice).collect::<Vec<_>>(), true)?;
+    let empty = |loops: &&Vec<Loop>| !points.iter().any(|p| holds(loops, *p));
+    match outlines.iter().filter(empty).count() {
+        0 => Ok((points, slivers)),
+        n => Err(format!("{n} of its {} outlines hold no region of the sketch", outlines.len())),
+    }
+}
+
+fn walk(curves: &[Shape], outlines: &[&[Loop]], strips: bool) -> Result<(Vec<V2>, usize), String> {
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
-    for piece in loops.iter().flat_map(|l| &l.pieces) {
+    for piece in outlines.iter().copied().flatten().flat_map(|l| &l.pieces) {
         for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
             let p = piece.at(t);
             for i in 0..2 {
@@ -735,9 +759,9 @@ fn walk(curves: &[Shape], loops: &[Loop], strips: bool) -> Result<(Vec<V2>, usiz
         list[(k + list.len() - 1) % list.len()].2
     };
 
-    let sized: Vec<(f64, &Loop)> = loops
+    let sized: Vec<Vec<(f64, &Loop)>> = outlines
         .iter()
-        .map(|l| (loop_area(&l.pieces).abs(), l))
+        .map(|loops| loops.iter().map(|l| (loop_area(&l.pieces).abs(), l)).collect())
         .collect();
     let mut done = vec![false; 2 * edges.len()];
     let mut out = Vec::new();
@@ -820,7 +844,7 @@ fn walk(curves: &[Shape], loops: &[Loop], strips: bool) -> Result<(Vec<V2>, usiz
                     (sure, best, within) = (true, None, None);
                 }
                 if within.is_none() {
-                    within = Some(in_profile(&sized, p));
+                    within = Some(in_any(&sized, p));
                 }
                 if sure && within == Some(false) {
                     break;
@@ -990,6 +1014,23 @@ mod tests {
         assert_eq!(got.len(), 1);
         let r = hypot(got[0][0], got[0][1]);
         assert!(r > 8.0 && r < 10.0 && got[0][1] < 0.0);
+    }
+
+    #[test]
+    fn a_hole_of_one_outline_that_another_one_fills_is_a_region() {
+        let mut curves = square(0.0, 0.0, 30.0, 30.0);
+        curves.extend(square(10.0, 10.0, 20.0, 20.0));
+        let (around, hole, island) = (ring(&curves[..4], true), ring(&curves[4..], false), ring(&curves[4..], true));
+        let both = [vec![around.clone(), hole.clone()], vec![island.clone()]];
+        for outlines in [both.clone(), [both[1].clone(), both[0].clone()]] {
+            let (got, slivers) = picks_in_outlines(&curves, &outlines).unwrap();
+            assert_eq!((got.len(), slivers), (2, 0), "{got:?}");
+        }
+        // as the loops of one outline the hole stands in the island's way
+        assert_eq!(picks_with_strips(&curves, &[around, hole, island]).unwrap().0.len(), 1);
+        // an outline that is no region of the sketch is said, not dropped
+        let elsewhere = square(50.0, 50.0, 50.000001, 50.000001);
+        assert!(picks_in_outlines(&curves, &[both[0].clone(), vec![ring(&elsewhere, true)]]).is_err());
     }
 
     #[test]
