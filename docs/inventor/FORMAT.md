@@ -259,6 +259,7 @@ Constraints and dimensions (all start with the constraint header):
 |---|---|---|
 | `90874d94` | coincident | 2 references |
 | `90874d95` | parallel | 2 references |
+| `5a9a7be0` | collinear: two lines on one line (720 of 722 nodes in 259 parts; one of the others names one line only, one is a sketch that was not solved again) | 2 references |
 | `90874d96` | perpendicular | 2 references |
 | `c681c2e0` | equal length | 2 references |
 | `442c7dd0` | equal radius | 2 references |
@@ -275,7 +276,68 @@ Constraints and dimensions (all start with the constraint header):
 | `590d0a10` | angle between two lines | u32; reference; reference |
 | `74df96e0` | diameter dimension | from the end: reference circle at −20 |
 | `671bb700` | radius dimension | from the end: reference circle at −20 |
-| `00acc000` | dimension between two points | reference; reference; reference `parameter`; 16 bytes. The header's `parameter` field is not a reference here. Whether it measures the aligned, horizontal or vertical distance is not known: compare the parameter's value with the stored positions. |
+| `00acc000` | horizontal distance between two points (the difference in x) | reference; reference; reference `parameter`; 16 bytes. The header's `parameter` field is not a reference here. |
+| `3683ff40` | vertical distance between two points (the difference in y) | as `00acc000` |
+| `43c7376d` | length of an arc | from the end: reference arc at −20 |
+| `0f177bb0` | fix | 1 reference: a point, a line or a circle |
+
+What the two distances and the arc's length measure is the parameter's value against the stored
+positions, in 493 parts: the difference in x for 350 of 351 `00acc000`, in y for 249 of 250
+`3683ff40` (226 and 189 of them could be nothing else), radius times sweep for all 72
+`43c7376d`; the two others are in `01-MQ-Case-Btm.ipt`, a sketch that was not solved again.
+`0f177bb0` is told by its one entity: a point, a line or a circle, where horizontal and vertical
+name a line only.
+
+Not decoded: `5d8c859d` (4 points, 3 lines) and `7a98ad0e` (4 lines, 4 points) tie a whole
+figure; `b4964e90` and `a789eeb0` name an ellipse and carry a parameter in their header (its two
+sizes, by their look).
+
+`7c6d149e` is no constraint of its own: its last two references are a spline `f9372fd4` and one of
+that spline's own `points` (53,393 of the 53,771 in 319 parts) or a node `a644e76a` (365); in the
+13 others, all in `piston.ipt`, the spline itself is not read. `a644e76a` is by its look a handle
+of the spline: header B, `sketch`, a list of three points (its two ends and the fit point it is
+at: `Channel - Bumper.ipt` #97: 95, 96, 43), then an empty list and numbers that are not
+decoded; the spline names its handles in the two fields behind its `points`.
+
+#### Patterns in a sketch
+
+`b5d4dee6` is a circular pattern, `72c97d63` a rectangular one (1,349 parts of the corpus have
+one). In every release: header A, a u32 (`ffffffff`, also another number), then
+
+- a list of kind 6 with one row for each entity of each copy: the entity (0: deleted) and the
+  group `75a6689b` of its copy. A copy has its curves and all points they rest on, or single points
+  (hole centres);
+- the sketch, an empty list of kind 2, three bytes (`01 00 01` circular, `00 00 01` rectangular);
+- circular: u32 number of copies, the originals counted. Rectangular: u32 number along the
+  **second** direction, then u32 number along the **first**;
+- the groups in order, the originals first; the first direction runs fastest;
+- circular: the centre (a point, or a circle for its centre); i32 sense (1, -1); the parameter
+  of the total angle; the step `52534838`; a flag that repeats the sense; the count (an integer
+  parameter `bb1dd5df`); f64 the total angle;
+- rectangular: the two direction lines (0: none); two senses; the parameters of the two
+  spacings; two steps `52534838`; two flags; two counts; two f64 spacings (cm).
+
+A flag is one byte, 8 bytes in older releases; what follows the flags is always the last 12 or
+24 bytes. A whole turn is divided by the count, a smaller angle by the count less one, and the
+sense -1 turns the other way; a spacing runs from the line's start to its end, times the sense.
+Held against the stored positions of every link: 672 of 680 circular patterns and 1,681 of
+1,696 rectangular ones fit in all of them. Not: `Beam_15mm.ipt` #169, `Rear Casing.ipt` #1514,
+`CE-1.3.2.ipt` #57, `Desafio 3 - MASA.ipt` #143, `V5 Shooter Frame Channel Bracket Part 3.ipt`
+#402 (why is open), and patterns with no group or no line (`Arduino_Uno`, `PCB_front`). With
+no first line the first count is 1 (`472-2921_HALF.ipt`). In seven sheet parts of one hole or row
+(`Alu Angle 1x1x1.ipt`) both counts are 1 and the copies of an earlier count are still there.
+
+What else belongs to a pattern, and says nothing more:
+
+- `fbdb891f`, one link: from the end the copy (28), the entity it is tied to (24), the centre or
+  the direction line (20), two steps (16, 12), i32 how many steps apart (8), the pattern (4). A
+  copy is tied to the one before it, and a full ring's last to its first. Longer variants name
+  merged points first.
+- `52534838`, the step: the sketch, the centre or the direction line, the pattern. Some sketches
+  keep steps and links whose pattern is 0 and no pattern node with them (`Wheel_Rim.ipt` #342):
+  by their look a pattern that was taken apart; what its links still hold is open.
+- `bf3b5c84`, a circular pattern's total angle as a dimension: from the end the parameter (39),
+  the centre (31), two points (27, 23); the value is the angle at the first point in 138 of 138.
 
 A `90874d94` coincident between a circle and a point also occurs with the point at the circle's
 centre instead of on it. A linear dimension between a point and a centre line occurs whose
@@ -3386,7 +3448,11 @@ built), 189 are in streams that are not read.
   walls; in the other 43 they stop short of it on faces of the body (24 cuts whose material
   ends before the plane, 19 joins whose walls run into the body before it; 15 of the 43 are
   in parts that rebuild equal). So an extent 7 ends in the plane it names, and a part that
-  still differs does so for another reason.
+  still differs does so for another reason. The exception is a plane that lies on the other
+  side of the sketch than the walls: it is an old one. `Extrusion22` of
+  `30_Cube_Z_Focus_Drylin_manual_slide.ipt` and `40_Light-sheet_Z_mechanism_lifter.ipt`
+  stores the plane x = −22.456 at 18, its sketch lies at x = −7.456 and its walls reach
+  x = +7.544 (the only two of the corpus's 23,320 parts found so).
 - **Extent 7 without a readable plane** (surface that is no plane, 89; nothing at 11, 12
   and 18, 14; face item, 44): of the 89 with a non-planar surface the walls end on one cylinder (41), one cone (10),
   one torus (3) or one sphere (1) of the body, and on several faces in 34.

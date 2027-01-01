@@ -3169,6 +3169,28 @@ impl<'a> Converter<'a> {
                 .copied()
                 .filter(|e| self.hole_points.contains(e) && self.point(*e).is_some()),
         );
+        // and a pattern's points, all of them when one is used
+        for r in m.of_type(&[n::SKETCH_CIRCULAR, n::SKETCH_RECTANGULAR]) {
+            let Body::SketchPattern(p) = &r.body else {
+                continue;
+            };
+            let points = || {
+                let members = p.members.iter().map(|x| x.0);
+                members.filter(|&e| e != 0 && self.point(e).is_some())
+            };
+            if p.sketch != st.number {
+                continue;
+            }
+            // (the centre may also be a circle)
+            if p.circular && self.point(p.around).is_some() {
+                used.push(p.around);
+            }
+            if points()
+                .any(|e| used.contains(&e) && !st.ids.contains_key(&e) && !centres.contains(&e))
+            {
+                used.extend(points());
+            }
+        }
         for e in used {
             if st.ids.contains_key(&e) || centres.contains(&e) {
                 continue;
@@ -3524,6 +3546,7 @@ impl<'a> Converter<'a> {
             .iter()
             .all(|&e| m.type_of(e) != Some(n::PLACED_BLOCK) || m.block_curves(e).is_some());
         let texts = constraints.iter().any(|&e| m.type_of(e) == Some(n::TEXT));
+        let patterns = self.sketch_patterns(st);
         for e in constraints {
             let t = m.type_of(e).unwrap_or("?");
             if let Some(Body::Text { words }) = m.get(e).map(|r| &r.body) {
@@ -3536,6 +3559,16 @@ impl<'a> Converter<'a> {
             }
             // what places a text goes with its words, which are named above
             if texts && [n::TEXT_POINT, n::TEXT_FRAME].contains(&t) {
+                continue;
+            }
+            // the note of the spline says already that its fit points and handles are not kept
+            if matches!(m.get(e).map(|r| &r.body), Some(Body::SplinePart { spline }) if m.type_of(*spline) == Some(n::FIT_SPLINE))
+            {
+                continue;
+            }
+            if matches!(m.get(e).map(|r| &r.body), Some(Body::SketchPatternPart { of }) if patterns.said.contains(of))
+                || patterns.said.contains(&e)
+            {
                 continue;
             }
             if n::constraint_arity(t).is_none() && !n::is_dimension(t) {
@@ -3578,7 +3611,41 @@ impl<'a> Converter<'a> {
         for items in offsets {
             self.offset(st, items, &distances);
         }
+        for p in patterns.patterns {
+            self.items().push(Item::Pattern(p));
+        }
         Ok(())
+    }
+
+    /// The patterns drawn in the sketch (MAPPING.md "Patterns in a sketch").
+    fn sketch_patterns(&self, st: &SketchState) -> crate::sketch_pattern::Found {
+        let m = self.m;
+        let parameter =
+            |r: u32| (self.parameter(r).map(String::from), self.parameter_value(r));
+        let count = |r: u32| match m.get_as(r, n::INT_PARAMETER).map(|x| &x.body) {
+            Some(Body::IntParameter { value }) => {
+                let linked = m.of_type(&[n::INT_LINK]).find_map(|l| match l.body {
+                    Body::IntLink { parameter, int } if int == r => Some(parameter),
+                    _ => None,
+                });
+                let whole = is_the_count(linked.and_then(|p| self.parameter_value(p)), *value);
+                let name = linked.and_then(|p| self.parameter(p)).filter(|name| {
+                    whole
+                        && self
+                            .out
+                            .parameters
+                            .iter()
+                            .any(|p| p.name == *name && p.plain())
+                });
+                (name.map(String::from), Some(*value))
+            }
+            _ => (None, None),
+        };
+        let said = crate::sketch_pattern::Said {
+            parameter: &parameter,
+            count: &count,
+        };
+        crate::sketch_pattern::read(m, st.number, &st.ids, &said)
     }
 
     /// The drawn arc of another sketch that lies exactly where this projected arc does:
@@ -4457,17 +4524,19 @@ impl<'a> Converter<'a> {
         distances: &mut HashMap<(u32, u32), (String, f64)>,
     ) {
         let m = self.m;
-        // a dimension between two points: a distance dimension whose parameter sits elsewhere
-        let t = if t == n::POINT_DISTANCE {
-            n::DISTANCE
-        } else {
-            t
+        // a horizontal or vertical distance between two points: a distance dimension that says
+        // what it measures
+        let (t, upright) = match t {
+            n::HORIZONTAL_DISTANCE => (n::DISTANCE, Some(false)),
+            n::VERTICAL_DISTANCE => (n::DISTANCE, Some(true)),
+            _ => (t, None),
         };
         let mut ids: Vec<Option<String>> = items.iter().map(|e| st.ids.get(e).cloned()).collect();
         let mut kinds: Vec<&str> = items.iter().map(|&e| m.type_of(e).unwrap_or("")).collect();
         let label = match t {
             n::COINCIDENT => "coincident",
             n::PARALLEL => "parallel",
+            n::COLLINEAR => "collinear",
             n::PERPENDICULAR => "perpendicular",
             n::EQUAL_LENGTH | n::EQUAL_RADIUS => "equal",
             n::CENTER_TIE => "concentric",
@@ -4480,6 +4549,8 @@ impl<'a> Converter<'a> {
             n::DISTANCE => "distance",
             n::ANGLE => "angle",
             n::DIAMETER => "diameter",
+            n::ARC_LENGTH => "arc length",
+            n::FIX => "fix",
             _ => "radius",
         };
         let dimension = n::is_dimension(t);
@@ -4608,17 +4679,27 @@ impl<'a> Converter<'a> {
         }
         let accepts: &[&str] = match t {
             n::COINCIDENT => &["pp", "pl", "lp", "pc", "cp"],
-            n::PARALLEL | n::PERPENDICULAR | n::EQUAL_LENGTH | n::ANGLE => &["ll"],
+            n::PARALLEL | n::COLLINEAR | n::PERPENDICULAR | n::EQUAL_LENGTH | n::ANGLE => &["ll"],
             n::EQUAL_RADIUS => &["cc"],
             n::HORIZONTAL | n::VERTICAL => &["l"],
+            n::FIX => &["p"],
             n::MIDPOINT => &["lp"],
             n::DISTANCE => &["pp", "pl", "lp", "ll"],
-            n::DIAMETER | n::RADIUS => &["c"],
+            n::DIAMETER | n::RADIUS | n::ARC_LENGTH => &["c"],
             n::TANGENT => &["lc", "cl", "cc"],
             n::SYMMETRIC => &["ppl", "lll", "ccl"],
             n::SAME_X | n::SAME_Y => &["pp"],
             _ => &[],
         };
+        if t == n::FIX && shape != "p" {
+            self.lose(
+                "dropped",
+                name,
+                format!("{what} on a curve of sketch {name} is not carried over: SolidCraft would hold the curve's ends and size too"),
+                "constraint-kind",
+            );
+            return;
+        }
         if !accepts.contains(&shape.as_str()) {
             self.lose(
                 "dropped",
@@ -4689,6 +4770,16 @@ impl<'a> Converter<'a> {
             n::PARALLEL => {
                 let (a, b) = two(&ids);
                 self.push_constraint(Constraint::Parallel { a, b });
+            }
+            // the sketch's origin stands still anyway
+            n::FIX => {
+                if ids[0] != "origin" {
+                    self.push_constraint(Constraint::Fix { p: ids.remove(0) })
+                }
+            }
+            n::COLLINEAR => {
+                let (a, b) = two(&ids);
+                self.push_constraint(Constraint::Collinear { a, b });
             }
             n::PERPENDICULAR => {
                 let (a, b) = two(&ids);
@@ -4826,15 +4917,18 @@ impl<'a> Converter<'a> {
                     let size = value.abs();
                     let (dx, dy) = ((a.x - b.x).abs(), (a.y - b.y).abs());
                     let tol = 1e-6 * size.max(1.0);
-                    measure = Some(if (hypot(dx, dy) - size).abs() <= tol {
+                    let across = (dx - size).abs() <= tol && upright != Some(true);
+                    let along = (dy - size).abs() <= tol && upright != Some(false);
+                    let straight = (hypot(dx, dy) - size).abs() <= tol;
+                    measure = Some(if straight && (upright.is_none() || st.swap.is_none()) {
                         Measure::Distance
-                    } else if (dx - size).abs() <= tol && st.swap.is_some() {
+                    } else if across && st.swap.is_some() {
                         if st.swap == Some(true) {
                             Measure::Vertical
                         } else {
                             Measure::Horizontal
                         }
-                    } else if (dy - size).abs() <= tol && st.swap.is_some() {
+                    } else if along && st.swap.is_some() {
                         if st.swap == Some(true) {
                             Measure::Horizontal
                         } else {
@@ -4866,10 +4960,10 @@ impl<'a> Converter<'a> {
                 value,
             }),
             _ => {
-                let measure = if t == n::DIAMETER {
-                    Measure::Diameter
-                } else {
-                    Measure::Radius
+                let measure = match t {
+                    n::DIAMETER => Measure::Diameter,
+                    n::ARC_LENGTH => Measure::ArcLength,
+                    _ => Measure::Radius,
                 };
                 self.push_constraint(Constraint::Dimension {
                     entities: ids,
@@ -4960,6 +5054,13 @@ impl<'a> Converter<'a> {
                     (if t == n::PARALLEL { sin } else { cos }).abs() <= 1e-6
                 }))
             }
+            n::COLLINEAR => match geo[..] {
+                [Geo::L(a1, b1), Geo::L(a2, b2)] => {
+                    yes([a2, b2].iter().all(|&p| off(p, a1, b1) <= tol)
+                        && [a1, b1].iter().all(|&p| off(p, a2, b2) <= tol))
+                }
+                _ => Held::No,
+            },
             n::EQUAL_LENGTH => match geo[..] {
                 [Geo::L(a1, b1), Geo::L(a2, b2)] => yes((hypot(b1[0] - a1[0], b1[1] - a1[1])
                     - hypot(b2[0] - a2[0], b2[1] - a2[1]))
@@ -4971,6 +5072,7 @@ impl<'a> Converter<'a> {
                 [Geo::C(_, r1), Geo::C(_, r2)] => yes((r1 - r2).abs() <= tol),
                 _ => Held::No,
             },
+            n::FIX => Held::Yes,
             n::HORIZONTAL | n::VERTICAL => match geo[..] {
                 [Geo::L(a, b)] => yes(direction(a, b)
                     .is_some_and(|d| (if t == n::HORIZONTAL { d[1] } else { d[0] }).abs() <= 1e-6)),
@@ -5029,6 +5131,16 @@ impl<'a> Converter<'a> {
                     },
                     (n::DIAMETER, [Geo::C(_, r)]) => yes((2.0 * r - value.abs()).abs() <= vtol),
                     (n::RADIUS, [Geo::C(_, r)]) => yes((r - value.abs()).abs() <= vtol),
+                    (n::ARC_LENGTH, [Geo::C(c, r)]) => {
+                        let ends = self.circle(items[0]).filter(|c| !c.closed).and_then(|c| {
+                            Some((self.point(*c.ends.first()?)?, self.point(*c.ends.get(1)?)?))
+                        });
+                        yes(ends.is_some_and(|(a, b)| {
+                            let turn = |p: Point| (p.y - c[1]).atan2(p.x - c[0]);
+                            let sweep = (turn(b) - turn(a)).rem_euclid(std::f64::consts::TAU);
+                            (sweep * r - value.abs()).abs() <= vtol
+                        }))
+                    }
                     _ => Held::No,
                 }
             }
@@ -8404,8 +8516,16 @@ impl<'a> Converter<'a> {
             .bodies_named(properties)
             .filter(|t| !t.is_empty() && !t.contains(&target))
             .ok_or(unread)?;
-        let all: Vec<u32> = std::iter::once(target).chain(tools.iter().copied()).collect();
-        let Some(names) = self.names_known(&all) else {
+        // a tool in several pieces is that many bodies here, all joined or cut
+        let mut names = self.names_known(&[target]);
+        for tool in &tools {
+            let known = self.names_known(&[*tool]).or_else(|| match operation {
+                Operation::Join | Operation::Cut => self.pieces_of(*tool, number, false),
+                _ => None,
+            });
+            names = names.zip(known).map(|(n, k)| [n, k].concat());
+        }
+        let Some(names) = names else {
             return Err(
                 "a body it combines has no name here that SolidCraft knows it by: the feature \
                  that made it is not carried over or made it in several pieces, or it was \
@@ -8416,6 +8536,7 @@ impl<'a> Converter<'a> {
         if !keep_tools {
             for tool in &tools {
                 self.body_names.remove(tool);
+                self.body_pieces.remove(tool);
             }
         }
         // what a join leaves is one body, also in pieces apart
@@ -12822,7 +12943,16 @@ impl<'a> Converter<'a> {
                 &frame,
                 "ends",
             ) {
-                Ok(plane) => plane,
+                // the plane stored for the face can be an old one, on the other side of the
+                // sketch than the walls the extrude made: they decide
+                Ok(plane) => match self.step_end(number, &frame, st.flip, 0, &b.picks) {
+                    Ok(StepEnd::Flat(h)) if extent == Some(7) && h * plane.0 < -1e-6 => (
+                        h,
+                        "a face on the other side of the sketch than the plane stored for it, where its walls end in the file".to_string(),
+                        "that face",
+                    ),
+                    _ => plane,
+                },
                 // the face is not read from the feature: where its walls end in the
                 // file's body (FORMAT.md "What an extrude's step shows")
                 Err(why) if extent == Some(6) && tapered => return Err(why),

@@ -223,7 +223,8 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
      point then is `p<n>` (every point given by coordinates takes the next `p<n>`). For a
      spline through fit points: loss `sketch-entity` (degraded), since its fit points and
      their handles are not kept, only the curve (SolidCraft's fit-point spline would be
-     another curve between the points).
+     another curve between the points). The ties of the spline to those points (`7c6d149e`)
+     are part of that loss and not named again.
    - a curve of the store of sketch curves (a curve from a formula, a projected edge): the
      store's spline, seen along the sketch's normal (its points are in the part's space),
      under the same rules. Its ends are put on the node's two end points, which lie on it
@@ -262,7 +263,8 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
      one of its own points or an arc to one of its own end points; a point "on" a circle that sits at its centre → coincident with the
      circle's centre
    - horizontal / vertical → `sketch.constraint.horizontal_vertical {line, mode}`
-   - parallel / perpendicular / equal → `sketch.constraint.parallel|perpendicular|equal {a, b}`
+   - parallel / collinear / perpendicular / equal →
+     `sketch.constraint.parallel|collinear|perpendicular|equal {a, b}`
    - midpoint → `sketch.constraint.midpoint {point, line}`. When the line is a piece of an
      origin axis that is projected as the axis (step 1) and the point is not at the origin's
      foot in the sketch: `sketch.constraint.coincident {a: point, b: axis}` (document
@@ -286,7 +288,13 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
    - two points with equal x / equal y → `sketch.constraint.horizontal_vertical {points: [a, b],
      mode: "vertical" | "horizontal"}` (swapped when the sketch landed on a face with its axes
      swapped; loss `constraint-kind` when its axes are along neither)
-   - the dimension between two points (`00acc000`) → as a distance between two points
+   - the horizontal and the vertical distance between two points → `sketch.dimension` with that
+     `type` (the other one when the sketch landed with its axes swapped; `distance` when its axes
+     are along neither and the two points lie straight apart)
+   - the length of an arc → `sketch.dimension {entities: [arc], type: "arc_length", value}`
+   - fix, of a point → `sketch.constraint.fix {entities: [point], fixed: true}` (document: a
+     constraint `fix`; nothing for the origin and a projected point, which stand still). Of a
+     line or a circle: loss `constraint-kind`; SolidCraft would hold its ends and its size too
    - a dimension whose `parameter` field has its top bit clear has no parameter: loss
      `constraint-ref`
    - distance → `sketch.dimension {entities: [a, b], value: parameter name}`; between two points add
@@ -501,6 +509,26 @@ keeps its shape and place. Constraints that name an entity of the block name the
 point. Loss `sketch-block` (degraded), once for each placed block of the sketch: its curves do
 not follow the block. A block with an entity that cannot be drawn is not drawn at all and stays
 a dropped entity, and a feature whose profile uses it is lost.
+
+### Patterns in a sketch
+
+A pattern of a sketch (FORMAT.md "Patterns in a sketch") is SolidCraft's own sketch pattern in the
+design file: the entry in the sketch's `patterns`, and the relations `pattern_point` for each point
+of a copy and `pattern_radius` for each circle that SolidCraft keeps for one it made itself. The count,
+the angle and the spacings follow the file's parameters (a count only one that is that whole
+number). Its links, its steps and its angle dimension are carried over with it.
+
+- Only when every copy has every curve of the original, drawn, of the same kind (lines, arcs,
+  circles, points) and where the pattern puts it (within 1e-5 cm); else its links stay
+  `constraint-kind`. At most 500 copies, SolidCraft's limit. A single point beside the curves that not
+  every copy has stays out. The single points of a pattern are drawn when one of them is,
+  and so is the centre.
+- The way round is the one that fits the drawn copies; one direction that is the file's second is
+  SolidCraft's first.
+- Along a projected edge the direction is written as it is: which way such a line runs is
+  SolidCraft's to decide (loss `sketch-pattern`, degraded).
+- The command `sketch.pattern.*` draws copies of its own, so the command script holds the file's
+  copies with `sketch.constraint.fix` (loss `sketch-pattern`, degraded, one for each sketch).
 
 ### Sketch visibility
 
@@ -886,6 +914,9 @@ The points are then converted into the frame of the SolidCraft sketch. No region
   cap), and that maker is an extrude carried over with a known length (by distance or by
   these rules, not through all; not symmetric). The cap is where that extrude's range ends:
   kind 12 at its far end, kind 4 at the sketch-side end, as for edges.
+  - Extent 7 with walls that end in one plane on the **other side of the sketch** than the
+    plane stored for it: the walls decide, the stored plane is an old one (FORMAT.md "Extent 7
+    against the plane it names"). The loss `extrude-extent` says so.
   - The point lies in the plane, beside everything the body can reach: along the sketch's
     x direction beyond the running box of the body, the stored solid's box and the profile
     (by a quarter of that span plus 10 mm). A point on the plane inside the body could land
@@ -1582,6 +1613,9 @@ names (*Several bodies*, whose rule of when a body can be named holds here too).
 - The target keeps its name for the features after it; the tools' names are gone, unless they
   are kept. A cut or an intersection that leaves the target in more pieces than it was takes
   its name as any cut does, counted without the tools that are used up.
+- A tool that is one body in several pieces in the file is several bodies here: a join or a
+  cut names them all as `tools` (`Arm - shoulder R.ipt` `Combine1`: `Solid2`, `Solid2 (2)`). An
+  intersection with such a tool, or a target in pieces, is not carried over.
 - Not carried over (`feature-error`): a body without a name that SolidCraft knows it by.
 - Not settled: a join of bodies that meet only along an edge or at a point. The file has one
   body; SolidCraft's `touching` is `separate` by default and makes them bodies of their own, and

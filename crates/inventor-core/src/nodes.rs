@@ -16,6 +16,8 @@ pub const CIRCLE: &str = "ce52df3b";
 /// An ellipse or a piece of one, a spline through fit points, any other curve as a spline.
 pub const ELLIPSE: &str = "4507d460";
 pub const FIT_SPLINE: &str = "f9372fd4";
+/// Ties a spline (`FIT_SPLINE`) to one of its own fit points or handles.
+pub const SPLINE_PART: &str = "7c6d149e";
 pub const CURVE: &str = "317b7346";
 pub const OFFSET_CURVE: &str = "3e55d947";
 pub const SKETCH: &str = "90874d11";
@@ -262,6 +264,12 @@ pub const NAME_BLEND_FACE_8E: &str = "8e5d4198";
 
 pub const COINCIDENT: &str = "90874d94";
 pub const PARALLEL: &str = "90874d95";
+/// The patterns of a sketch, one link between two copies, and a circular one's total angle.
+pub const SKETCH_CIRCULAR: &str = "b5d4dee6";
+pub const SKETCH_RECTANGULAR: &str = "72c97d63";
+pub const SKETCH_PATTERN_LINK: &str = "fbdb891f";
+pub const SKETCH_PATTERN_ANGLE: &str = "bf3b5c84";
+pub const COLLINEAR: &str = "5a9a7be0";
 pub const PERPENDICULAR: &str = "90874d96";
 pub const TANGENT: &str = "90874d97";
 pub const HORIZONTAL: &str = "90874d98";
@@ -278,7 +286,10 @@ pub const DISTANCE: &str = "11058558";
 pub const ANGLE: &str = "590d0a10";
 pub const DIAMETER: &str = "74df96e0";
 pub const RADIUS: &str = "671bb700";
-pub const POINT_DISTANCE: &str = "00acc000";
+pub const HORIZONTAL_DISTANCE: &str = "00acc000";
+pub const VERTICAL_DISTANCE: &str = "3683ff40";
+pub const ARC_LENGTH: &str = "43c7376d";
+pub const FIX: &str = "0f177bb0";
 
 /// What a unit with a single factor of this type measures (values are stored in cm and radians
 /// whatever the unit).
@@ -303,10 +314,10 @@ pub fn formula_unit_kind(factor_type: &str) -> Option<&'static str> {
 /// How many entity references follow the header of a plain constraint.
 pub fn constraint_arity(type_id: &str) -> Option<usize> {
     match type_id {
-        COINCIDENT | PARALLEL | PERPENDICULAR | EQUAL_LENGTH | EQUAL_RADIUS | CENTER_TIE
-        | MIDPOINT | TANGENT | SAME_X | SAME_Y => Some(2),
+        COINCIDENT | PARALLEL | COLLINEAR | PERPENDICULAR | EQUAL_LENGTH | EQUAL_RADIUS
+        | CENTER_TIE | MIDPOINT | TANGENT | SAME_X | SAME_Y => Some(2),
         SYMMETRIC => Some(3),
-        HORIZONTAL | VERTICAL => Some(1),
+        HORIZONTAL | VERTICAL | FIX => Some(1),
         OFFSET => Some(4),
         _ => None,
     }
@@ -315,7 +326,13 @@ pub fn constraint_arity(type_id: &str) -> Option<usize> {
 pub fn is_dimension(type_id: &str) -> bool {
     matches!(
         type_id,
-        DISTANCE | ANGLE | DIAMETER | RADIUS | POINT_DISTANCE
+        DISTANCE
+            | ANGLE
+            | DIAMETER
+            | RADIUS
+            | ARC_LENGTH
+            | HORIZONTAL_DISTANCE
+            | VERTICAL_DISTANCE
     )
 }
 
@@ -772,6 +789,37 @@ pub enum Body {
         parameter_is_ref: bool,
         items: Vec<u32>,
     },
+    SketchPattern(SketchPattern),
+    /// The spline that has the fit point or handle a `SPLINE_PART` names.
+    SplinePart {
+        spline: u32,
+    },
+    /// What a link of a sketch pattern (its pattern) or the angle dimension of one (the
+    /// parameter) belongs to.
+    SketchPatternPart {
+        of: u32,
+    },
+}
+
+/// A pattern drawn in a sketch (FORMAT.md "Patterns in a sketch").
+#[derive(Debug, Clone, PartialEq)]
+pub struct SketchPattern {
+    pub sketch: u32,
+    pub circular: bool,
+    /// (entity, the copy it belongs to); the entity is 0 when it is gone.
+    pub members: Vec<(u32, u32)>,
+    /// The copies in order, the originals first; `per_row` of them stand along the first
+    /// direction before the second takes its next step.
+    pub groups: Vec<u32>,
+    pub per_row: u32,
+    /// The centre of a circular one.
+    pub around: u32,
+    pub lines: [u32; 2],
+    pub senses: [i32; 2],
+    /// Parameters: the total angle; the two spacings.
+    pub values: [u32; 2],
+    pub steps: [u32; 2],
+    pub counts: [u32; 2],
 }
 
 /// A curve of a text's outline, in the part (cm).
@@ -2010,7 +2058,68 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 items: vec![r.reference()?, r.reference()?],
             }
         }
-        POINT_DISTANCE => {
+        SPLINE_PART => Body::SplinePart {
+            spline: r.at_end(8)?.reference()?,
+        },
+        SKETCH_PATTERN_LINK => Body::SketchPatternPart {
+            of: r.at_end(4)?.reference()?,
+        },
+        SKETCH_PATTERN_ANGLE => Body::SketchPatternPart {
+            of: r.at_end(39)?.reference()?,
+        },
+        SKETCH_CIRCULAR | SKETCH_RECTANGULAR => {
+            let circular = type_id == SKETCH_CIRCULAR;
+            r.head_as()?;
+            let n = r.list_count(6)?;
+            let members = (0..n)
+                .map(|_| Ok((r.reference()?, r.reference()?)))
+                .collect::<Result<_, Error>>()?;
+            let sketch = r.reference()?;
+            r.refs(2)?;
+            r.skip(3)?;
+            let rows = if circular { 1 } else { r.u32()? };
+            let per_row = r.u32()?;
+            let total = rows as usize * per_row as usize;
+            if total > r.c.data.len() {
+                return err(format!("a sketch pattern of {total} copies"));
+            }
+            let groups = (0..total).map(|_| r.reference()).collect::<Result<_, _>>()?;
+            let mut p = SketchPattern {
+                sketch,
+                circular,
+                members,
+                groups,
+                per_row,
+                around: 0,
+                lines: [0; 2],
+                senses: [1; 2],
+                values: [0; 2],
+                steps: [0; 2],
+                counts: [0; 2],
+            };
+            let ways = if circular { 1 } else { 2 };
+            if circular {
+                p.around = r.reference()?;
+            } else {
+                p.lines = [r.reference()?, r.reference()?];
+            }
+            for sense in &mut p.senses[..ways] {
+                *sense = r.u32()? as i32;
+            }
+            for value in &mut p.values[..ways] {
+                *value = r.reference()?;
+            }
+            for step in &mut p.steps[..ways] {
+                *step = r.reference()?;
+            }
+            // (a flag for each direction between, of 1 byte or 8, that repeats its sense)
+            let mut end = r.at_end(12 * ways)?;
+            for count in &mut p.counts[..ways] {
+                *count = end.reference()?;
+            }
+            Body::SketchPattern(p)
+        }
+        HORIZONTAL_DISTANCE | VERTICAL_DISTANCE => {
             // the header's parameter field is not a reference here; the parameter follows the points
             r.head_constraint()?;
             let items = vec![r.reference()?, r.reference()?];
@@ -2020,7 +2129,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 items,
             }
         }
-        DIAMETER | RADIUS => {
+        DIAMETER | RADIUS | ARC_LENGTH => {
             let (parameter, parameter_is_ref) = r.head_constraint()?;
             Body::Constraint {
                 parameter,
@@ -2941,6 +3050,44 @@ mod tests {
                 m.failed
             );
         }
+    }
+
+    /// `Shelf.ipt` #108 and the pattern of `Alu Angle 1x1x3.ipt`: a circular pattern of a line with
+    /// its ends, and three points in a row.
+    #[test]
+    fn reads_the_patterns_of_a_sketch() {
+        let nodes = [
+            node(SKETCH_CIRCULAR, concat!(
+                "000000005bb4000000000002000003000080a20b0000ffffffff06000030080000000000000000000000",
+                "59000080730000805a00008073000080600000807300008061000080730000806d000080740000806e00",
+                "0080740000806f0000807400008070000080740000801600008002000030000000000100010200000073",
+                "0000807400008019000080010000006a0000806b0000800068000080fc8e7065959ef63f",
+            )),
+            node(SKETCH_RECTANGULAR, concat!(
+                "0700000037ad00000000000200000300008016ee0000ffffffff0600003003000000100000001000000",
+                "0f6020080f8020080fa020080fb0200809b010080f7020080950100800200003000000000000001010000",
+                "0003000000f7020080f8020080fb020080e602008000000000ffffffff01000000ef020080f3020080f4",
+                "020080000000000100ed020080f102008052b81e85eb51f43f52b81e85eb510440",
+            )),
+        ];
+        let layout = Layout::for_year(2017);
+        let m = Model::new(&nodes[..1], &layout);
+        let Some(Body::SketchPattern(p)) = m.get(1).map(|r| &r.body) else {
+            panic!("{:?}", m.failed);
+        };
+        assert!(p.circular && p.sketch == 22 && p.members.len() == 8);
+        assert_eq!((p.members[0], p.around), ((0x59, 0x73), 0x19));
+        assert_eq!((&p.groups[..], p.per_row), (&[0x73, 0x74][..], 2));
+        assert_eq!((p.senses[0], p.values[0], p.steps[0], p.counts[0]), (1, 0x6a, 0x6b, 0x68));
+        let m = Model::new(&nodes[1..], &layout);
+        let Some(Body::SketchPattern(p)) = m.get(1).map(|r| &r.body) else {
+            panic!("{:?}", m.failed);
+        };
+        assert!(!p.circular && p.sketch == 0x195);
+        assert_eq!((&p.groups[..], p.per_row), (&[0x2f7, 0x2f8, 0x2fb][..], 3));
+        assert_eq!((p.lines, p.senses), ([0x2e6, 0], [-1, 1]));
+        assert_eq!((p.values, p.steps), ([0x2ef, 0x2f3], [0x2f4, 0]));
+        assert_eq!(p.counts, [0x2ed, 0x2f1]);
     }
 
     /// The bytes of `M178-1001.ipt` (2017, 2022) and `Motherboard PCB.ipt` (2019), FORMAT.md

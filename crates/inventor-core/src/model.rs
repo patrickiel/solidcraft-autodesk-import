@@ -493,12 +493,42 @@ pub enum ArcSource {
     Edge(V3),
 }
 
+/// A pattern in a sketch. `seeds` and the entities of each copy are ids in the same order: the
+/// curves, then single points; a copy says its place along the two directions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SketchPattern {
+    pub kind: SketchPatternKind,
+    pub seeds: Vec<String>,
+    pub copies: Vec<([u32; 2], Vec<String>)>,
+    /// SolidCraft's name of a number of the pattern, and the parameter that gives it.
+    pub expressions: Vec<(&'static str, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SketchPatternKind {
+    /// `angle` is that of the whole pattern, in degrees.
+    Circular {
+        center: String,
+        count: u32,
+        angle: f64,
+    },
+    /// Along `line`; `second` is the count, the spacing and the line of the other direction.
+    Rectangular {
+        count: u32,
+        spacing: f64,
+        line: String,
+        second: Option<(u32, f64, String)>,
+    },
+}
+
 /// The parts of a sketch in the order they are made. Curves get the ids `l1`, `l2`, ... (lines,
 /// projections), `c1`, ... (circles) and `a1`, ... (arcs); their points `l1.start`, `l1.end`,
 /// `c1.center`, `a1.start`, `a1.end`, `a1.center`. Positions (`*_at`, `ends`) are always given,
 /// also where a `Place` names an existing point.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
+    /// Curves and points drawn above that are the copies of others drawn above.
+    Pattern(SketchPattern),
     Line {
         id: String,
         a: Place,
@@ -606,6 +636,7 @@ pub enum Measure {
     Angle,
     Diameter,
     Radius,
+    ArcLength,
 }
 
 /// Constraints name points and curves by id.
@@ -628,6 +659,15 @@ pub enum Constraint {
         vertical: bool,
     },
     Parallel {
+        a: String,
+        b: String,
+    },
+    /// The point stays where it is.
+    Fix {
+        p: String,
+    },
+    /// Two lines on one line.
+    Collinear {
         a: String,
         b: String,
     },
