@@ -948,7 +948,8 @@ pub struct Solid {
     /// they are left out.
     pub other_bodies: usize,
     /// Faces left out because they lie inside the material of a solid and bound nothing
-    /// ([`Reader::inner_walls`]).
+    /// ([`Reader::inner_walls`]), or with a solid whose every face is without area
+    /// ([`without_empty`]).
     pub walls: usize,
     /// The largest tolerance (mm) of the tolerant vertices and edges used: how far an edge may
     /// end from its vertex or run from its faces. 0 when the model has none.
@@ -5858,6 +5859,7 @@ fn without_empty(solid: &mut Solid) {
         .filter(|(_, &e)| e)
         .flat_map(|(faces, _)| faces.iter().copied())
         .collect();
+    solid.walls += gone.len();
     let mut place = Vec::with_capacity(solid.faces.len());
     let mut kept = 0;
     for f in 0..solid.faces.len() {
@@ -9481,6 +9483,7 @@ mod effect_tests {
         let mut cleaned = both.clone();
         without_empty(&mut cleaned);
         assert!(same_records(&cleaned, &block));
+        assert_eq!(cleaned.walls, 2);
         // a model of nothing else is left for the caller to refuse
         both.solids.pop();
         both.voids.pop();

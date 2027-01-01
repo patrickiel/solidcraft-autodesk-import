@@ -3068,7 +3068,8 @@ A body can be a lump of two plane faces whose loops each run along a straight ed
 its `_SinglePart` and `MFF102_M.ipt`, one such body each beside 45 to 47 real ones). It holds
 nothing, and SolidCraft leaves that solid out ("loop encloses no (u, v) area"); the reader
 leaves a solid out when straight edges on one line (1e-6 mm) bound every one of its faces and
-another solid stays (`brep::without_empty`).
+another solid stays (`brep::without_empty`), and its faces are named with the item
+`faces-inside-solid`.
 
 ### Edges where the body touches itself
 

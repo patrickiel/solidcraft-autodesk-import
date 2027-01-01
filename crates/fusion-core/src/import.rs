@@ -835,7 +835,7 @@ impl Read {
                     continue;
                 }
             };
-            lose(losses, INSIDE, walls, "faces inside the material of a solid are left out: they bound nothing, and the solid is the same without them");
+            lose(losses, INSIDE, walls, "faces inside the material of a solid or without area are left out: they bound nothing, and the solid is the same without them");
             self.bodies.push(Body {
                 component: c,
                 blob: blob.name.clone(),

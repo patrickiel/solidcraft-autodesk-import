@@ -2867,7 +2867,7 @@ fn fusion(args: &Args) -> Result<u8, String> {
                             );
                         }
                         if solid.walls > 0 {
-                            println!("{label}{name}: faces inside the material of a solid left out: {}", solid.walls);
+                            println!("{label}{name}: faces inside the material of a solid or without area left out: {}", solid.walls);
                         }
                         println!(
                             "{label}{name}: written to {file}: {solids} solids, {} faces, {} edges, {} other bodies of the blob left out, tolerance {tolerance_mm} mm",
