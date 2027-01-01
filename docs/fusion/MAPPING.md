@@ -1759,8 +1759,10 @@ component stays its solids):
 - **Chamfer** → one chamfer for each set, seldom more (below) (FORMAT.md "Chamfer"), placed and named as a
   fillet's sets are: `edges` and `body` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written), the tangent chain SolidCraft's default. Kind 2 adds
-  `distance2`, kind 3 `angle`. No face is needed when the two distances are equal, and at 45°
-  when the two faces of every edge are at right angles: loss `chamfer-either-face` (degraded: another
+  `distance2`, kind 3 `angle`, but at 45° on edges whose two faces are not at right angles, or not told,
+  `distance2` equal to `distance` (FORMAT.md "What the angle means"): edges of both sorts in one
+  set are two chamfers. No face is needed when the two distances are equal, 45° among them: loss
+  `chamfer-either-face` where every edge is written alike (degraded: another
   size may come out on the other face). Otherwise the first distance is on the face to the left
   of the edge, on the other one where the set's byte X is 1 (FORMAT.md "Chamfer").
   - The faces of an edge are the stored planes, round cylinders and round cones that hold the
@@ -1772,8 +1774,7 @@ component stays its solids):
     taken as an outer one; an edge whose faces are not told, or where the stored face disagrees,
     is taken as the others of its set when these are all alike. Both: loss `chamfer-face-assumed`
     (degraded, counted by sets); the comparison with the stored solid decides. No edge told, or
-    others that are not alike: refused, `face of the first distance not found`; at 45° such an
-    edge is written with no `flip` instead, with the same loss.
+    others that are not alike: refused, `face of the first distance not found`.
   - Where the stored copies of a face do not agree on its outward side, or the chamfer's own face
     does not fit the normals so told, the signs are the ones that put that face's outward normal between
     the two; none or several that fit: the edge is not told.

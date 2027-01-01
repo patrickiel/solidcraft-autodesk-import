@@ -4799,12 +4799,22 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
 - **The kind** agrees with the roles in every set: 1 equal distance (one distance: 2392
   sets), 2 two distances (101), 3 distance and angle (187).
   The angles are 45° in 132, 60° in 22, 65° in 9 sets.
+- **What the angle means.** It is the angle between the chamfer and the face that takes the
+  distance, at whatever angle the two faces meet, **except 45°: that is the distance on both faces**
+  (two equal distances, not the true angle). By the chamfer's own stored face, at edges between
+  faces that are not square: another angle than 45° fits as the true one and never as the second
+  distance d · tan(a) (70° at faces of 94°, 16 edges, set 85367 of `EnderWire-Open-Initial.f3z`;
+  12.4° at 99°, set 1671 of `umbilical_mount_bottom.f3d`; 65° at 90.55° and 90° at 69.3°, sets
+  7214 and 1486 of `Prusawire.2026.R1_Modeled_Belts.f3z`); 45° fits as two equal distances and
+  never as the true angle (30 edges at 68.8 to 102°, set 13258 of `Motorcycle Suspension
+  Linkage.f3d`; 16 at 97.9°, sets 85196 and 91857 of the EnderWire; 1 at 118 to 120°, set 64773
+  of `Monitor_5-Zoll.f3d`).
 - **Which face takes the distance** (the first of two): **the one to the left of the edge's
   copy**, seen from outside the body with the copy running from its start to its end (a line
   along its vector, a circle the positive way about its normal; of a picked face the edges
   around its kept copy, in their direction there). In numbers: with n a face's outward normal,
   t the edge's direction and w the direction into the face away from the edge, the face with
-  w · (n × t) > 0. The angle is the one between the chamfer and that face. **With X = 1 it is the other face**, the one to the right. Evidence (X is 0 in all of these sets), by the chamfer's own face
+  w · (n × t) > 0. **With X = 1 it is the other face**, the one to the right. Evidence (X is 0 in all of these sets), by the chamfer's own face
   among the stored ones (a plane along a line, a cone along a circle), computed for both ways:
   in the 60 designs up to 25 MB with two sizes that differ, 42 chamfers have one that fits one
   way only. 40 agree with the rule on every edge: 27 straight edges and 11 circles at an outer
@@ -7652,7 +7662,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       edges the kinds of a rule `5E1EC0D0` other than `0, 2` give, a full round between a plane and a cylinder.
    8. Chamfers ("Chamfer"): what B = 0 and L = 0 are, the u32 2 and 3 of the header,
       the third holder, the 13 sets of kind 3
-      without an angle item, the area of design 2 of `641992bb91ff0366c027`.
+      without an angle item, 45° at a cone or cylinder not square to the other face, the area of design 2 of `641992bb91ff0366c027`.
    9. Holes ("Hole"): how a hole ends at a face that is not square to it (the two tapped
       ones of `TerminalBlock v3` in `FlangeCutter.f3z`: 5.2 mm³ each where through all takes
       6.8 and cuts the pins behind off), b0 and b1, b2 beside a depth, why a
