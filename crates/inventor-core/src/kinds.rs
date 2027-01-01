@@ -88,12 +88,14 @@ const CLASSES: &[(&str, &str)] = &[
     ("a3da1129", HUB_KEYWAY),
     ("9fe9c133", "hub groove"),
     ("d3ad789a", PULLEY_FLANGE),
+    ("0d87bd7b", PROFILE_CUTOUT),
 ];
 const SCALE: &str = "direct edit, scale";
 const SPUR_GEAR: &str = "spur gear";
 const SHAFT_KEYWAY: &str = "shaft keyway";
 const HUB_KEYWAY: &str = "hub keyway";
 const PULLEY_FLANGE: &str = "pulley flange";
+const PROFILE_CUTOUT: &str = "profile cutout";
 const COIL: &str = "da1419b4";
 const FACE_DRAFT: &str = "0009faf4";
 const SPLIT: &str = "baa87183";
@@ -190,6 +192,12 @@ pub fn is_hub_keyway(class: &str) -> bool {
     look(CLASSES, class) == Some(HUB_KEYWAY)
 }
 
+/// Whether the class is that of `IPS40SeriesCutout`, the round pocket of an add-in for
+/// aluminium profiles.
+pub fn is_profile_cutout(class: &str) -> bool {
+    look(CLASSES, class) == Some(PROFILE_CUTOUT)
+}
+
 /// Whether the class is that of the flanges the generator of belt pulleys makes.
 pub fn is_pulley_flange(class: &str) -> bool {
     look(CLASSES, class) == Some(PULLEY_FLANGE)
@@ -232,7 +240,8 @@ mod tests {
         ];
         assert_eq!(name(NONE, feature, &coil), "coil");
         assert_eq!(name(NONE, feature, &coil[..3]), "node type 90874d91");
-        assert_eq!(name("0d87bd7b", feature, &coil), "class 0d87bd7b");
+        assert_eq!(name("0d87bd7b", feature, &coil), "profile cutout");
+        assert_eq!(name("637d1251", feature, &coil), "class 637d1251");
     }
 
     #[test]

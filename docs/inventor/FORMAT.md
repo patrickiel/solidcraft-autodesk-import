@@ -850,6 +850,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
 | fold | `e8ff374c` | `Fold` | 50 in 27 | `06262cc1 90874d28 90874d28 90874d26 90874d26 833d1b91 96058864` |
 | refold | `e9a3cc35` | `Refold` | 36 in 27 | `d5daaa83 509fb5cc 24bcb2f1 90874d28 7e15aa39 0 0` |
 | bend part | `07bf96d3` | `Bend Part` | 43 in 24 | `22947391 * 90874d26 * 90874d28 90874d28 90874d28` |
+| profile cutout | `0d87bd7b` | `IPS40SeriesCutout1` | 45 in 35 | `90874d18 8ef06c89 8ef06c89 8ef06c89 90874d26 90874d26 d83ef271` |
 | pulley flange | `d3ad789a` | `Left flange`, `Right flange`, `Flansch links`, `Flansch rechts` | 32 in 16 | `d83ef271 90874d26 ce52df42 ce52df42 8ef06c89 90874d26 90874d26` |
 | shaft keyway | `e4e0d41d` | `Shaft Keyway` | 24 in 23 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 d83ef271` |
 | extend | `ad7178f4` | `Extend` | 51 in 21 | `90874d51 34fab548 92637d29 90874d26 0 0 0` |
@@ -888,7 +889,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
 - **An iFeature has a class of its own for each definition**: 29 classes on nodes of type
   `c098d3cf` and 18 on ordinary feature nodes, all under the default name
   `iFeature1`. The same holds for what a user or an add-in made from one: `IPS40SeriesCutout`
-  (`0d87bd7b`, 45 features in 35 parts), `iSBeltToothT` (`637d1251`, 8 parts). Class `d47bfcde` (6 features in 3 parts, all with
+  (`0d87bd7b`, **Profile cutout** below), `iSBeltToothT` (`637d1251`, 8 parts). Class `d47bfcde` (6 features in 3 parts, all with
   names of the user's: `Base Coil(Right)`, `Basic Curve(Left)`) has the properties of a coil
   ("Features" below, **Coil**); what sets it apart is not known. The generators
   of Inventor (spur gear, keyways, pulley flange: "Features" below) have fixed
@@ -1848,6 +1849,30 @@ features with no sketch. 32 in 16 files (2016 and 2020), all with the same 14 pr
   (`Synchrone Riemenscheibe16.ipt`; 10° in the others).
 - **Evidence:** in each of the 8 different parts the torus, the cones and the corners of the
   stored solid lie where this puts them, within 1e-4 mm, and all 16 files rebuild exactly.
+
+**Profile cutout** (class `0d87bd7b`, `IPS40SeriesCutoutN`): the round pocket an add-in for
+aluminium profiles of 40 mm cuts at the end of a leg or rail (Inventor's samples of 2016). 45
+features in 35 files, 9 in the 7 different parts; all with the same 14 properties:
+
+| Property | Type | Meaning |
+|---|---|---|
+| 0 | `90874d18` | where the iFeature is placed |
+| 1 to 3 | `8ef06c89` | lines along the edges it was placed by |
+| 4, 5 | `90874d26` | `NAME:CutoutDepth` (16 mm in all), `NAME:Output:d0` (0° in all) |
+| 6 | `d83ef271` | tag |
+| 7, 8, 10, 12 | `90874d28` | true, true, false, true in all |
+| 9 | `d5daaa83` | the solid it cuts |
+| 11 | `92637d29` | 11 in all |
+| 13 | `4f3dee08` | what its sketch holds: header B and a list (kind 2) of the sketch's points and curves |
+
+- **Shape:** the one full circle of that sketch, cut `CutoutDepth` deep against the normal of the
+  sketch. The sketch is an ordinary one of the part, found through its circle; its lines are
+  construction.
+- **Evidence:** in each part the stored cylinder has the circle's axis and radius and ends at that
+  depth, and all 35 files rebuild exactly.
+- `4f3dee08` stands in other iFeatures too (`a12c11f5`, `7ac595fc`, `637d1251`, `95adaaca`, the
+  punches of `c098d3cf`), with the sketch each is drawn with: the way to their profiles. Those of
+  the shaft generator (`f21423b1`, `8f02efd5`, `1271f71e`, ...) have none, only parameters `DA_...`.
 
 **Move body, direct edit** (2026-12-25; all 109 features of the corpus that move, turn or scale
 whole bodies, in 53 different parts: `Move Body…`, `Körper verschieben…`,

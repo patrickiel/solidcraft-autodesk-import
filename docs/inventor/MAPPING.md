@@ -1443,6 +1443,11 @@ lean is a rectangle there, and its angle parameter drives nothing. Not carried o
 (`feature-error`): a rim that ends within its own bend. All 16 files with one are exact on both
 routes (SolidCraft 0.72.1).
 
+**Profile cutout** (FORMAT.md of the same name) → a cut extrude `NAME` of the circle of its own
+sketch, against the sketch's normal, its distance the parameter `CutoutDepth`. Not carried over
+(`feature-error`): a sketch without exactly one full circle. All 35 files with one are exact on
+both routes (SolidCraft 0.72.1).
+
 **Move body, direct edit** of whole bodies (FORMAT.md of the same name; `placing.rs`) → one
 `solid.move` or `solid.scale` with the feature's name, on the bodies it names by the names they
 have in SolidCraft. The matrix says what is done; a typed parameter is written where it says the

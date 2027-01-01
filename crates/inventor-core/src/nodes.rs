@@ -61,6 +61,8 @@ pub const CIRCULAR_PATTERN: &str = "06977131";
 /// A copy at each point of a sketch, and the list of those points.
 pub const SKETCH_PATTERN: &str = "a37b053c";
 pub const PATTERN_POINTS: &str = "cc90bcda";
+/// The points and curves of a sketch a feature made from an iFeature is drawn with.
+pub const SKETCH_ITEMS: &str = "4f3dee08";
 /// Entries that only hold features and do nothing beside them (FORMAT.md "History"): a derived
 /// part, a client feature, Face, Flange, Contour Flange, Unfold, Refold, Direct Edit, an
 /// imported file (two kinds) and the holder of its base feature.
@@ -598,6 +600,10 @@ pub enum Body {
         item: u32,
     },
     EdgeCollection {
+        items: Vec<u32>,
+    },
+    /// The points and curves of the sketch of a feature made from an iFeature.
+    SketchItems {
         items: Vec<u32>,
     },
     /// The points of a sketch at which a pattern puts its copies.
@@ -1660,6 +1666,13 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 Err(_) => Body::Undecoded,
             }
         }
+        SKETCH_ITEMS => {
+            r.head_b()?;
+            match r.refs(2) {
+                Ok(items) => Body::SketchItems { items },
+                Err(_) => Body::Undecoded,
+            }
+        }
         PATTERN_POINTS => {
             r.head_b()?;
             match r.refs(2) {
@@ -2623,7 +2636,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 104] = [
+        const KNOWN: [&str; 105] = [
             BEND_RELIEF,
             SHEET_RULE,
             CHOICE,
@@ -2675,6 +2688,7 @@ impl<'a> Model<'a> {
             CIRCULAR_PATTERN,
             SKETCH_PATTERN,
             PATTERN_POINTS,
+            SKETCH_ITEMS,
             INT_PARAMETER,
             INT_LINK,
             EDGE_DIRECTION,
@@ -2791,6 +2805,23 @@ mod tests {
             type_id: type_id.into(),
             data,
         }
+    }
+
+    /// What the sketch of `IPS40SeriesCutout1` of `M178-1004.ipt` holds.
+    #[test]
+    fn reads_the_items_of_an_ifeatures_sketch() {
+        let raw = node(
+            SKETCH_ITEMS,
+            "00000000ce0100000000000000000300008064000000020000300d0000000d000000000000004f00\
+             00804e000080360000804d000080320000804c0000804b0000803b00008049000080470000804200\
+             00804000008031000080",
+        );
+        let layout = Layout::for_year(2016);
+        let mut r = Reader::new(&raw.data, &layout);
+        let Some(Body::SketchItems { items }) = decode(SKETCH_ITEMS, &mut r).unwrap() else {
+            panic!("the list was not read");
+        };
+        assert_eq!(items, [79, 78, 54, 77, 50, 76, 75, 59, 73, 71, 66, 64, 49]);
     }
 
     /// Nodes of `conrod-brg.ipt` (2008), without the words that state their own offset.
