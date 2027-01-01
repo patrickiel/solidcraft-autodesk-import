@@ -3,9 +3,10 @@ plan made by hand with the fixture part `bar.ipt` (`autodesk2sc PLAN.json --plan
 made for the project exists): a mate with an offset, a flush with an offset, an insert with an
 offset (its sense found by SolidCraft), a mate of two hole axes (concentric), a mate between two
 placements of a sub-assembly placed twice; one mate that does not hold where the parts stand, one
-suppressed flush, one tangent of two round faces (SolidCraft has none) and one insert on a countersink's rim, which
-SolidCraft refuses (it takes round edges of cylindrical faces only). The design must open, hold
-the five constraints as SolidCraft's joints with no conflict, and every occurrence must stand
+suppressed flush, one tangent of two round faces (SolidCraft has none), one insert on a countersink's
+rim and one on a circle half way up the countersink's cone, which SolidCraft refuses (no edge
+is there). The design must open, hold
+the six constraints as SolidCraft's joints with no conflict, and every occurrence must stand
 where the plan puts it after SolidCraft opened and saved it. Needs the built `autodesk2sc` and
 solidcraft-cli (seconds)."""
 import json, os, subprocess, sys, tempfile, unittest, zipfile
@@ -64,10 +65,14 @@ PLAN = {
         # the hole walls of bar:1 and bar:3, 400 mm apart, from outside: SolidCraft has no tangent for two round faces
         {'kind': 'tangent', 'name': 'Tangent:1', 'value_mm': 385, 'turned': [True, False],
          'sides': [side(['bar:1'], CYLINDER, WALL), side(['bar:3'], CYLINDER, WALL)]},
-        # the countersinks' outer rims (between a cone and the plate's face): SolidCraft refuses them
+        # the countersinks' outer rims (between a cone and the plate's face), 10 mm apart
         {'kind': 'insert', 'name': 'Insert:2', 'value_mm': 10, 'opposed': True,
          'sides': [side(['bar:1'], circle(15, UP, 12.5), [HOLE[0] + 12.5, HOLE[1], 15]),
                    side(['bar:2'], circle(-15, DOWN, 12.5), [HOLE[0] + 12.5, HOLE[1], -15])]},
+        # circles half way up the countersinks' cones, where no edge is: SolidCraft refuses them
+        {'kind': 'insert', 'name': 'Insert:3', 'value_mm': 15, 'opposed': True,
+         'sides': [side(['bar:1'], circle(12.5, UP, 10), [HOLE[0] + 10, HOLE[1], 12.5]),
+                   side(['bar:2'], circle(-12.5, DOWN, 10), [HOLE[0] + 10, HOLE[1], -12.5])]},
     ]}
 
 
@@ -88,16 +93,17 @@ class AssemblyConstraints(unittest.TestCase):
     def test_the_constraints_that_hold_are_written(self):
         self.assertEqual(self.ran.returncode, 0, self.ran.stdout + self.ran.stderr)
         c = self.report['totals']['constraints']
-        self.assertEqual((c['read'], c['written']), (9, 5), c)
-        self.assertEqual(c['written_by_rule'], {'mate': 2, 'flush': 1, 'insert': 1, 'concentric': 1})
+        self.assertEqual((c['read'], c['written']), (10, 6), c)
+        self.assertEqual(c['written_by_rule'], {'mate': 2, 'flush': 1, 'insert': 2, 'concentric': 1})
         self.assertEqual(c['left_out'], {'assembly-constraint-not-imported': 1, 'assembly-constraint-not-satisfied': 1,
                                          'assembly-constraint-suppressed': 1, 'assembly-constraint-refused': 1})
         joints = self.doc['assembly']['joints']
-        self.assertEqual(sorted(j['name'] for j in joints), ['Flush:1', 'Insert:1', 'Mate:1', 'Mate:2', 'Mate:4'])
+        self.assertEqual(sorted(j['name'] for j in joints), ['Flush:1', 'Insert:1', 'Insert:2', 'Mate:1', 'Mate:2', 'Mate:4'])
         by = {j['name']: j for j in joints}
         self.assertEqual((by['Mate:1']['constraint'], by['Mate:1']['offset']), ('mate', 10.0))
         self.assertEqual((by['Flush:1']['constraint'], by['Flush:1']['offset']), ('flush', 5.0))
         self.assertEqual((by['Insert:1']['constraint'], abs(by['Insert:1']['offset'])), ('insert', 20.0))
+        self.assertEqual((by['Insert:2']['constraint'], abs(by['Insert:2']['offset'])), ('insert', 10.0))
         self.assertEqual(by['Mate:2']['constraint'], 'concentric')
         # the second placement of the sub-assembly: its occurrence and the part inside it
         occ = {o['id']: o['name'] for o in self.doc['occurrences']}
@@ -115,10 +121,10 @@ class AssemblyConstraints(unittest.TestCase):
         self.assertIn('Tangent:1', items['assembly-constraint-not-imported']['message'])
         self.assertIn('tangent of two cylinders', items['assembly-constraint-not-imported']['message'])
         refused = items['assembly-constraint-refused']['message']
-        self.assertIn('Insert:2', refused)
+        self.assertIn('Insert:3', refused)
         self.assertIn('no cylindrical face there', refused)
         summary = items['assembly-constraints']['message']
-        self.assertIn('9 constraints read, 5 written', summary)
+        self.assertIn('10 constraints read, 6 written', summary)
         # the refusal cost one opening more, and the design with the joints is opened once to prove them
         self.assertEqual(self.report['check']['designs_opened'], 3)
 
@@ -126,7 +132,7 @@ class AssemblyConstraints(unittest.TestCase):
         self.assertTrue(self.report['rebuild']['ok'], self.report['rebuild'])
         with zipfile.ZipFile(os.path.join(self.out, 'plan.sc')) as z:
             saved = json.loads(z.read('document.json'))
-        self.assertEqual(len(saved['assembly']['joints']), 5)
+        self.assertEqual(len(saved['assembly']['joints']), 6)
         before = {o['id']: o['transform'] for o in self.doc['occurrences']}
         for o in saved['occurrences']:
             for row, want in zip(o['transform'], before[o['id']]):
@@ -158,9 +164,9 @@ class ThePluginsRoute(unittest.TestCase):
             with open(os.path.join(tmp, 'out', 'plan.report.json')) as f: report = json.load(f)
             with open(os.path.join(tmp, 'out', 'plan.document.json')) as f: doc = json.load(f)
         c = report['totals']['constraints']
-        self.assertEqual((c['read'], c['written'], c['to_make']), (9, 0, 0), c)
-        self.assertEqual(c['left_out'], {'assembly-constraint-not-imported': 7, 'assembly-constraint-not-satisfied': 1, 'assembly-constraint-suppressed': 1})
-        self.assertEqual(sum(n for r, n in c['reasons'].items() if 'not written by the plugin' in r), 6)
+        self.assertEqual((c['read'], c['written'], c['to_make']), (10, 0, 0), c)
+        self.assertEqual(c['left_out'], {'assembly-constraint-not-imported': 8, 'assembly-constraint-not-satisfied': 1, 'assembly-constraint-suppressed': 1})
+        self.assertEqual(sum(n for r, n in c['reasons'].items() if 'not written by the plugin' in r), 7)
         items = {}
         for l in report['loss']: items.setdefault(l['code'], []).append(l['message'])
         self.assertIn('Tangent:1', ' '.join(items['assembly-constraint-not-imported']))
