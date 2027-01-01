@@ -1491,7 +1491,8 @@ component stays its solids):
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region
   (the regions of the profile's loops, FORMAT.md "Profile", found by
   `autodesk_core::regions::picks_with_strips`; a point inside the outer loop and outside every
-  hole; a strip some micrometres wide between two lines that miss each other is a region too,
+  hole, each outline of the profile for itself, as one's hole can be another's outline; an outline
+  that holds no region of the sketch is refused, `profile-regions`; a strip some micrometres wide between two lines that miss each other is a region too,
   wider than 1e-7 of the profile's size: `soldering jig v4.f3d`, Extrude1;
   Key Spacer of the two `ProMicro-16-Keypad-Breakout` designs, `base_link` of the `quadruped`
   ones, CabinetTopPad of `TinyEngineerLcdCabinet.f3d`), the

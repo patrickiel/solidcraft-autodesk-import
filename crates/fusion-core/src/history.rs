@@ -4704,11 +4704,18 @@ fn name_imported(features: &mut [Feature], design: &Design, object: u64, name: S
 
 /// The loops of the profile the pieces object `pieces` holds.
 fn profile_loops(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<Loop>, Refusal> {
+    let (entries, newest) = profile_entries(design, pieces)?;
+    entry_loops(&entries, newest, sketch)
+}
+
+/// The entries of the pieces object `pieces` and the youngest curve they know.
+#[allow(clippy::type_complexity)]
+fn profile_entries(design: &Design, pieces: u64) -> Result<(Vec<Vec<(bool, Vec<Record>)>>, u64), Refusal> {
     let entries = outlines(design, pieces)
         .ok_or_else(|| refusal("profile-pieces", "", format!("the profile's pieces (object {pieces}) are not read")))?;
     // the ids of a sketch's curves grow with time: the youngest curve the profile knows
     let newest = entries.iter().flatten().flat_map(|l| &l.1).map(|r| r.primary).max().unwrap_or(0);
-    entry_loops(&entries, newest, sketch)
+    Ok((entries, newest))
 }
 
 /// The loops of the entries `entries` of a pieces object whose youngest curve is `newest`.
@@ -4744,9 +4751,16 @@ fn entry_loops(entries: &[Vec<(bool, Vec<Record>)>], newest: u64, sketch: &Sketc
     Ok(loops)
 }
 
-/// One point inside each region of the profile the pieces object `pieces` holds.
+/// One point inside each region of the profile the pieces object `pieces` holds: those of each of
+/// its entries, whose hole can be another one's outline.
 fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Refusal> {
-    region_points(&sketch.curves, &profile_loops(design, pieces, sketch)?)
+    outline_points(&sketch.curves, &profile_outlines(design, pieces, sketch)?)
+}
+
+/// The loops of each entry of the pieces object `pieces`, apart.
+fn profile_outlines(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<Vec<Loop>>, Refusal> {
+    let (entries, newest) = profile_entries(design, pieces)?;
+    entries.iter().filter(|e| !e.is_empty()).map(|e| entry_loops(std::slice::from_ref(e), newest, sketch)).collect()
 }
 
 /// One point inside each region of the sketch `sketch`, drawn on `plane` (origin, x, y), that
@@ -4762,8 +4776,13 @@ fn shown_regions(stored: &[StoredFace], made: &BTreeSet<u64>, plane: [[f64; 3]; 
 
 /// One point inside each region of the loops `loops` in a sketch of the curves `curves`.
 fn region_points(curves: &[Curve], loops: &[Loop]) -> Result<Vec<V2>, Refusal> {
+    outline_points(curves, &[loops.to_vec()])
+}
+
+/// One point inside each region of the outlines `outlines`, each the loops of one.
+fn outline_points(curves: &[Curve], outlines: &[Vec<Loop>]) -> Result<Vec<V2>, Refusal> {
     let shapes: Vec<Shape> = curves.iter().map(|c| shape(&c.piece)).collect();
-    match regions::picks_with_strips(&shapes, loops) {
+    match regions::picks_in_outlines(&shapes, outlines) {
         Ok((points, 0)) if !points.is_empty() => Ok(points.into_iter().map(|p| [num(p[0]), num(p[1])]).collect()),
         Ok(_) => Err(refusal("profile-regions", "", "a region of the profile is too thin to be told from its neighbours".into())),
         Err(why) => Err(refusal("profile-regions", "", format!("the profile's regions are not found: {why}"))),
@@ -4776,13 +4795,11 @@ fn region_points(curves: &[Curve], loops: &[Loop]) -> Result<Vec<V2>, Refusal> {
 fn told_apart(design: &Design, made: &[u64], pieces: u64, sketch: &Sketch, points: &[V2]) -> Option<Vec<u64>> {
     let entries = outlines(design, pieces).filter(|e| e.len() == made.len())?;
     let newest = entries.iter().flatten().flat_map(|l| &l.1).map(|r| r.primary).max()?;
-    let shapes: Vec<Shape> = sketch.curves.iter().map(|c| shape(&c.piece)).collect();
     // the entry each point lies in
     let mut within: Vec<Option<usize>> = vec![None; points.len()];
     for (k, entry) in entries.iter().enumerate() {
         let loops = entry_loops(std::slice::from_ref(entry), newest, sketch).ok()?;
-        for p in regions::picks_with_strips(&shapes, &loops).ok()?.0 {
-            let at = points.iter().position(|q| near(*q, p, 1e-6))?;
+        for (at, _) in points.iter().enumerate().filter(|(_, p)| regions::holds(&loops, **p)) {
             if within[at].replace(k).is_some() {
                 return None;
             }
