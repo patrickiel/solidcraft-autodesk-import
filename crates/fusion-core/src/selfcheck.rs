@@ -1158,6 +1158,14 @@ fn takes_whole(note: &str) -> bool {
     note.starts_with("the cut removes all of `")
 }
 
+/// What SolidCraft warns of an extrude whose taper brings its profile to nothing before the
+/// distance asked for: the solid ends there, in Fusion too and without a word
+/// (docs/fusion/MAPPING.md "Tapers that close early").
+fn closes_early(note: &str) -> bool {
+    let after = note.strip_prefix("the taper closes the profile ").and_then(|n| n.split_once(" mm from the start, short of the "));
+    after.is_some_and(|(at, asked)| at.parse::<f64>().is_ok() && asked.strip_suffix(" mm asked for").is_some_and(|d| d.parse::<f64>().is_ok()))
+}
+
 /// What SolidCraft warns of a pattern of faces whose picked faces alone do not close: it repeats
 /// the rest of their pocket or boss too (docs/fusion/MAPPING.md "RectangularPattern").
 fn closes_the_rest(note: &str) -> bool {
@@ -1224,7 +1232,7 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = all_said(f)?;
     let solid = f["type"] == "BaseFeature" && (solid_stands(warning, false) || needs_repair(warning).is_some());
-    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || pieces_apart(n) || hollows(n) || takes_whole(n) || closes_the_rest(n) || smooth_already(n) || chain_left_sharp(n));
+    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || pieces_apart(n) || hollows(n) || takes_whole(n) || closes_the_rest(n) || closes_early(n) || smooth_already(n) || chain_left_sharp(n));
     (!solid && !meant).then_some(warning)
 }
 
@@ -2674,6 +2682,11 @@ fn decide_as_told(candidate: import::Candidate, solids: &Value, host: &mut Optio
         loss.push(json!({ "code": "bodies-cut-away", "count": whole.len(),
                           "message": format!("cuts take whole bodies away, in the file as here: SolidCraft marks them with a warning ({})", whole.join(", ")) }));
     }
+    let early = noted(&reply, closes_early);
+    if let (false, Some(loss)) = (early.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "taper-closes-early", "count": early.len(),
+                          "message": format!("tapered extrudes end where their taper closes the profile, before the distance asked for, in the file as here: SolidCraft marks them with a warning ({})", early.join(", ")) }));
+    }
     let more = noted(&reply, closes_the_rest);
     if let (false, Some(loss)) = (more.is_empty(), out.about["loss"].as_array_mut()) {
         loss.push(json!({ "code": "pattern-faces-more", "count": more.len(),
@@ -3238,6 +3251,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "cut-other-side" => ("Cut through all to the side that has material", "extrude", "degraded"),
         "pattern-faces-more" => ("Patterns of faces with the faces that close them", "pattern", "degraded"),
         "bodies-cut-away" => ("Cuts that take a whole body away", "feature", "degraded"),
+        "taper-closes-early" => ("Tapered extrudes that close before their distance", "extrude", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
         "patch-unused" => ("Patch whose surface nothing takes left out", "patch", "dropped"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
@@ -4378,7 +4392,8 @@ mod tests {
         let cavity = "the cut leaves a closed cavity inside `Body 5` that opens on no face, taking 90.79 mm³ (extend the tool through the face to open it)";
         let more = "also copied 1 more face of the same pocket or boss, which the picked faces need to close";
         let gone = "the cut removes all of `Body1 (1)`, `Body1 (2)`";
-        for (words, such) in [(apart, pieces_apart as fn(&str) -> bool), (cavity, hollows), (gone, takes_whole), (more, closes_the_rest)] {
+        let early = "the taper closes the profile 2.875 mm from the start, short of the 3.5 mm asked for";
+        for (words, such) in [(apart, pieces_apart as fn(&str) -> bool), (cavity, hollows), (gone, takes_whole), (more, closes_the_rest), (early, closes_early)] {
             assert_eq!(said(&feature(words)), None);
             assert_eq!(noted(&json!({ "timeline": [feature(words), feature("")] }), such), [format!("Extrude1: {words}")]);
             let other = format!("{words}; something else");

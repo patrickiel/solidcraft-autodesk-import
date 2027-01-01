@@ -2097,6 +2097,12 @@ component stays its solids):
   a warning in SolidCraft ("the cut removes all of `B`") and nothing in Fusion. It refuses
   no history: a body the file keeps would be missing, and the bodies are compared (loss
   `bodies-cut-away`, degraded; `selfcheck::takes_whole`). `Slider_bottom v6` of `Slider_bottom.f3d`.
+- **Tapers that close early**: an extrude whose taper brings the profile to nothing before
+  its distance ends there, in Fusion without a word and in SolidCraft with a warning ("the
+  taper closes the profile 2.875 mm from the start, short of the 3.5 mm asked for"). It
+  refuses no history: the distance stays the file's, with its parameter, and the bodies are
+  compared (loss `taper-closes-early`, degraded; `selfcheck::closes_early`). Extrude6 of
+  `latch_x2.f3d` (a cut of a circle of radius 2.875 mm, 45°, 3.5 mm).
 - **CircularPattern** of whole bodies or of features over a full turn, or of two instances over any angle → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body

@@ -1213,6 +1213,12 @@ GitHub releases.
   solids touch at whole faces (stacked boxes from a STEP file) build; several fillets and
   chamfers are refused that 0.72 to 0.77 built (at a funnel's inside corner, at a drafted
   wall's fold, over two chamfers at a foot where a slot cuts in).
+- Extrude warns when a taper closes the profile before the distance asked for ("the taper
+  closes the profile 2.875 mm from the start, short of the 3.5 mm asked for"); the solid is
+  the one 0.72.1 built without a word. Fusion's check read the new warning as a refusal
+  (`latch_x2.f3d`, Extrude6); it is one of the warnings a history stands with now
+  (`fusion_core::selfcheck::closes_early`). A new SolidCraft can add warnings of this kind:
+  a history that fell to `history-rebuild` with a warning, not an error, is looked at first.
 
 ## SolidCraft 0.72.1 against 0.68.0
 
