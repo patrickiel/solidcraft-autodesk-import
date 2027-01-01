@@ -114,7 +114,7 @@ def block_with_a_sliver(width, off):
 
 
 def design(name, features):
-    return {'format': 'solidcraft/101', 'name': name, 'units': 'mm', 'params': [], 'features': features, 'components': [{'id': 2, 'name': name, 'parent': 0}],
+    return {'format': 'solidcraft/110', 'name': name, 'units': 'mm', 'params': [], 'features': features, 'components': [{'id': 2, 'name': name, 'parent': 0}],
             'occurrences': [{'id': 3, 'component': 2, 'parent': 0, 'name': name + ':1', 'grounded': True,
                              'transform': [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]}]}
 

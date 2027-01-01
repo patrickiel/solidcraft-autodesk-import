@@ -393,6 +393,9 @@ The current lists are at the top of `out/check-report.md` and `out/fusion/check-
   the pair of files it takes) need files saved for the purpose (`docs/TEST-FILES-WANTED.md`) or the owner's
   look in Inventor. Until then such occurrences are shown and named.
 - Patterns of occurrences as patterns (placing does not need them).
+- An insert on a rim between a cone and a flat face (a countersink's outer rim): SolidCraft
+  0.80.0 makes it, the importer still leaves it out before asking (`constraints.rs`, "the
+  circle is no rim of a cylindrical face"; WORKING-NOTES "SolidCraft 0.80.0 against 0.72.1").
 - Constraints: mate of a line and a plane, sides on work geometry, the directed angle (no bit
   found for its sense).
 - Named, not fixed: item flag 0x400 unproved, kind code 11 by its look, 5 changed solids

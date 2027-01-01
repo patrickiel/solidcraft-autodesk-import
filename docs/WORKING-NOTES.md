@@ -100,7 +100,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 - **A text parameter** is `parameters.add {name, expression: TEXT, unit: "text"}`; in a
   document it is not in `params` but in a list of its own:
-  `{"format": "solidcraft/101", "name": "d", "units": "mm", "params": [], "features": [],
+  `{"format": "solidcraft/110", "name": "d", "units": "mm", "params": [], "features": [],
   "text_params": [{"name": "JOBNUM", "text": "F-6802"}]}`. An empty text is taken. Names are
   one set with the number parameters' (a second `A` is refused; so are unit and function
   names).
@@ -1176,6 +1176,32 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   run is still there and reads as this run's. Delete it first.
 - No PowerShell on this machine: `batch-import.cmd` is first run by the `windows-latest` job of
   `.github/workflows/plugin.yml`.
+
+## SolidCraft 0.80.0 against 0.72.1
+
+Found by testing on 2027-01-01; SolidCraft's release notes (0.73.0 to 0.80.0) are on its
+GitHub releases.
+
+- Design document `solidcraft/110`. No field the importer writes is gone or renamed
+  (`verbinder`, `seitenteil`, `bar` and the plan of `tests/test_assembly_constraints.py`
+  written, opened and saved: every key written is in the saved document); a document that
+  says `solidcraft/101` still opens. `plugin check` says of the zip what it said. Nothing in
+  the notes on the plugin interface an importer uses, the manifest or `evaluate`; `eval` has
+  `--fail-on-warnings`.
+- **An insert on a rim between a cone and a flat face is made** (`assembly.constraint.create`
+  with a `circle` pick on a countersink's outer rim: the joint's origin is the circle's centre,
+  the offset is the one asked, nothing moves; `bar.ipt`). 0.72.1 refused it ("no cylindrical
+  face there"). A circle where no edge is (half way up the cone) is refused as before, and so
+  is the axis of a cone. The importer still leaves such a rim out before asking
+  (`constraints.rs`, "the circle is no rim of a cylindrical face"): open, see `docs/STATUS.md`.
+- Of the designs of `docs/fusion/refusals/`, `round-wider-than-the-face-above` is built; the
+  others are refused and built as on 0.72.1, in the same words.
+- The notes name, among much else: a cut that would lose a whole piece stops with an error;
+  an extrude keeps the piece between holes that touch or cross all the way round, and a
+  circle that grows into the picked area leaves a notch; cuts and joins of a body whose
+  solids touch at whole faces (stacked boxes from a STEP file) build; several fillets and
+  chamfers are refused that 0.72 to 0.77 built (at a funnel's inside corner, at a drafted
+  wall's fold, over two chamfers at a foot where a slot cuts in).
 
 ## SolidCraft 0.72.1 against 0.68.0
 
