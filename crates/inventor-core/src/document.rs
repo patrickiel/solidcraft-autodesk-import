@@ -3251,6 +3251,8 @@ pub(crate) mod tests {
             normal: [0.0, 0.0, -1.0],
             piece: "Split1 (removed)".into(),
             along: None,
+            // not written: in a document the normal says which piece keeps the name
+            keeps: Some([0.0, 0.0, 1.0]),
         }));
         part.steps.push(Step::Remove(Remove {
             name: "Split1_2".into(),
@@ -3291,6 +3293,7 @@ pub(crate) mod tests {
                 curves: vec!["l1".into(), "l2".into()],
                 keeps: [2.0, 8.0, 3.0],
             }),
+            keeps: None,
         }));
         let d = write(&part, "plate").json;
         // as SolidCraft 0.72.1 saves solid.split_body with a sketch
@@ -3322,6 +3325,7 @@ pub(crate) mod tests {
                 surface: "Sculpt1 (tool)".into(),
                 keeps: [2.0, 8.0, 3.0],
             }),
+            keeps: None,
         }));
         assert_eq!(part.steps.last().unwrap().needs(), ["Sculpt1 (tool)"]);
         let d = write(&part, "plate").json;

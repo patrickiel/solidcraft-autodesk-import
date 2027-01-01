@@ -2234,9 +2234,14 @@ document):
 - `solid.split_body {body, plane: {origin, normal}, body_name: "NAME (removed)", name: NAME}`
   (document: `{"type": "split", "body", "body_names": ["NAME (removed)"], "plane": {"type":
   "custom", "plane": {origin, x_dir, y_dir}}}`, x_dir × y_dir = the normal). `origin` is the
-  origin of the plane node (property 5) in mm. SolidCraft leaves the body's name with the
-  piece on the side the normal points to, so **the normal points to the side that stays**:
-  n = `dir_u` × `dir_v` of the plane node for side 1 (property 6), −n for side 0.
+  origin of the plane node (property 5) in mm. In a document SolidCraft leaves the body's
+  name with the piece on the side the normal points to, so **the normal points to the side
+  that stays**: n = `dir_u` × `dir_v` of the plane node for side 1 (property 6), −n for side
+  0. The command gives the name to the largest piece, so it gets `keep_name_at` too: the
+  corner of the piece that stays which is farthest from the plane on the normal's side, of
+  the solid before the feature and the solid after it as the stored solid's history has them
+  (of the first body's for two bodies; `convert::split_keeps`). Where that history gives no
+  corner the command has no point, and its largest piece keeps the name.
 - `solid.remove {bodies: ["NAME (removed)"], name: "NAME_2"}` (document: `{"type": "remove",
   "bodies": [...]}`): the piece that was cut off. It is a step built from the split
   (`Step::needs`): whoever leaves the split out leaves it out too (the script route's

@@ -8030,6 +8030,10 @@ impl<'a> Converter<'a> {
             self.body_names.insert(first, body.clone());
             self.body_names.insert(second, piece.clone());
             self.bodies_made.extend([first, second]);
+            let keeps = match along {
+                Some(_) => None,
+                None => self.split_keeps(number, made, origin, normal).map(vec3),
+            };
             self.out.steps.push(Step::Split(Split {
                 name: name.to_string(),
                 body,
@@ -8037,6 +8041,7 @@ impl<'a> Converter<'a> {
                 normal: vec3(normal),
                 piece,
                 along,
+                keeps,
             }));
             self.built.push((number, Built::new(name, Kind::Split)));
             return Ok(());
@@ -8045,6 +8050,10 @@ impl<'a> Converter<'a> {
         let keep = if front { normal } else { mul(normal, -1.0) };
         let piece = format!("{name} (removed)");
         let remove = format!("{name}_2");
+        let keeps = match along {
+            Some(_) => None,
+            None => self.split_keeps(number, None, origin, keep).map(vec3),
+        };
         self.out.steps.push(Step::Split(Split {
             name: name.to_string(),
             body,
@@ -8052,6 +8061,7 @@ impl<'a> Converter<'a> {
             normal: vec3(keep),
             piece: piece.clone(),
             along,
+            keeps,
         }));
         self.out.steps.push(Step::Remove(Remove {
             name: remove.clone(),
@@ -8062,6 +8072,43 @@ impl<'a> Converter<'a> {
         built.more.push(remove);
         self.built.push((number, built));
         Ok(())
+    }
+
+    /// The corners of the piece of a split that keeps the body's name, and those of the other
+    /// piece where the file has it, as the stored solid's own history has them (mm). `made`:
+    /// the two bodies it makes; none for a trim, where the corners are those of the solid
+    /// before it that the solid after it still has.
+    fn split_corners(&self, number: u32, made: Option<(u32, u32)>) -> R<(Vec<V3>, Vec<V3>)> {
+        let index = |n: u32| self.m.index_of(n).ok_or("it could not be read");
+        match made {
+            Some((first, second)) => {
+                let points = |body: u32| -> R<Vec<V3>> { Ok((self.as_made)(index(body)?, None)?.points) };
+                Ok((points(first)?, points(second)?))
+            }
+            None => {
+                let around = (self.around)(index(number)?)?;
+                let points = |solids: &[Solid]| -> Vec<V3> {
+                    solids.iter().flat_map(|s| s.points.clone()).collect()
+                };
+                let (before, after) = (points(&around.before), points(&around.after));
+                let there = |p: &V3| before.iter().any(|q| near(*p, *q, 1e-5));
+                Ok((after.into_iter().filter(there).collect(), Vec::new()))
+            }
+        }
+    }
+
+    /// A corner of the piece that keeps the body's name at a split by a plane, the one
+    /// farthest from the plane on the side `normal` points to (MAPPING.md "Split"); none when
+    /// the stored solid's history does not give one.
+    fn split_keeps(&self, number: u32, made: Option<(u32, u32)>, origin: V3, normal: V3) -> Option<V3> {
+        let (stays, other) = self.split_corners(number, made).ok()?;
+        stays
+            .into_iter()
+            .filter(|p| !other.iter().any(|q| near(*p, *q, 1e-5)))
+            .map(|p| (dot(sub(p, origin), normal), p))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .filter(|(d, _)| *d > 1e-3)
+            .map(|(_, p)| p)
     }
 
     /// The curves of a sketch a split divides its body along, and a point on the piece that
@@ -8099,22 +8146,7 @@ impl<'a> Converter<'a> {
         let curves = self.whole_curves(ps, items, &pieces, "chain")?;
         let frame = ps.frame();
 
-        let index = |n: u32| self.m.index_of(n).ok_or("it could not be read");
-        let (stays, other) = match made {
-            Some((first, second)) => {
-                let points = |body: u32| -> R<Vec<V3>> { Ok((self.as_made)(index(body)?, None)?.points) };
-                (points(first)?, points(second)?)
-            }
-            None => {
-                let around = (self.around)(index(number)?)?;
-                let points = |solids: &[Solid]| -> Vec<V3> {
-                    solids.iter().flat_map(|s| s.points.clone()).collect()
-                };
-                let (before, after) = (points(&around.before), points(&around.after));
-                let there = |p: &V3| before.iter().any(|q| near(*p, *q, 1e-5));
-                (after.into_iter().filter(there).collect(), Vec::new())
-            }
-        };
+        let (stays, other) = self.split_corners(number, made)?;
         let drawn: Vec<V2> = pieces
             .iter()
             .flat_map(|p| (0..=16).map(|k| p.at(f64::from(k) / 16.0)))
@@ -8762,13 +8794,16 @@ impl<'a> Converter<'a> {
             Tool::Plane { origin, front } => {
                 let piece = format!("{name} (removed)");
                 let remove = format!("{name}_2");
+                let normal = if keeps_behind { mul(front, -1.0) } else { front };
+                let keeps = self.split_keeps(number, None, origin, normal).map(vec3);
                 self.out.steps.push(Step::Split(Split {
                     name: name.to_string(),
                     body: target,
                     origin: vec3(origin),
-                    normal: vec3(if keeps_behind { mul(front, -1.0) } else { front }),
+                    normal: vec3(normal),
                     piece: piece.clone(),
                     along: None,
+                    keeps,
                 }));
                 self.out.steps.push(Step::Remove(Remove {
                     name: remove.clone(),
@@ -8803,6 +8838,7 @@ impl<'a> Converter<'a> {
                         surface: tool.clone(),
                         keeps: vec3(keeps),
                     }),
+                    keeps: None,
                 }));
                 self.out.steps.push(Step::Remove(Remove {
                     name: remove.clone(),

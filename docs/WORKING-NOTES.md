@@ -729,8 +729,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   and blob"); a plain document JSON beside its STEP files opens.
 - **Splitting and removing bodies.**
   - `solid.split_body {body, plane: {origin, normal} | "XY" | work plane name, name,
-    body_name?}`: `body` is required. The piece on the side the normal points to keeps the
-    name; the other is `body_name`, by default `NAME (1)` (a second split: `NAME (1)'`). Each
+    body_name?}`: `body` is required. **The largest piece keeps the name**, whichever way the
+    normal points (0.80.0; pieces of equal size: the one on the normal's side), unless
+    `keep_name_at` picks one. A split in a written document, which has no `name_kept_by`,
+    leaves the name on the side the normal points to, as the command did up to 0.72.1
+    (`bar`, cut at x = 100 and x = 400 with both normals; `Aluminum 3x1x10 C.ipt`). The other
+    piece is `body_name`, by default `NAME (1)` (a second split: `NAME (1)'`). Each
     lump is a body of its own (0.62.0: the U of a box cut across both legs gives three), named by
     `body_names`; when the side that keeps the name has two lumps, one keeps it. `keep_name_at` (a point in one
     piece) chooses the piece that keeps the name. The answer has `created_bodies`, `changed_bodies`,
@@ -759,8 +763,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - `keep_name_at` outside every piece is refused ("choose a point on the piece that should keep
     the name"). Without a point the names are exchanged by calling the body by the other name
     from its maker on.
-  - `solid.remove {bodies: [names], name}` takes bodies out from there on. No command trims: a
-    trim is a split and a remove.
+  - `solid.remove {bodies: [names], name}` takes bodies out from there on. The importer's trim
+    is a split and a remove. Split Body has a trim of its own since 0.80.0 (`trim_planes`, the
+    planes in order, and `trim_piece {sides: [true for the positive side], at?}`, the one
+    piece to keep): not tried.
   - Document: `{"type": "split", "name", "body", "body_names": ["piece"], "plane": {"type":
     "custom", "plane": {origin, x_dir, y_dir}}}` (normal x_dir × y_dir) and `{"type": "remove",
     "name", "bodies"}`. Several planes: `"plane": {"type": "origin", "name": "XY"}` (not looked
@@ -1194,6 +1200,11 @@ GitHub releases.
   face there"). A circle where no edge is (half way up the cone) is refused as before, and so
   is the axis of a cone. The importer still leaves such a rim out before asking
   (`constraints.rs`, "the circle is no rim of a cylindrical face"): open, see `docs/STATUS.md`.
+- **`solid.split_body` gives the body's name to the largest piece**, no more to the side the
+  normal points to; a split in a document the importer writes still goes by the normal (see
+  "Splitting and removing bodies"). The command script's split at a plane therefore names its
+  piece by `keep_name_at`; without it the trim of `Aluminum 3x1x10 C.ipt` and of the four
+  `Fan Cover Mold_BB-100-1-8` parts removed the piece that stays.
 - Of the designs of `docs/fusion/refusals/`, `round-wider-than-the-face-above` is built; the
   others are refused and built as on 0.72.1, in the same words.
 - The notes name, among much else: a cut that would lose a whole piece stops with an error;

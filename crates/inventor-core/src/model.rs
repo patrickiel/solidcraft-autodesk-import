@@ -1064,6 +1064,10 @@ pub struct Split {
     pub piece: String,
     /// What it is divided along in place of the plane.
     pub along: Option<Along>,
+    /// At a plane: a corner (mm) of the piece on the side `normal` points to, where the stored
+    /// solid's history gives one. The command takes it, since a split made by a command gives
+    /// the name to its largest piece; a split of a written document goes by the normal.
+    pub keeps: Option<V3>,
 }
 
 /// What divides a body when it is no plane; `keeps` is a point (mm) on the piece that keeps

@@ -769,7 +769,12 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         params["tool_sheet"] = json!("body");
                         params["keep_name_at"] = json!(keeps);
                     }
-                    None => params["plane"] = json!({ "origin": s.origin, "normal": s.normal }),
+                    None => {
+                        params["plane"] = json!({ "origin": s.origin, "normal": s.normal });
+                        if let Some(keeps) = s.keeps {
+                            params["keep_name_at"] = json!(keeps);
+                        }
+                    }
                 }
                 out.push(command("solid.split_body", params));
             }
@@ -2153,6 +2158,7 @@ mod tests {
             normal: [0.0, 0.0, -1.0],
             piece: "Split1 (removed)".into(),
             along: None,
+            keeps: Some([1.0, 2.0, 0.0]),
         }));
         part.steps.push(Step::Remove(Remove {
             name: "Split1_2".into(),
@@ -2163,12 +2169,14 @@ mod tests {
         assert_eq!(part.steps.last().unwrap().needs(), ["Split1"]);
         let mut commands = super::write(&part, "p");
         let (remove, split) = (commands.pop().unwrap(), commands.pop().unwrap());
-        // the piece on the side the normal points to keeps the body's name; the other one
-        // gets the name the remove takes
+        // the piece on the side the normal points to keeps the body's name, by a corner of
+        // it (a command's split gives the name to the largest piece); the other one gets the
+        // name the remove takes
         assert_eq!(
             split,
             json!({ "command": "solid.split_body", "params": { "body": "Solid1",
                     "plane": { "origin": [0.0, 0.0, 5.0], "normal": [0.0, 0.0, -1.0] },
+                    "keep_name_at": [1.0, 2.0, 0.0],
                     "body_name": "Split1 (removed)", "name": "Split1" } })
         );
         assert_eq!(
