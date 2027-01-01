@@ -982,7 +982,8 @@ fn outside_brackets(words: &str) -> Vec<&str> {
 /// Whether SolidCraft's heal of an imported solid, in its words `first` and `rest`, leaves the
 /// solid as it was and SMLib's check without a failure: tolerances made tighter, curve pieces
 /// of no length cut out, each with nothing moved by more than the bodies are compared to and
-/// no tolerance raised, or faces split at their seam. A heal that takes faces away, trims
+/// no tolerance raised, or faces split at their seam or their seam turned clear of other edges.
+/// A heal that takes faces away, trims
 /// edges or leaves a test failing does not; with `failing` the last two do, the trims with no
 /// gap wider than the bodies are compared to.
 fn healed(first: &str, rest: &[&str], failing: bool) -> bool {
@@ -996,7 +997,7 @@ fn healed(first: &str, rest: &[&str], failing: bool) -> bool {
         let (what, how) = step.strip_suffix(')')?.split_once(" (")?;
         let mut what = what.split(", ");
         if how.strip_prefix("check fails ").and_then(|w| w.split_once(" tests now, was ")).is_some_and(|(n, _)| left(n)) {
-            return what.all(|w| counted(w, " faces split at seam")).then_some(true);
+            return what.all(|w| counted(w, " faces split at seam") || counted(w, " seams moved")).then_some(true);
         }
         if let Some(gap) = how.strip_prefix("max trim gap ").and_then(|w| w.strip_suffix(" mm; no tolerance raised")).filter(|_| failing) {
             return (gap.parse::<f64>().ok()? <= ABS && what.all(|w| counted(w, " edge curves trimmed"))).then_some(false);
@@ -4115,6 +4116,8 @@ mod tests {
             heal("1 curve pieces of no length cut out (nothing moved more than 1.88e-9 mm; no tolerance raised); SMLib's check fails 0 tests, was 1"),
             heal("tolerances tightened on 22 edges and 44 vertices, 2 curve pieces of no length cut out (nothing moved more than 1.88e-8 mm; no tolerance raised); SMLib's check fails 0 tests, was 9"),
             heal("1 faces split at seam (check fails 0 tests now, was 1)"),
+            // the screw `90065A113` of `Case_Revision 1 v19.f3d`
+            heal("1 seams moved, 1 faces split at seam (check fails 0 tests now, was 2)"),
             format!("{}; solid #7: 2 seam edges added to faces that wind around their surface", heal(&format!("{tightened}; SMLib's check fails 0 tests, was 6"))),
             // the words of 0.72.1 on edges off their faces, and on patches carried on
             "solid #4916: 16 edges lie off their faces' surfaces (up to 2.234e-3 mm, the edge from (8.339, -10.396, 1.405) to (9.706, -8.387, 1.905)): their tolerances cover the gaps".into(),
