@@ -2580,6 +2580,11 @@ loop".
 
 ### Reading the results
 
+- **A step of the blockers' plan counts its reasons, not what reading them gives.** Before a step is
+  taken, list its reasons by name in the `--json` answers of `tools/fusion_blockers.py` and look
+  each component up in `docs/fusion/REFUSALS.md`: "Chamfers of two distances or an angle, other fillet
+  kinds" stood first with 27 components, 16 of them tangency weights and chord lengths, which are
+  refused for good (`FOR_GOOD` there), and none of the rest waited for it alone.
 - More reported losses can be progress: a feature that was one dropped loss may come back as
   several degraded ones, and an honest order can reveal a loss that was hidden (dish-shaped).
 - **A loss can hide a later one.** A feature that is carried over shows what was behind it
