@@ -12618,6 +12618,37 @@ enum Corner {
     Flat,
     /// 2: by the look a mitre.
     NotProved,
+    /// 3: by the look a blend, which SolidCraft does not have. Where no corner exists the
+    /// chamfer is as any other.
+    Blend,
+}
+
+/// Whether three edges or more of a chamfer's `sets` meet in a point, so that its corner says
+/// what stands there. None: it cannot be told, from a set of picked faces or an edge not read.
+/// The pieces of a parted edge are listed with one and the same copy.
+fn three_meet(design: &Design, sets: &[ChamferSet]) -> Option<bool> {
+    let mut edges: Vec<[[f64; 3]; 3]> = Vec::new();
+    for set in sets {
+        if set.faces.is_some() {
+            return None;
+        }
+        for s in held(design, set.edges?)? {
+            for copy in selection_copies(design, s, false)? {
+                let at = |t| edge_at(design, s, copy, t).ok().map(|e| e.0);
+                let edge = [at(0.0)?, at(0.5)?, at(1.0)?];
+                if !edges.iter().any(|e| (0..3).all(|k| same_place(e[k], edge[k]))) {
+                    edges.push(edge);
+                }
+            }
+        }
+    }
+    let ends: Vec<[f64; 3]> = edges.iter().flat_map(|e| [e[0], e[2]]).collect();
+    Some(ends.iter().any(|p| ends.iter().filter(|q| same_place(*p, **q)).count() > 2))
+}
+
+/// Whether two points (mm) are one.
+fn same_place(a: [f64; 3], b: [f64; 3]) -> bool {
+    (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)
 }
 
 /// The chamfer `id`: its corner, the byte B of its header and its sets, in order (FORMAT.md
@@ -12648,10 +12679,10 @@ fn chamfer_sets(design: &Design, id: u64) -> Option<(Corner, u8, Vec<ChamferSet>
             (Corner::NotStored, chain, vec![ChamferSet { kind, distance, second, angle, marked: false, lead: None, edges: None, faces: None, others: false }])
         }
         2 | 3 => {
-            // 3 is a blend, which SolidCraft does not have
             let corner = match c.u32()? {
                 1 => Corner::Flat,
                 2 => Corner::NotProved,
+                3 => Corner::Blend,
                 _ => return None,
             };
             if version == 3 && c.u8()? != 0 {
@@ -16802,6 +16833,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some((corner, chain, sets)) = chamfer_sets(&design, f) else {
                 return Err(refusal("chamfer-header", "", me("has a header or a set that is not read")));
             };
+            if corner == Corner::Blend && three_meet(&design, &sets) != Some(false) {
+                return Err(refusal("chamfer-header", "blended corner", me("rounds the corner where three of its edges meet, or picks faces, which do not tell it")));
+            }
             for set in sets {
                 let sizes = match (set.kind, set.second, set.angle) {
                     (1, None, None) if !set.marked => None,
@@ -16894,7 +16928,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         out.bordered.insert(name.clone());
                     }
                     // three edges can meet, and SolidCraft has a flat corner for one distance only
-                    if edges.len() > 2 && second.is_none() {
+                    if edges.len() > 2 && second.is_none() && corner != Corner::Blend {
                         let corners = if corner == Corner::Flat { &mut out.flat_corners } else { &mut out.untold_corners };
                         corners.insert(name.clone());
                     }
@@ -22140,13 +22174,13 @@ mod tests {
         assert_eq!(read(1, 1, 1, 0, one, [Some(12), Some(13), None]), Some((Corner::Flat, 1, vec![set(1, Some(12), Some(13))])));
         // a slot that names something that is no holder: not read
         assert_eq!(read(1, 1, 1, 0, one, [Some(20), None, None]), None);
-        // the corner: 2 is taken for one that is not told, 3 is a blend, which is not read
+        // the corner: 2 is taken for one that is not told, 3 is a blend
         let corner = |n| {
             let (meta, bulk) = chamfer_streams(n, 1, 1, 1, 0, one, [Some(12), None, None]);
             let meta = structure::meta(&meta).unwrap();
             chamfer_sets(&Design::new(&meta, &bulk).unwrap(), 10).map(|c| c.0)
         };
-        assert_eq!([1, 2, 3, 0].map(corner), [Some(Corner::Flat), Some(Corner::NotProved), None, None]);
+        assert_eq!([1, 2, 3, 0].map(corner), [Some(Corner::Flat), Some(Corner::NotProved), Some(Corner::Blend), None]);
     }
 
     #[test]
@@ -22331,6 +22365,25 @@ mod tests {
         assert_eq!(read(&[(STRAIGHT_EDGE, &line[..5], 0)]), Err("edge copy of another length"));
         // a pick that is stored nowhere
         assert_eq!(read(&[]), Err("edge not stored"));
+    }
+
+    #[test]
+    fn three_edges_of_a_chamfer_meet_where_three_ends_are_one_point() {
+        let meet = |copies: &[(&str, &[f64], usize)], faces| {
+            let (meta, bulk) = edge_streams(copies);
+            let meta = structure::meta(&meta).unwrap();
+            let set = ChamferSet { kind: 1, distance: None, second: None, angle: None, marked: false, lead: None, edges: Some(10), faces, others: false };
+            three_meet(&Design::new(&meta, &bulk).unwrap(), &[set])
+        };
+        // from one corner along each axis (start and direction, cm)
+        let [x, y, z]: [&[f64]; 3] = [&[1.0, 1.0, 0.0, 2.0, 0.0, 0.0], &[1.0, 3.0, 0.0, 0.0, -2.0, 0.0], &[1.0, 1.0, 0.0, 0.0, 0.0, 2.0]];
+        let line = |v| (STRAIGHT_EDGE, v, 0);
+        assert_eq!(meet(&[line(x), line(y), line(z)], None), Some(true));
+        // a parted edge is listed twice with one copy; two edges are no corner
+        assert_eq!(meet(&[line(x), line(y), line(y)], None), Some(false));
+        // an edge that is not read, and picked faces, do not tell
+        assert_eq!(meet(&[line(x), line(&y[..5])], None), None);
+        assert_eq!(meet(&[line(x)], Some(10)), None);
     }
 
     #[test]
