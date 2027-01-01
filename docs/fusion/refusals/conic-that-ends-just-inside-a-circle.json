@@ -1,0 +1,152 @@
+{
+ "format": "solidcraft/110",
+ "name": "conic-that-ends-just-inside-a-circle",
+ "units": "mm",
+ "params": [],
+ "features": [
+  {
+   "type": "sketch",
+   "id": 4,
+   "name": "Sketch4",
+   "plane": {
+    "type": "origin",
+    "name": "XY"
+   },
+   "sketch": {
+    "points": [
+     {
+      "id": "origin",
+      "pos": [
+       0.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p1",
+      "pos": [
+       12,
+       0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p2",
+      "pos": [
+       6,
+       8
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p3",
+      "pos": [
+       12,
+       5
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p4",
+      "pos": [
+       9.99,
+       5
+      ],
+      "fixed": true
+     }
+    ],
+    "curves": [
+     {
+      "id": "k1",
+      "construction": false,
+      "type": "circle",
+      "c": 0,
+      "r": 10.0
+     },
+     {
+      "id": "k2",
+      "construction": false,
+      "type": "circle",
+      "c": 1,
+      "r": 5.0
+     },
+     {
+      "id": "k3",
+      "construction": false,
+      "type": "conic",
+      "a": 2,
+      "b": 3,
+      "apex": 4,
+      "rho": 0.5
+     }
+    ],
+    "constraints": []
+   },
+   "component": 2
+  },
+  {
+   "type": "extrude",
+   "id": 5,
+   "name": "Extrude5",
+   "sketch": 4,
+   "profiles": {
+    "type": "points",
+    "points": [
+     [
+      9.5,
+      4.5
+     ]
+    ]
+   },
+   "extent": {
+    "distance": "5 mm",
+    "convention": "total_distance",
+    "direction": "positive"
+   },
+   "operation": "new_body",
+   "component": 2
+  }
+ ],
+ "components": [
+  {
+   "id": 2,
+   "name": "conic-that-ends-just-inside-a-circle",
+   "parent": 0
+  }
+ ],
+ "occurrences": [
+  {
+   "id": 3,
+   "component": 2,
+   "parent": 0,
+   "name": "conic-that-ends-just-inside-a-circle:1",
+   "grounded": true,
+   "transform": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}

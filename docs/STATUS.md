@@ -28,11 +28,12 @@ undo. An item leaves when it is answered.
 
 ### Answered, in force
 
-- Two more reports to SolidCraft are allowed (owner, 2026-12-30), each only once the fault is seen on the newest SolidCraft,
-  with a small design of our own and no third-party data: "unknown profile" for a region in the corner between two circles
-  and a conic (Extrude11 of `Minolta 2006-3309-2 v9.f3d`), and a pattern or mirror of an extrude that starts on a cylinder
-  starting each copy level, without a warning (C-Pattern1 of `Tire.f3d`). Until SolidCraft builds them the two files open as their exact
-  solids. Any other report needs the owner's word.
+- The two reports the owner allowed on 2026-12-30 are posted (2027-01-02, seen on SolidCraft 0.80.0, each with a small
+  design of our own): #46551, "unknown profile" where a conic runs a few nanometres inside a circle before it ends on it
+  (Extrude11 of `Minolta 2006-3309-2 v9.f3d`), and #46552, copies of an extrude that starts on a cylinder start level when
+  the design gives the face by a point under the feature (C-Pattern1 of `Tire.f3d`). Lead for the importer from the second:
+  a start point on the same face beside the feature's footprint gives right copies (`docs/fusion/REFUSALS.md` case 10).
+  Any other report needs the owner's word.
 - No features the designer never made (owner, 2026-12-29): the six Alu C channels (VEX) and the Fusion fillets with a
   tangency weight or a chord length stay exact solids (the attempt is the local branch `parked-fillet-conic`).
 - The choices of wording stay as they are (owner, 2026-12-30), each named in the import's report: `sketch-onto-wall`,

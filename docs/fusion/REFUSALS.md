@@ -124,6 +124,9 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
 | 5b | `chamfers-at-a-step-on-a-cylinder.foot` | "SMLib chamfer: operation: the blend failed (status 1001): failed: a step of the fillet executive failed (the error info says which): Fillet Corner Error: Vertex Computation Failure" | the same file | |
 | 7 | `hole-beside-a-wall` | "the hole's depth, measured from its position, ends at or above the face it enters" | 1 / 1, these words | `Prusawire.2026.R1_Modeled_Belts.f3z` `mcu_base_einsy v2` Hole7 |
 | 8 | `tool-with-a-sliver` | "Tool is a surface body, and a join needs solids: Thicken it first, or Stitch closed surfaces with Surface › Stitch" | 1 / 1, these words | `CENTERSTAGE_Off_Season_Fusion360.f3z` `Claw_Undermount v8` Combine1 |
+| 9 | `conic-that-ends-just-inside-a-circle` | SolidCraft 0.80.0: "unknown profile at [9.5, 4.5] in Sketch4" | 1 / 1 on 0.80.0, these words | `github/cannam__minolta-2006-3309-2/Minolta 2006-3309-2 v9.f3d` Extrude11 |
+| 10 | `pattern-of-a-tooth-on-a-cylinder` (`.mirror`: a mirror) | SolidCraft 0.80.0: no error, no warning; the copies start level: 2295.187 mm³ of 2400 for 6 teeth (`.mirror` 779.037 of 800) | 1 / 1 on 0.72.1 (level copies); not asked again on 0.80.0 | `Tire.f3d` C-Pattern1 |
+| 10b | `pattern-of-a-tooth-on-a-cylinder.wider` | SolidCraft 0.80.0: the copies start 5 mm above the cylinder; "the joined piece doesn't touch `Body1`, so `Body1` is now in 6 separate pieces (New Body makes it a body of its own)" | | |
 
 1. **A round larger than the cylinder it rolls in.** A pin of radius 5 mm with a conical tip
    (revolve), the edge between cylinder and cone rounded with 20 mm. The round is a piece of a
@@ -203,6 +206,23 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
    0.0005 mm beside it too; a strip of 1 mm with 0.0347 mm is read as a solid. That it is possible:
    `tool-with-a-sliver.possible`, the surface on the strip's edges, is a solid of 1000 mm³ and joins. The
    sample's import says it of its sliver in other words (below, "Behind a named piece of a cut").
+9. **A conic that runs just inside a circle before it ends on it** (0.80.0; reported, #46551). Two circles that cross (radii 10 and
+   5 mm) and a conic from one to the other, its apex 0.01 mm beside the point that makes it tangent to both: over
+   its last 0.019 mm it runs up to 5.8e-6 mm inside the larger circle. The region between the three is not found.
+   An extrude of all profiles loses the larger circle too, with no warning (392.699 mm³, the small circle alone).
+   Refused with the apex 0.001 to 0.02 mm beside the point (5.8e-8 to 2.3e-5 mm inside); at 0.0001 and at
+   0.05 mm it builds. One circle with the conic and two lines fails too ("has no closed profiles"); an arc that
+   runs 1.4e-5 mm inside builds. That it is possible: `conic-that-ends-just-inside-a-circle.possible`, the tangent conic
+   (17.5259 mm³). The sample's conic runs 5.4e-6 mm inside its circle of 6.5 mm; with its third point moved
+   0.002 mm outwards the region is found.
+10. **A pattern or mirror of an extrude that starts on a cylinder, the face given by a point alone** (0.80.0; reported, #46552). A disc of
+   radius 50 mm and a tooth of 8 x 10 x 5 mm joined to it, `from` the point (14, 48, 10) under the tooth. The
+   tooth itself follows the cylinder (400 mm³); its copies start on the plane at the height of the point
+   (they end at 53.0 instead of 53.990). With a tooth 10 mm wide (10b) they follow a cylinder, but 5 mm
+   too far out, as if they started on the first tooth's end. It depends on the point: on the same
+   cylinder beside the tooth, (14, 48, 2), every copy is right, and so are the copies of a new body. That it is possible:
+   `pattern-of-a-tooth-on-a-cylinder.possible` has the face's name beside the point (`face_names`, as SolidCraft saves an
+   extrude it made itself) and gives 2400 mm³, the wider tooth and the mirror too. On 0.72.1 the name did not help the sample.
 
 ## Fillets and chamfers of the samples, reading checked
 

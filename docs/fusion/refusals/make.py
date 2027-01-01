@@ -17,8 +17,8 @@ XY = {'type': 'origin', 'name': 'XY'}
 
 def sketch(id_, plane, points, curves):
     """A sketch of fixed points and of curves between them: ('line', a, b), ('arc', centre, a,
-    b) counter-clockwise from a to b, ('circle', centre, radius); points are numbered from 1
-    (0 is the origin)."""
+    b) counter-clockwise from a to b, ('circle', centre, radius), ('conic', a, b, apex, rho);
+    points are numbered from 1 (0 is the origin)."""
     pts = [{'id': 'origin', 'pos': [0.0, 0.0], 'fixed': True}] + [{'id': 'p%d' % (i + 1), 'pos': list(p), 'fixed': True} for i, p in enumerate(points)]
     out = []
     for i, c in enumerate(curves):
@@ -27,6 +27,8 @@ def sketch(id_, plane, points, curves):
             one.update(a=c[1], b=c[2])
         elif c[0] == 'arc':
             one.update(c=c[1], a=c[2], b=c[3])
+        elif c[0] == 'conic':
+            one.update(a=c[1], b=c[2], apex=c[3], rho=c[4])
         else:
             one.update(c=c[1], r=c[2])
         out.append(one)
@@ -226,6 +228,29 @@ def designs():
         tool = {'type': 'import', 'id': 6, 'name': 'Import6', 'file': 'Tool.step', 'step': block_with_a_sliver(0.001, off), 'component': 2, 'body_names': ['Tool']}
         join = {'type': 'combine', 'id': 7, 'name': 'Combine7', 'operation': 'join', 'target': 'Body1', 'tools': ['Tool'], 'keep_tools': False, 'component': 2}
         out[name] = design(name, [square, extrude(5, 4, [(10, 5)], '-3 mm'), tool, join])
+    # 9. The region between two circles that cross (radii 10 and 5, 12 mm apart) and a conic
+    # from one to the other. With its apex at (10, 5) the conic is tangent to both; 0.01 mm
+    # beside that it runs 0.0000058 mm inside the larger circle over the last 0.019 mm before
+    # its end, and the region is not found.
+    for name, x in (('conic-that-ends-just-inside-a-circle', 9.99), ('conic-that-ends-just-inside-a-circle.possible', 10)):
+        corner = sketch(4, XY, [(12, 0), (6, 8), (12, 5), (x, 5)], [('circle', 0, 10.0), ('circle', 1, 5.0), ('conic', 2, 3, 4, 0.5)])
+        out[name] = design(name, [corner, extrude(5, 4, [(9.5, 4.5)], '5 mm')])
+    # 10. A pattern of a tooth that starts on a cylinder (From Object) and is joined to it: a
+    # disc of radius 50, a tooth 8 x 10 mm and 5 mm high, the start face given by its point
+    # (14, 48, 10) under the tooth. The copies start level; those of a tooth 10 mm wide start
+    # 5 mm above the disc. With the face's name beside the point every copy is the tooth.
+    beside = {'type': 'custom', 'plane': {'origin': [0.0, 60.0, 0.0], 'x_dir': [-1.0, 0.0, 0.0], 'y_dir': [0.0, 0.0, 1.0]}}
+    around = {'type': 'pattern', 'id': 8, 'name': 'Pattern8', 'features': [7], 'bodies': [],
+              'pattern': {'type': 'circular', 'origin': [0.0, 0.0, 0.0], 'axis': [0.0, 0.0, 1.0], 'count': '6', 'angle': '360 deg'}, 'component': 2}
+    across = {'type': 'mirror', 'id': 8, 'name': 'Mirror8', 'features': [7], 'bodies': [], 'plane': {'type': 'origin', 'name': 'XZ'}, 'component': 2}
+    for end, half, named, copies in (('', 4, False, around), ('.wider', 5, False, around), ('.mirror', 4, False, across), ('.possible', 4, True, around)):
+        name = 'pattern-of-a-tooth-on-a-cylinder' + end
+        tooth = extrude(7, 6, [(-14, 10)], '5 mm', 'join')
+        tooth['extent']['from'] = [14.0, 48.0, 10.0]
+        if named:
+            tooth['face_names'] = ['F5:side:k1']
+        outline = sketch(6, beside, [(-14 - half, 5), (-14 + half, 5), (-14 + half, 15), (-14 - half, 15)], [('line', 1, 2), ('line', 2, 3), ('line', 3, 4), ('line', 4, 1)])
+        out[name] = design(name, [sketch(4, XY, [], [('circle', 0, 50.0)]), extrude(5, 4, [(0, 0)], '20 mm'), outline, tooth, copies])
     return out
 
 
