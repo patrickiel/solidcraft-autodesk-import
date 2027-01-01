@@ -18,6 +18,7 @@ use crate::gear::Teeth;
 use crate::chained;
 use crate::joining;
 use crate::keyway;
+use crate::rim;
 use crate::kinds;
 use crate::lean;
 use crate::model::*;
@@ -449,6 +450,8 @@ enum Kind {
     /// what the generators of keyways in shafts and in hubs cut
     ShaftKeyway,
     HubKeyway,
+    /// a side flange of a belt pulley, by its generator
+    PulleyFlange,
     /// whole bodies turned and moved
     Move,
     /// whole bodies scaled
@@ -6552,6 +6555,9 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_hub_keyway) {
             return Some(Kind::HubKeyway);
         }
+        if class.is_some_and(kinds::is_pulley_flange) {
+            return Some(Kind::PulleyFlange);
+        }
         if class.is_some_and(kinds::is_fold) {
             return Some(Kind::Fold);
         }
@@ -6961,6 +6967,7 @@ impl<'a> Converter<'a> {
                 Kind::SpurGear => "spur gear",
                 Kind::ShaftKeyway => "shaft keyway",
                 Kind::HubKeyway => "hub keyway",
+                Kind::PulleyFlange => "pulley flange",
                 Kind::Move => "move",
                 Kind::Scale => "scale",
                 Kind::DeleteFaces => "delete face",
@@ -7061,6 +7068,10 @@ impl<'a> Converter<'a> {
                 (kind @ (Kind::ShaftKeyway | Kind::HubKeyway), Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.keyway(f.number, properties, &name, kind)
+                }
+                (Kind::PulleyFlange, Body::Feature { properties }) => {
+                    self.out.counts.revolve += 1;
+                    self.pulley_flange(f.number, properties, &name)
                 }
                 (Kind::Move, Body::Feature { properties }) => {
                     self.out.counts.moved += 1;
@@ -16902,6 +16913,71 @@ impl<'a> Converter<'a> {
             b.more.push(own);
         }
         b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
+        Ok(())
+    }
+
+    /// A flange the generator of belt pulleys puts on a side of the pulley
+    /// (docs/inventor/MAPPING.md "Pulley flange").
+    fn pulley_flange(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let given = |own: &str| -> R<(String, f64)> {
+            let (parameter, value) = self.generated(properties, own)?;
+            Ok((parameter, value * 10.0))
+        };
+        let (width, height, base) = (given("da_wf")?, given("da_hf")?, given("da_D0")?);
+        let lean = self.generated(properties, "da_BendAng")?;
+        let Some((origin, direction)) = properties.iter().find_map(|&p| {
+            match self.m.get_as(p, n::AXIS)?.body {
+                Body::Axis { origin, direction } => Some((origin, direction)),
+                _ => None,
+            }
+        }) else {
+            return Err("its axis could not be read".into());
+        };
+        let planes = self.planes_of(properties);
+        let &(at, u, v) = planes.first().ok_or("the side it stands on could not be read")?;
+        let (normal, axis) = (unit(cross(u, v))?, unit(direction)?);
+        if (dot(normal, axis).abs() - 1.0).abs() > 1e-9 {
+            return Err("the side it stands on is not square to its axis".into());
+        }
+        let centre = mul(add(origin, mul(normal, dot(sub(at, origin), normal))), 10.0);
+        let (items, inside) = rim::Rim {
+            width: (&width.0, width.1),
+            height: (&height.0, height.1),
+            base: (&base.0, base.1),
+            lean: (&lean.0, lean.1),
+        }
+        .outline()
+        .ok_or("its numbers do not give a flange")?;
+        let x = unit(u)?;
+        let sketch = format!("{name}_sketch");
+        self.out.steps.push(Step::Sketch(Sketch {
+            name: sketch.clone(),
+            plane: SketchPlane::Free,
+            frame: Frame {
+                origin: centre,
+                x,
+                y: normal,
+                normal: cross(x, normal),
+            },
+            items,
+            wires: Vec::new(),
+            shown: Some(false),
+        }));
+        self.out.steps.push(Step::Revolve(Revolve {
+            name: name.to_string(),
+            sketch,
+            profiles: vec![inside],
+            operation: Operation::Join,
+            axis: RevolveAxis::Free {
+                origin: vec3(centre),
+                direction: normal,
+            },
+            angle: None,
+            direction: Direction::Positive,
+        }));
+        let mut b = Built::new(name, Kind::PulleyFlange);
+        b.operation = Some(Operation::Join);
         self.built.push((number, b));
         Ok(())
     }

@@ -1435,6 +1435,14 @@ several slots with round corners at the floor.
 35 parts with a keyway have been checked with SolidCraft 0.72.1: 29 exact and three within
 tolerance, on both routes. Two of the other three lose an iFeature.
 
+**Pulley flange** (FORMAT.md of the same name; `rim.rs`) → a sketch `NAME_sketch` of half its
+section through the axis, and a revolve `NAME` joined to the pulley. The generator's parameters
+drive the sketch (`da_wf`, `da_hf`, `da_D0`, `da_BendAng`). The distance of the flange from the
+middle of the pulley is a number: a change of the belt's width does not move it. A flange with no
+lean is a rectangle there, and its angle parameter drives nothing. Not carried over
+(`feature-error`): a rim that ends within its own bend. All 16 files with one are exact on both
+routes (SolidCraft 0.72.1).
+
 **Move body, direct edit** of whole bodies (FORMAT.md of the same name; `placing.rs`) → one
 `solid.move` or `solid.scale` with the feature's name, on the bodies it names by the names they
 have in SolidCraft. The matrix says what is done; a typed parameter is written where it says the

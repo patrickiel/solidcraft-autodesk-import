@@ -87,11 +87,13 @@ const CLASSES: &[(&str, &str)] = &[
     ("716fd7b2", HUB_KEYWAY),
     ("a3da1129", HUB_KEYWAY),
     ("9fe9c133", "hub groove"),
+    ("d3ad789a", PULLEY_FLANGE),
 ];
 const SCALE: &str = "direct edit, scale";
 const SPUR_GEAR: &str = "spur gear";
 const SHAFT_KEYWAY: &str = "shaft keyway";
 const HUB_KEYWAY: &str = "hub keyway";
+const PULLEY_FLANGE: &str = "pulley flange";
 const COIL: &str = "da1419b4";
 const FACE_DRAFT: &str = "0009faf4";
 const SPLIT: &str = "baa87183";
@@ -186,6 +188,11 @@ pub fn is_scale(class: &str) -> bool {
 /// Whether the class is that of the generator of keyways in hubs.
 pub fn is_hub_keyway(class: &str) -> bool {
     look(CLASSES, class) == Some(HUB_KEYWAY)
+}
+
+/// Whether the class is that of the flanges the generator of belt pulleys makes.
+pub fn is_pulley_flange(class: &str) -> bool {
+    look(CLASSES, class) == Some(PULLEY_FLANGE)
 }
 
 /// What the entry is. `class`: that of its label; `node`: its node type; `properties`: the

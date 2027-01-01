@@ -850,6 +850,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
 | fold | `e8ff374c` | `Fold` | 50 in 27 | `06262cc1 90874d28 90874d28 90874d26 90874d26 833d1b91 96058864` |
 | refold | `e9a3cc35` | `Refold` | 36 in 27 | `d5daaa83 509fb5cc 24bcb2f1 90874d28 7e15aa39 0 0` |
 | bend part | `07bf96d3` | `Bend Part` | 43 in 24 | `22947391 * 90874d26 * 90874d28 90874d28 90874d28` |
+| pulley flange | `d3ad789a` | `Left flange`, `Right flange`, `Flansch links`, `Flansch rechts` | 32 in 16 | `d83ef271 90874d26 ce52df42 ce52df42 8ef06c89 90874d26 90874d26` |
 | shaft keyway | `e4e0d41d` | `Shaft Keyway` | 24 in 23 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 d83ef271` |
 | extend | `ad7178f4` | `Extend` | 51 in 21 | `90874d51 34fab548 92637d29 90874d26 0 0 0` |
 | hub keyway | `716fd7b2` | `Hub Keyway` | 20 in 20 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 ce52df42` |
@@ -890,7 +891,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
   (`0d87bd7b`, 45 features in 35 parts), `iSBeltToothT` (`637d1251`, 8 parts). Class `d47bfcde` (6 features in 3 parts, all with
   names of the user's: `Base Coil(Right)`, `Basic Curve(Left)`) has the properties of a coil
   ("Features" below, **Coil**); what sets it apart is not known. The generators
-  of Inventor (spur gear, keyways: "Features" below, `Flansch links` / `Left flange` `d3ad789a`) have fixed
+  of Inventor (spur gear, keyways, pulley flange: "Features" below) have fixed
   classes and the same form of properties: parameters, then planes, axes and points. A
   class that is not in the table is told by its number.
 - **All zeros** (older and converted files): only coils, face drafts and splits were found so
@@ -1823,6 +1824,30 @@ different shafts, 11 in 11 different hubs (2011 to 2024), in one of four fixed o
   `da_R` 25 mm (1 mm in all others, where it says nothing): the slot is open at the shaft's
   end, its floor flat over `da_gl`, and runs out in an arc of radius `da_R` that touches the
   floor there. One part, whose helical gear is lost too; what else says so is not known.
+
+**Pulley flange** (class `d3ad789a`; `Left flange`, `Right flange`, `Flansch links`, `Flansch
+rechts`): the discs Inventor's synchronous belt generator puts on the two sides of a pulley,
+features with no sketch. 32 in 16 files (2016 and 2020), all with the same 14 properties:
+
+| Property | Type | Meaning |
+|---|---|---|
+| 0, 1 | `d83ef271`, `90874d26` | tag and `FlangeN:Output:d0`, 90° in all; says nothing more that is known |
+| 2 | `ce52df42` | the side of the pulley it stands on: u × v points away from the pulley; its origin lies off the axis |
+| 3 | `ce52df42` | a plane through the axis |
+| 4 | `8ef06c89` | the axis |
+| 5 to 8 | `90874d26` | `FlangeN:da_BendAng`, `FlangeN:da_D0`, `FlangeN:da_hf`, `FlangeN:da_wf` |
+| 9 | `90874d28` | true in all |
+| 10 | `d5daaa83` | the solid it is joined to |
+| 11 to 13 | `402a8f9f`, `92637d29`, `90874d28` | 0, 3, false in all |
+
+- **Shape**, a full turn about the axis: a flat disc `da_wf` thick out to the radius `da_D0` / 2;
+  from there the rim, as thick, leans away from the pulley by `da_BendAng` and ends, square to
+  itself, where its outermost edge is at `da_D0` / 2 + `da_hf` from the axis. On the pulley's side
+  the bend is round with the radius `da_wf` about the corner on the other side, which is sharp.
+  With `da_BendAng` 0 it is a plain disc of radius `da_D0` / 2 + `da_hf`
+  (`Synchrone Riemenscheibe16.ipt`; 10° in the others).
+- **Evidence:** in each of the 8 different parts the torus, the cones and the corners of the
+  stored solid lie where this puts them, within 1e-4 mm, and all 16 files rebuild exactly.
 
 **Move body, direct edit** (2026-12-25; all 109 features of the corpus that move, turn or scale
 whole bodies, in 53 different parts: `Move Body…`, `Körper verschieben…`,
