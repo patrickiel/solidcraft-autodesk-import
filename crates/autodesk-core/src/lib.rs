@@ -17,6 +17,7 @@ pub mod measure;
 pub mod moved;
 pub mod names;
 pub mod regions;
+pub mod reseam;
 pub mod status;
 pub mod step;
 pub mod winding;

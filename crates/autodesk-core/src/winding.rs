@@ -18,6 +18,11 @@ use crate::geom::{add, cross, dot, mul, sub, unit, V3};
 /// A face is cut when one of its loops reaches round more than one turn. The hair over one
 /// turn keeps a face of exactly one turn (stored with rounding) whole.
 const ONE_TURN: f64 = TAU * (1.0 + 1e-9);
+
+/// How far round (radians) a rim of a band on a cylinder or cone reaches at least for the band
+/// to be cut although a ruling is free: a thread runs out into it. SolidCraft leaves some such
+/// bands out; those whose rim turns back by less than a tenth of a turn it reads as they are.
+const RUNS_OUT: f64 = 1.1 * TAU;
 /// The cut lines keep at least this angle from every vertex of the face and every point where
 /// an edge turns back round the axis, so that no piece is a sliver and no edge is cut at its
 /// end (half a degree).
@@ -290,7 +295,7 @@ fn ellipse_parameter(curve: &Curve, p: V3) -> f64 {
 }
 
 /// The parameter of the point of a spline nearest to `p`, and how far it is.
-fn spline_parameter(curve: &Curve, p: V3) -> Option<(f64, f64)> {
+pub(crate) fn spline_parameter(curve: &Curve, p: V3) -> Option<(f64, f64)> {
     let Curve::Spline { knots, .. } = curve else {
         return None;
     };
@@ -828,7 +833,7 @@ pub fn spline_between(curve: &Curve, a: f64, b: f64) -> Option<Curve> {
 }
 
 /// [`spline_between`] for parameters inside the knot range.
-fn spline_inside(curve: &Curve, a: f64, b: f64) -> Option<Curve> {
+pub(crate) fn spline_inside(curve: &Curve, a: f64, b: f64) -> Option<Curve> {
     let Curve::Spline {
         degree,
         knots,
@@ -935,6 +940,11 @@ fn spline_inside(curve: &Curve, a: f64, b: f64) -> Option<Curve> {
     })
 }
 
+/// Whether the face `f` is written in half turns.
+pub(crate) fn is_cut(solid: &Solid, f: usize) -> bool {
+    face_plan(solid, f, &HashSet::new()).is_some_and(|p| !p.crossings.is_empty())
+}
+
 /// The plan for one face, or `None` when it is written whole: not on a circular cylinder or
 /// cone, no loop reaching round more than a turn and no band without a free ruling, an edge
 /// that cannot be followed, or cuts that do not give pieces of half a turn.
@@ -983,6 +993,11 @@ fn face_plan(solid: &Solid, f: usize, keep: &HashSet<usize>) -> Option<FacePlan>
         y: cross(axis, x),
         tube,
     };
+    if tube.is_some_and(|t| t.major < 0.0) {
+        if let Some(turned) = lens_turned(solid, f, frame) {
+            return Some(turned);
+        }
+    }
     if !(tube.is_none() && may_wind(solid, face, &frame)) && !may_be_band(solid, face, &frame) {
         return None;
     }
@@ -1041,7 +1056,8 @@ fn face_plan(solid: &Solid, f: usize, keep: &HashSet<usize>) -> Option<FacePlan>
     if band {
         let taken = taken(&loops, &round);
         let (width, middle) = taken.as_ref().map_or((0.0, 0.0), |t| free_ruling(t));
-        if width >= FREE_RULING {
+        let runs_out = tube.is_none() && loops.iter().any(|l| extent(l) > RUNS_OUT);
+        if width >= FREE_RULING && !runs_out {
             // the four rulings SolidCraft tries on a torus whose tube crosses its axis
             let crossing = tube.is_some_and(|t| t.major != 0.0 && t.major < t.minor);
             let quarters = |a: f64| (0..4).map(move |q| a + q as f64 * PI / 2.0);
@@ -1337,6 +1353,44 @@ fn face_plan(solid: &Solid, f: usize, keep: &HashSet<usize>) -> Option<FacePlan>
         first,
         turned: None,
     })
+}
+
+/// The plan for a face on the inner part of a self-cutting torus round its tip: one rim about the
+/// axis and other loops. SolidCraft cuts such a face on the ruling half a turn from the surface's
+/// reference direction; when a loop lies across it the surface is turned so that the middle of
+/// the widest free angle is there. `None` when that ruling is free, or none is.
+fn lens_turned(solid: &Solid, f: usize, frame: Frame) -> Option<FacePlan> {
+    let mut rims = 0;
+    let mut taken = Vec::new();
+    for l in &solid.faces[f].loops {
+        let Loop::Edges(uses) = l else {
+            continue;
+        };
+        let mut angles: Vec<f64> = Vec::new();
+        for &(e, along) in uses {
+            let mut points = edge_points(solid, e)?;
+            if !along {
+                points.reverse();
+            }
+            for p in points {
+                let a = frame.angle(p);
+                angles.push(angles.last().map_or(a, |&near| unwrap(a, near)));
+            }
+        }
+        if (angles.last()? - angles[0]).abs() > PI {
+            rims += 1;
+            continue;
+        }
+        let lo = angles.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = angles.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let a = lo.rem_euclid(TAU);
+        taken.extend([-TAU, 0.0, TAU].map(|turn| (a + turn, a + turn + hi - lo)));
+    }
+    if rims != 1 || !taken.iter().any(|t| (t.0..=t.1).contains(&PI)) {
+        return None;
+    }
+    let (width, middle) = free_ruling(&taken);
+    (width > CLEARANCE).then(|| FacePlan::turned(f, frame, frame.towards(middle + PI)))
 }
 
 /// Where the angles round the tube are counted from for a band on a torus, so that they rise
@@ -2055,8 +2109,12 @@ mod tests {
         assert_eq!(plan.faces.len(), 1);
         assert!(plan.faces[&0].len() >= 2);
         check(&s, &plan);
-        // folds that leave rulings between them
+        // folds that leave rulings between them are cut where they take the rim well past a turn
         let s = folds(80.0, &levels);
+        let plan = super::plan(&s, &HashSet::new());
+        assert!(plan.faces[&0].len() >= 2);
+        check(&s, &plan);
+        let s = folds(30.0, &levels);
         assert_eq!(super::plan(&s, &HashSet::new()), Plan::default());
     }
 
@@ -2172,6 +2230,71 @@ mod tests {
         assert_eq!(super::plan(&s, &HashSet::new()), Plan::default());
         let s = bent(wall(&windows), 30.0, 5.0, -1.0);
         assert_eq!(super::plan(&s, &HashSet::new()), Plan::default());
+    }
+
+    /// Round the tip of a lens (the inner part of a self-cutting torus) a window half a turn from
+    /// the reference direction turns the surface, one beside it does not.
+    #[test]
+    fn lens_with_a_window_across_its_seam_is_turned() {
+        // the tube's circle of radius 5 round a point 3 beyond the axis: its tip 4 up
+        let on = |a: f64, r: f64| [r * a.cos(), r * a.sin(), (25.0 - (r + 3.0).powi(2)).sqrt()];
+        let face = |from: f64, to: f64| {
+            let corners = [(from, 0.5), (to, 0.5), (to, 1.0), (from, 1.0)];
+            let mut s = Solid::default();
+            s.points = corners.iter().map(|c| on(c.0 * DEG, c.1)).collect();
+            s.points.extend([on(0.0, 2.0), on(0.0, 0.0)]);
+            for i in 0..4 {
+                let (p, q) = (s.points[i], s.points[(i + 1) % 4]);
+                s.curves.push(Curve::Line {
+                    origin: p,
+                    direction: unit(sub(q, p)).unwrap(),
+                });
+            }
+            s.curves.push(Curve::Ellipse {
+                centre: [0.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                major: [1.0, 0.0, 0.0],
+                radius: 2.0,
+                ratio: 1.0,
+            });
+            s.edges = (0..5)
+                .map(|i| Edge {
+                    start: i,
+                    end: if i == 4 { 4 } else { (i + 1) % 4 },
+                    curve: i,
+                    forward: true,
+                })
+                .collect();
+            s.surfaces = vec![Surface::Torus {
+                centre: [0.0; 3],
+                axis: [0.0, 0.0, 1.0],
+                u: [1.0, 0.0, 0.0],
+                major: -3.0,
+                minor: 5.0,
+                outward: true,
+            }];
+            s.faces = vec![Face {
+                surface: 0,
+                forward: true,
+                loops: vec![
+                    Loop::Edges(vec![(4, true)]),
+                    Loop::Vertex(5),
+                    Loop::Edges((0..4).rev().map(|e| (e, false)).collect()),
+                ],
+                blends: Vec::new(),
+                made: Vec::new(),
+                matched: Vec::new(),
+            }];
+            s
+        };
+        let plan = super::plan(&face(150.0, 250.0), &HashSet::new());
+        assert_eq!(plan.faces.len(), 0);
+        // free is 250 to 510: its middle, 20, is half a turn from the new reference
+        let u = plan.turned[&0];
+        let a = (u[1].atan2(u[0]) / DEG).rem_euclid(360.0);
+        assert!((a - 200.0).abs() < 1e-6, "{a}");
+        let beside = face(-60.0, 60.0);
+        assert_eq!(super::plan(&beside, &HashSet::new()), Plan::default());
     }
 
     /// An edge on a part of a closed spline is followed on that part, over the spline's end

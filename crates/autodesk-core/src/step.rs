@@ -126,11 +126,7 @@ impl Writer {
             };
         }
         match *curve {
-            Curve::Line { origin, direction } => {
-                let (o, d) = (self.point(origin), self.direction(direction));
-                let v = self.add(&format!("VECTOR('',#{d},1.)"));
-                self.add(&format!("LINE('',#{o},#{v})"))
-            }
+            Curve::Line { .. } => self.line(curve, 1.0),
             Curve::Ellipse {
                 centre,
                 normal,
@@ -159,6 +155,16 @@ impl Writer {
             }
             Curve::Spline { .. } => unreachable!("written above"),
         }
+    }
+
+    /// A line whose parameter grows by 1 over `unit` mm.
+    fn line(&mut self, line: &Curve, unit: f64) -> usize {
+        let Curve::Line { origin, direction } = *line else {
+            unreachable!("only for lines")
+        };
+        let (o, d) = (self.point(origin), self.direction(direction));
+        let v = self.add(&format!("VECTOR('',#{d},{})", real(unit)));
+        self.add(&format!("LINE('',#{o},#{v})"))
     }
 
     /// The surface entity and whether its STEP normal is the stored normal.
@@ -898,6 +904,10 @@ const SEAM_ROOM: f64 = 0.02;
 /// half angle of 1e-12 and takes 1e-11, and over a metre the two are 0.00000001 mm apart.
 const NO_CONE: f64 = 1e-11;
 
+/// A torus whose two radii differ by less than this part of the smaller one is written with
+/// equal radii (docs/inventor/MAPPING.md "Torus faces whose tube ends on the axis").
+const HORN: f64 = 1e-11;
+
 /// How far (mm) a face's vertex may lie from the point where its torus meets the axis.
 const TIP_OFF: f64 = 0.001;
 
@@ -920,7 +930,8 @@ fn torus_seams(
     let y = cross(axis, x);
     let mut taken: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
     for l in loops {
-        let Loop::Edges(uses) = l else { return None };
+        // a point of the face, no boundary; the edge loops decide
+        let Loop::Edges(uses) = l else { continue };
         let points = loop_polyline(solid, uses);
         if points.len() < 3 {
             return None;
@@ -1112,9 +1123,35 @@ struct Topology<'a> {
     /// the EDGE_CURVEs of each stored edge, from its start to its end
     edges: HashMap<usize, Vec<usize>>,
     seams: HashMap<usize, usize>,
+    /// the middle of the solid's vertices and how far (mm) from it a curve may run
+    room: (V3, f64),
 }
 
 impl Topology<'_> {
+    /// The part of an edge's spline between its ends, when the spline runs far out of the
+    /// solid (docs/inventor/MAPPING.md "Curves that run far out"); `None` where it does not.
+    fn near_part(&self, e: usize) -> Option<Curve> {
+        let edge = &self.solid.edges[e];
+        let curve = &self.solid.curves[edge.curve];
+        let Curve::Spline { points, .. } = curve else {
+            return None;
+        };
+        let (middle, reach) = self.room;
+        let far = |p: &V3| (0..3).any(|i| (p[i] - middle[i]).abs() > reach);
+        let cut = self.plan.cuts.get(&e).is_some_and(|c| !c.is_empty());
+        if edge.start == edge.end || cut || !points.iter().any(far) {
+            return None;
+        }
+        let at = |v: usize| {
+            let (t, off) = crate::winding::spline_parameter(curve, self.solid.points[v])?;
+            (off <= (GAP_PER_DISTANCE * self.solid.edge_off).max(UNCERTAINTY)).then_some(t)
+        };
+        let (a, b) = (at(edge.start)?, at(edge.end)?);
+        ((a < b) == edge.forward)
+            .then(|| crate::winding::spline_between(curve, a, b))
+            .flatten()
+    }
+
     fn vertex(&mut self, w: &mut Writer, v: Vertex) -> usize {
         if let Some(&id) = self.vertices.get(&v) {
             return id;
@@ -1144,6 +1181,7 @@ impl Topology<'_> {
                 .map(|t| crate::winding::spline_between(&solid.curves[edge.curve], t[0], t[1]))
                 .collect()
         });
+        let pieces = pieces.or_else(|| Some(vec![self.near_part(e)?]));
         // SolidCraft takes a closed edge on a B-spline along its curve whatever same_sense
         // says: such an edge that runs against its curve gets the curve turned round
         let turned = !edge.forward
@@ -1151,8 +1189,10 @@ impl Topology<'_> {
             && pieces.is_none()
             && self.plan.cuts.get(&e).is_none_or(|c| c.is_empty())
             && matches!(solid.curves[edge.curve], Curve::Spline { .. });
+        let short = short_line(solid, e);
         let c = match (&pieces, self.curves.get(&edge.curve)) {
             (Some(_), _) => 0,
+            (None, _) if short.is_some() => w.line(&solid.curves[edge.curve], short.unwrap_or(1.0)),
             (None, _) if turned => match self.turned.get(&edge.curve) {
                 Some(&c) => c,
                 None => {
@@ -1261,6 +1301,11 @@ pub(crate) const GAP_PER_DISTANCE: f64 = 3.0;
 /// apart: SolidCraft does not take an uncertainty above the shortest edge ("read at" a
 /// quarter of that edge), and what it then reads can be an open body.
 const SMALLEST_PER_UNCERTAINTY: f64 = 2.0;
+/// The length (mm) below which SolidCraft does not take a line on a spline surface whose
+/// parameter is its length: one of 4.955E-5 was refused, one of 4.984E-5 read.
+const SHORT_LINE: f64 = 5e-5;
+/// The most uncertainty as a part of the width of the solid's narrowest sliver.
+const SLIVER_PER_UNCERTAINTY: f64 = 0.5;
 /// The largest gap (mm) of an edge with which SolidCraft still cuts and joins a body read with
 /// [`UNCERTAINTY`]: its check (test 59) allows an edge 500 times the body's tolerance.
 const GAP_REFUSED: f64 = 500.0 * UNCERTAINTY;
@@ -1270,10 +1315,11 @@ const GAP_PER_UNCERTAINTY: f64 = 100.0;
 /// The length (mm) written as the file's uncertainty (docs/inventor/MAPPING.md "The uncertainty
 /// written"): three times the largest distance found between an edge and a face it bounds
 /// ([`Solid::edge_off`]), rounded up to two digits, so that SolidCraft counts every edge as
-/// lying on its faces. [`UNCERTAINTY`] as before when no edge is that far off, when that
-/// length is above [`UNCERTAINTY_MOST`] (but that most on a solid [`rim_off_its_start`] holds
-/// for, which SolidCraft does not read otherwise) or not well below the solid's smallest edge, when it
-/// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]). The vertices of faces
+/// lying on its faces. [`UNCERTAINTY`] when no edge is that far off, or when that length is
+/// above [`UNCERTAINTY_MOST`], not well below the solid's smallest edge or not below a thin
+/// face ([`Solid::band`], [`thinnest_face`]); but the most these allow where an edge is so far
+/// off that SolidCraft does not take it then ([`FAR_EDGE`]). Below a sliver
+/// ([`below_slivers`]). The vertices of faces
 /// written in pieces (`winding.rs`) count as the stored ones do.
 pub fn uncertainty(solid: &Solid) -> f64 {
     let solid = &*crate::intersect::refined(solid);
@@ -1289,6 +1335,11 @@ pub fn uncertainty(solid: &Solid) -> f64 {
 
 /// [`uncertainty`] with the faces cut as `plan` says.
 fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
+    below_slivers(solid, uncertainty_for_gaps(solid, plan))
+}
+
+/// [`wanted_uncertainty`] without the slivers.
+fn uncertainty_for_gaps(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let gap = GAP_PER_DISTANCE * solid.edge_off;
     if !(gap.is_finite() && gap > UNCERTAINTY) {
         return UNCERTAINTY;
@@ -1297,16 +1348,89 @@ fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let up = (gap / digit).ceil() * digit;
     // the product as a short decimal: 2.5e-4, not 0.00025000000000000001
     let up: f64 = format!("{up:.1e}").parse().unwrap_or(up);
-    let up = if rim_off_its_start(solid) {
-        up.min(UNCERTAINTY_MOST)
-    } else {
-        up
-    };
     let (smallest, thinnest) = smallest_sizes(solid, plan);
-    if up > UNCERTAINTY_MOST || up * SMALLEST_PER_UNCERTAINTY > smallest || up >= thinnest {
-        return UNCERTAINTY;
+    if !takes_whole(up, smallest, thinnest) {
+        if solid.edge_off < FAR_EDGE {
+            return UNCERTAINTY;
+        }
+        let most = (smallest / SMALLEST_PER_UNCERTAINTY).min(thinnest * SLIVER_PER_UNCERTAINTY);
+        return two_digits_down(most.min(UNCERTAINTY_MOST), UNCERTAINTY);
     }
     up
+}
+
+/// Whether a solid of these [`smallest_sizes`] is read right with the uncertainty `up`.
+fn takes_whole(up: f64, smallest: f64, thinnest: f64) -> bool {
+    up <= UNCERTAINTY_MOST && up * SMALLEST_PER_UNCERTAINTY <= smallest && up < thinnest
+}
+
+/// How far (mm) off its face an edge lies at least for a file that states 1.E-5 to be too coarse
+/// for SolidCraft ("too far for a part accurate to 0.00001 mm": from 3.33e-3 on by its own
+/// measure, which finds a little more than the reader's points do).
+const FAR_EDGE: f64 = 3e-3;
+
+/// `most` rounded down to two digits, never below `least`.
+fn two_digits_down(most: f64, least: f64) -> f64 {
+    let digit = 10f64.powf(most.log10().floor() - 1.0);
+    let down = (most / digit).floor() * digit;
+    let down: f64 = format!("{down:.1e}").parse().unwrap_or(down);
+    down.max(least)
+}
+
+/// `up`, or the most that leaves a sliver ([`Solid::sliver`]) a face: SolidCraft takes a face
+/// between two edges that lie within the uncertainty of each other for none and makes the two
+/// edges one. A sliver narrower than [`UNCERTAINTY`] is none with that either: only then the
+/// file states less, down to [`LEAST_UNCERTAINTY`]. One narrower than that allows is no face
+/// for SolidCraft whatever the file states: [`UNCERTAINTY`], for the solid's next narrowest.
+fn below_slivers(solid: &Solid, up: f64) -> f64 {
+    let most = solid.sliver * SLIVER_PER_UNCERTAINTY;
+    if solid.sliver == 0.0 || up < most {
+        return up;
+    }
+    let least = match solid.sliver < UNCERTAINTY && most >= LEAST_UNCERTAINTY {
+        true => LEAST_UNCERTAINTY,
+        false => UNCERTAINTY,
+    };
+    two_digits_down(most, least)
+}
+
+/// The least uncertainty (mm) written for a sliver.
+const LEAST_UNCERTAINTY: f64 = 1e-6;
+
+/// The length (mm) of edge `e` when it is a line shorter than [`SHORT_LINE`] on a face given
+/// by numbers. Its parameter then runs from 0 to 1 (docs/inventor/MAPPING.md "The smallest
+/// lines"): with the length as its parameter SolidCraft does not take the face.
+fn short_line(solid: &Solid, e: usize) -> Option<f64> {
+    let edge = &solid.edges[e];
+    if !matches!(solid.curves[edge.curve], Curve::Line { .. }) {
+        return None;
+    }
+    let along = sub(solid.points[edge.end], solid.points[edge.start]);
+    let length = dot(along, along).sqrt();
+    let on = |f: &crate::brep::Face| {
+        matches!(solid.surfaces[f.surface], Surface::Spline(_))
+            && f.loops
+                .iter()
+                .any(|l| matches!(l, Loop::Edges(uses) if uses.iter().any(|u| u.0 == e)))
+    };
+    (length > 0.0 && length < SHORT_LINE && solid.faces.iter().any(on)).then_some(length)
+}
+
+/// How many times the solid's size an edge's curve may run out of it before it is cut.
+const FAR_OUT: f64 = 100.0;
+
+/// The middle of the solid's vertices, and how far from it a curve may run: [`FAR_OUT`] times
+/// the longest side of their box.
+fn room(solid: &Solid) -> (V3, f64) {
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in &solid.points {
+        for i in 0..3 {
+            lo[i] = lo[i].min(p[i]);
+            hi[i] = hi[i].max(p[i]);
+        }
+    }
+    let side = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f64::max);
+    (mul(add(lo, hi), 0.5), FAR_OUT * side)
 }
 
 /// The solid's smallest edge or distance of two vertices, and its thinnest face, mm.
@@ -1318,49 +1442,21 @@ fn smallest_sizes(solid: &Solid, plan: &crate::winding::Plan) -> (f64, f64) {
     )
 }
 
-/// [`wanted_uncertainty`], but where that is [`UNCERTAINTY`] although edges are too far off for
-/// it: a [`GAP_PER_UNCERTAINTY`]th of the largest gap, which leaves each edge its own tolerance
+/// [`wanted_uncertainty`], but where a small edge or thin face does not allow the whole: a [`GAP_PER_UNCERTAINTY`]th of the largest gap, which leaves each edge its own tolerance
 /// and is far below the small edge or thin face that allows no more.
 fn operand_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let wanted = wanted_uncertainty(solid, plan);
-    let up = GAP_PER_DISTANCE * solid.edge_off / GAP_PER_UNCERTAINTY;
-    if wanted != UNCERTAINTY || !(up.is_finite() && up > GAP_REFUSED / GAP_PER_UNCERTAINTY) {
+    let gap = GAP_PER_DISTANCE * solid.edge_off;
+    let (smallest, thinnest) = smallest_sizes(solid, plan);
+    if !gap.is_finite() || gap <= GAP_REFUSED || takes_whole(gap, smallest, thinnest) {
         return wanted;
     }
+    let up = gap / GAP_PER_UNCERTAINTY;
     let up: f64 = format!("{up:.1e}").parse().unwrap_or(up);
-    let (smallest, thinnest) = smallest_sizes(solid, plan);
-    if up * SMALLEST_PER_UNCERTAINTY > smallest || up >= thinnest {
+    if up >= wanted && wanted != UNCERTAINTY || !takes_whole(up, smallest, thinnest) {
         return wanted;
     }
     up
-}
-
-/// Whether a face on a closed spline surface has a rim, one closed spline edge, whose vertex
-/// is not where the edge's curve starts. SolidCraft completes the seam of such a face by a
-/// curve from the rim's start; with an uncertainty far below the gaps of the edges that curve
-/// is off the rim for it and it does not read the solid.
-fn rim_off_its_start(solid: &Solid) -> bool {
-    let off = |&(e, _): &(usize, bool)| {
-        let edge = &solid.edges[e];
-        let curve = &solid.curves[edge.curve];
-        let Curve::Spline { knots, .. } = curve else {
-            return false;
-        };
-        edge.start == edge.end
-            && knots
-                .first()
-                .and_then(|t| curve.spline_point(*t))
-                .is_some_and(|p| {
-                    let d = sub(p, solid.points[edge.start]);
-                    dot(d, d).sqrt() > UNCERTAINTY_MOST
-                })
-    };
-    solid.faces.iter().any(|f| {
-        matches!(&solid.surfaces[f.surface], Surface::Spline(net) if net.closed.contains(&true))
-            && f.loops
-                .iter()
-                .any(|l| matches!(l, Loop::Edges(uses) if uses.iter().any(off)))
-    })
 }
 
 /// The smallest size (mm) of a face on a cone or torus that the uncertainty must stay below
@@ -1368,8 +1464,8 @@ fn rim_off_its_start(solid: &Solid) -> bool {
 /// its vertices and edges reach along the axis (a cone so flat that it hardly rises over its
 /// face); of a face on a torus, the radius of the circle its tube's centre runs on (a torus
 /// whose tube nearly meets the axis). Infinite without such a face. A face on a cylinder that
-/// is as thin is no harm unless two of its edges run that close ([`Solid::band`]): a sliver
-/// between two edges that meet at its ends came in right with any uncertainty tried.
+/// is as thin is no harm unless two of its edges run that close ([`Solid::band`],
+/// [`Solid::sliver`]).
 fn thinnest_face(solid: &Solid) -> f64 {
     let mut thinnest = f64::INFINITY;
     for face in &solid.faces {
@@ -1473,6 +1569,40 @@ pub fn write_open(surface: &Solid, name: &str) -> String {
     write_as(surface, name, true, wanted_uncertainty)
 }
 
+/// The solid with the whole circle that a loop takes in at one of its vertices as a loop of
+/// its own, on the faces cut into half turns only then (docs/inventor/MAPPING.md "Winding faces in
+/// half turns"): the same boundary, which touches itself at that vertex.
+fn without_rims_in_loops(solid: &Solid) -> Cow<'_, Solid> {
+    let closed = |e: usize| solid.edges[e].start == solid.edges[e].end;
+    let mut out = Cow::Borrowed(solid);
+    for (f, face) in solid.faces.iter().enumerate() {
+        let [Loop::Edges(uses)] = &face.loops[..] else {
+            continue;
+        };
+        let Some(i) = uses.iter().position(|u| closed(u.0)) else {
+            continue;
+        };
+        let spline = |u: &(usize, bool)| {
+            matches!(solid.curves[solid.edges[u.0].curve], Curve::Spline { .. })
+        };
+        let cone = matches!(solid.surfaces[face.surface], Surface::Cone { .. });
+        if !cone || !uses.iter().any(spline) {
+            continue;
+        }
+        let rest = [&uses[i + 1..], &uses[..i]].concat();
+        let loops = vec![Loop::Edges(rest), Loop::Edges(vec![uses[i]])];
+        let mut two = out.clone();
+        two.to_mut().faces[f].loops = loops;
+        if crate::winding::is_cut(&two, f) {
+            out = two;
+        }
+    }
+    out
+}
+
+/// How far (mm) at least the curve of a bridge stays off its vertex to be left out.
+const BRIDGE_OFF: f64 = 0.01;
+
 /// Whether a loop is a slit: it runs out along edges and back along the same ones, so it
 /// bounds nothing.
 fn is_slit(uses: &[(usize, bool)]) -> bool {
@@ -1486,6 +1616,48 @@ fn is_slit(uses: &[(usize, bool)]) -> bool {
         }
     }
     !uses.is_empty() && out.is_empty()
+}
+
+/// The solid without the bridges whose curve does not reach their vertices
+/// (docs/inventor/MAPPING.md "Bridges in a face"): an edge that a loop runs along on its way to
+/// another one and back bounds nothing, so the loop is written as the two without it.
+fn without_bridges(solid: &Solid) -> Cow<'_, Solid> {
+    let mut uses_of = vec![0; solid.edges.len()];
+    for l in solid.faces.iter().flat_map(|f| &f.loops) {
+        if let Loop::Edges(uses) = l {
+            uses.iter().for_each(|u| uses_of[u.0] += 1);
+        }
+    }
+    let astray = |e: usize| {
+        let edge = &solid.edges[e];
+        [edge.start, edge.end].iter().any(|&v| {
+            crate::winding::spline_parameter(&solid.curves[edge.curve], solid.points[v])
+                .is_some_and(|(_, off)| off > BRIDGE_OFF.max(GAP_PER_DISTANCE * solid.edge_off))
+        })
+    };
+    let split = |uses: &[(usize, bool)]| {
+        (0..uses.len()).find_map(|i| {
+            let (e, along) = uses[i];
+            let j = i + 1 + uses[i + 1..].iter().position(|u| *u == (e, !along))?;
+            let there = uses[i + 1..j].to_vec();
+            let here = [&uses[j + 1..], &uses[..i]].concat();
+            (uses_of[e] == 2 && !is_slit(&there) && !is_slit(&here))
+                .then_some([here, there])
+                .filter(|two| two.iter().all(|l| !l.is_empty()) && astray(e))
+        })
+    };
+    let mut out = Cow::Borrowed(solid);
+    for (f, face) in solid.faces.iter().enumerate() {
+        for (n, l) in face.loops.iter().enumerate() {
+            let Loop::Edges(uses) = l else { continue };
+            if let Some([here, there]) = split(uses) {
+                let loops = &mut out.to_mut().faces[f].loops;
+                loops[n] = Loop::Edges(here);
+                loops.push(Loop::Edges(there));
+            }
+        }
+    }
+    out
 }
 
 /// The solid without the slits in its faces (docs/inventor/MAPPING.md "Slits in a face"): the
@@ -1532,6 +1704,10 @@ fn write_as(
 ) -> String {
     let solid = &*crate::intersect::refined(solid);
     let solid = &*without_slits(solid);
+    let solid = &*without_bridges(solid);
+    let solid = &*without_rims_in_loops(solid);
+    let solid = &*crate::reseam::reseamed(solid);
+    let solid = &*crate::reseam::rims_turned(solid);
     let name = string(name);
     let mut w = Writer {
         text: String::new(),
@@ -1586,6 +1762,7 @@ fn write_as(
         turned: HashMap::new(),
         edges: HashMap::new(),
         seams: HashMap::new(),
+        room: room(solid),
     };
     let mut surfaces: HashMap<usize, (usize, bool)> = HashMap::new();
     let mut items = vec![origin];
@@ -1602,6 +1779,14 @@ fn write_as(
         if let Surface::Spline(net) = &written[index] {
             if let Some(longer) = net.longer(more) {
                 written[index] = Surface::Spline(longer);
+            }
+        }
+    }
+    // a tube that ends on the axis but for rounding: no lemon and no ring
+    for surface in &mut written {
+        if let Surface::Torus { major, minor, .. } = surface {
+            if (*major - *minor).abs() < HORN * *minor {
+                *major = *minor;
             }
         }
     }
@@ -1675,6 +1860,7 @@ fn write_as(
                 // a face without an edge loop (a whole ring or ball) is written without
                 // bounds: SolidCraft refuses one whose vertex loops are not at its poles
                 let edged = face.loops.iter().any(|l| matches!(l, Loop::Edges(_)));
+                let mut handle = false;
                 // a torus face that keeps the handle: its two seam circles as the outer bound
                 if let Surface::Torus {
                     centre,
@@ -1699,6 +1885,7 @@ fn write_as(
                             )
                         })
                         .flatten();
+                    handle = seams.is_some();
                     if let Some((round_axis, round_tube)) = seams {
                         let away = add(
                             mul(x, round_axis.cos()),
@@ -1766,7 +1953,7 @@ fn write_as(
                     bounds.push(w.add(&format!("FACE_BOUND('',#{boundary},{})", logical(!void))));
                 }
                 for l in face.loops.iter().filter(|_| edged) {
-                    if tips.is_some() && matches!(l, Loop::Vertex(_)) {
+                    if (handle || tips.is_some()) && matches!(l, Loop::Vertex(_)) {
                         continue;
                     }
                     let boundary = match l {
@@ -2660,6 +2847,13 @@ mod tests {
         .unwrap();
         assert!((round_axis - (1.5 + std::f64::consts::PI)).abs() < 1e-9);
         assert!((round_tube - std::f64::consts::PI).abs() < 1e-9);
+        // a lone vertex of the face is no boundary and is not written beside them
+        let mut marked = torus_face(false);
+        marked.points.push([-15.0, 0.0, 0.0]);
+        marked.faces[0].loops.push(Loop::Vertex(2));
+        let text = write(&marked, "ring");
+        assert_eq!(text.matches("=CIRCLE(").count(), 2);
+        assert!(!text.contains("VERTEX_LOOP"));
         // a patch is bounded by its loop alone
         let text = write(&torus_face(true), "patch");
         assert_eq!(text.matches("=CIRCLE(").count(), 0);
@@ -2703,11 +2897,19 @@ mod tests {
                 .filter(|l| !l.contains("UNCERTAINTY_MEASURE"))
                 .collect::<Vec<_>>()
         );
-        // more than the most, or a distance that is no number: as before, never a part of it
+        // never more than the most
         s.edge_off = 0.0334;
-        assert_eq!(uncertainty(&s), 1e-5);
+        assert_eq!(uncertainty(&s), 0.1);
         s.edge_off = 0.0333;
         assert_eq!(uncertainty(&s), 0.1);
+        // a small edge allows not the whole: 1.E-5, but half that edge where an edge is so far
+        // off that SolidCraft does not take it at 1.E-5
+        s.shortest_edge = 2.17e-4;
+        assert_eq!(uncertainty(&s), 1e-4);
+        s.edge_off = 0.0029;
+        assert_eq!(uncertainty(&s), 1e-5);
+        s.shortest_edge = 0.0;
+        // a distance that is no number
         s.edge_off = f64::NAN;
         assert_eq!(uncertainty(&s), 1e-5);
     }
@@ -2744,12 +2946,9 @@ mod tests {
         let mut net = crate::brep::ruled_between_arcs();
         net.closed[0] = true;
         let surface = s.faces[face].surface;
-        s.surfaces[surface] = Surface::Spline(net.clone());
+        s.surfaces[surface] = Surface::Spline(net);
         s.edge_off = 0.0694;
         let curve = s.edges[edge].curve;
-        // the vertex at the start of the curve: as before
-        s.curves[curve] = round(0);
-        assert_eq!(uncertainty(&s), 1e-5);
         s.curves[curve] = round(1);
         assert_eq!(uncertainty(&s), 0.1);
         // its own gap where that is below the most, and nothing near the smallest edge
@@ -2757,12 +2956,7 @@ mod tests {
         assert_eq!(uncertainty(&s), 0.006);
         s.edge_off = 0.0694;
         s.shortest_edge = 0.19;
-        assert_eq!(uncertainty(&s), 1e-5);
-        s.shortest_edge = 0.0;
-        // on a surface that is not closed: as before
-        net.closed[0] = false;
-        s.surfaces[surface] = Surface::Spline(net);
-        assert_eq!(uncertainty(&s), 1e-5);
+        assert_eq!(uncertainty(&s), 0.095);
     }
 
     /// A solid later features change says a hundredth of its largest gap where a small edge
@@ -2776,16 +2970,16 @@ mod tests {
         s.shortest_edge = 1.0;
         assert_eq!(write_operand(&s, "tube"), None);
         s.shortest_edge = 0.02;
-        assert_eq!(wanted_uncertainty(&s, &whole), 1e-5);
+        assert_eq!(wanted_uncertainty(&s, &whole), 0.01);
         assert_eq!(operand_uncertainty(&s, &whole), 2.7e-4);
-        assert!(write(&s, "tube").contains("LENGTH_MEASURE(1.E-5),"));
+        assert!(write(&s, "tube").contains("LENGTH_MEASURE(0.01),"));
         assert!(write_operand(&s, "tube").unwrap().contains("LENGTH_MEASURE(0.00027),"));
         // too near a thin face or the small edge, and a gap SolidCraft takes
         s.band = 2e-4;
-        assert_eq!(operand_uncertainty(&s, &whole), 1e-5);
+        assert_eq!(operand_uncertainty(&s, &whole), 1e-4);
         s.band = 0.0;
         s.shortest_edge = 5e-4;
-        assert_eq!(operand_uncertainty(&s, &whole), 1e-5);
+        assert_eq!(operand_uncertainty(&s, &whole), 2.5e-4);
         s.edge_off = 0.0016;
         s.shortest_edge = 0.005;
         assert_eq!(operand_uncertainty(&s, &whole), 1e-5);
@@ -2820,6 +3014,51 @@ mod tests {
         assert_eq!(wanted_uncertainty(&s, &cut), 0.006);
         cut.cuts.insert(1, vec![[0.0, 15.5, 0.011]]);
         assert_eq!(wanted_uncertainty(&s, &cut), 1e-5);
+    }
+
+    /// A tiny line on a face given by numbers gets a curve of its own whose parameter runs
+    /// from 0 to 1; on a plane, or a little longer, it stays as it is.
+    #[test]
+    fn a_tiny_line_on_a_net_has_its_length_as_unit() {
+        let line = |to: f64| {
+            let mut s = tube(15.5, 10.0, 10.0);
+            let start = s.points.len();
+            s.points.extend([[0.0; 3], [to, 0.0, 0.0]]);
+            s.curves.push(Curve::Line {
+                origin: [-3.0, 0.0, 0.0],
+                direction: [1.0, 0.0, 0.0],
+            });
+            s.edges.push(crate::brep::Edge {
+                start,
+                end: start + 1,
+                curve: s.curves.len() - 1,
+                forward: true,
+            });
+            let e = s.edges.len() - 1;
+            s.faces[0].loops.push(Loop::Edges(vec![(e, true)]));
+            (s, e)
+        };
+        let (mut s, e) = line(4e-5);
+        assert_eq!(short_line(&s, e), None);
+        let on = s.faces[0].surface;
+        s.surfaces[on] = Surface::Spline(crate::brep::ruled_between_arcs());
+        assert_eq!(short_line(&s, e), Some(4e-5));
+        assert!(write(&s, "x").contains(",4.E-5);"));
+        let (mut s, e) = line(5.1e-5);
+        s.surfaces[on] = Surface::Spline(crate::brep::ruled_between_arcs());
+        assert_eq!(short_line(&s, e), None);
+    }
+
+    /// A sliver takes the uncertainty down to half its width, not to the least one.
+    #[test]
+    fn uncertainty_leaves_a_sliver_its_width() {
+        let mut s = tube(15.5, 10.0, 10.0);
+        s.shortest_edge = 1.0;
+        s.edge_off = 0.002;
+        for (sliver, wanted) in [(0.0, 0.006), (0.0121, 0.006), (0.0119, 0.0059), (0.00047, 0.00023), (1.5e-5, 1e-5), (8e-6, 4e-6), (1e-7, 1e-5)] {
+            s.sliver = sliver;
+            assert_eq!(uncertainty(&s), wanted, "{sliver}");
+        }
     }
 
     /// A thin band between two edges of a face, a nearly flat cone and a torus whose tube
@@ -3374,6 +3613,150 @@ mod tests {
         assert!(away[0] < -0.999 && centre[0] > 0.13, "{away:?} {centre:?}");
         // one tip alone is no such face
         assert!(tip_seam(&solid, &solid.faces[0].loops[..2], &solid.surfaces[0]).is_none());
+    }
+
+    /// A tube that ends on the axis but for the last digits is no lemon.
+    #[test]
+    fn a_torus_with_equal_radii_but_for_rounding_is_written_with_equal_radii() {
+        let text = |r: f64| {
+            let mut s = torus_face(true);
+            let Surface::Torus { major, minor, .. } = &mut s.surfaces[0] else {
+                panic!()
+            };
+            (*major, *minor) = (r, 5.4);
+            write(&s, "horn")
+        };
+        assert!(text(5.399999999999148).contains(",5.4,5.4)"));
+        assert!(text(5.39999).contains("DEGENERATE_TOROIDAL_SURFACE("));
+    }
+
+    /// The top of the tube with its two circles joined by an edge there and back, whose curve
+    /// begins `off` mm after its vertex.
+    fn bridged(off: f64) -> Solid {
+        let mut s = tube(15.0, 10.0, 10.0);
+        let (from, to) = (s.points[1], s.points[3]);
+        let first = [from[0] - off, from[1], from[2]];
+        s.curves.push(polyline(vec![first, to]));
+        let e = s.edges.len();
+        s.edges.push(crate::brep::Edge {
+            start: 1,
+            end: 3,
+            curve: s.curves.len() - 1,
+            forward: true,
+        });
+        s.inner.push([[0.0; 3]; 3]);
+        let top = s.faces.iter_mut().find(|f| f.surface == 0).unwrap();
+        let [Loop::Edges(a), Loop::Edges(b)] = &top.loops[..] else {
+            panic!()
+        };
+        let one = [a.clone(), vec![(e, true)], b.clone(), vec![(e, false)]].concat();
+        top.loops = vec![Loop::Edges(one)];
+        s
+    }
+
+    fn polyline(points: Vec<V3>) -> Curve {
+        let n = points.len();
+        Curve::Spline {
+            degree: 1,
+            knots: (0..n).map(|i| i as f64).collect(),
+            multiplicities: (0..n)
+                .map(|i| if i == 0 || i == n - 1 { 2 } else { 1 })
+                .collect(),
+            points,
+            weights: None,
+            closed: false,
+            tolerance: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_bridge_whose_curve_misses_its_vertex_is_left_out() {
+        let whole = tube(15.0, 10.0, 10.0);
+        let loops = |s: &Solid| {
+            let mut all: Vec<_> = s.faces.iter().flat_map(|f| f.loops.clone()).collect();
+            all.sort_by_key(|l| format!("{l:?}"));
+            all
+        };
+        let astray = bridged(0.25);
+        assert_eq!(loops(&without_bridges(&astray)), loops(&whole));
+        // one that is right is read as it is
+        assert!(matches!(without_bridges(&bridged(0.0)), Cow::Borrowed(_)));
+        // and so is an edge of another face too
+        let mut shared = bridged(0.25);
+        let e = shared.edges.len() - 1;
+        shared.faces[1].loops.push(Loop::Edges(vec![(e, true), (e, false)]));
+        assert!(matches!(without_bridges(&shared), Cow::Borrowed(_)));
+    }
+
+    /// A thread's face on a cylinder (radius 10): its loop takes in the whole rim circle at
+    /// the point where the groove begins.
+    #[test]
+    fn a_rim_inside_the_loop_of_a_winding_face_becomes_its_own_loop() {
+        let thread = |turns: f64| {
+            let mut s = tube(10.0, 5.0, 10.0);
+            let on = |a: f64, z: f64| {
+                let a = a * std::f64::consts::TAU;
+                [10.0 * a.cos(), 10.0 * a.sin(), z]
+            };
+            let helix = |z: f64, from: f64| {
+                let a = |i: usize| from + (turns - from) * i as f64 / 2000.0;
+                polyline((0..=2000).map(|i| on(a(i), z - a(i))).collect())
+            };
+            // from the rim down, up to the groove's other side, back along it to one turn
+            // from the rim and up to it
+            let at = s.points.len();
+            let new = [on(turns, 10.0 - turns), on(turns, 10.3 - turns), on(1.0, 9.3)];
+            s.points.extend(new);
+            let line = |a: V3, b: V3| polyline(vec![a, b]);
+            let edges = [
+                (1, at, helix(10.0, 0.0)),
+                (at, at + 1, line(new[0], new[1])),
+                (at + 2, at + 1, helix(10.3, 1.0)),
+                (at + 2, 1, line(new[2], s.points[1])),
+            ];
+            let first = s.edges.len();
+            for (start, end, curve) in edges {
+                s.curves.push(curve);
+                s.edges.push(crate::brep::Edge {
+                    start,
+                    end,
+                    curve: s.curves.len() - 1,
+                    forward: true,
+                });
+                s.inner.push([[0.0; 3]; 3]);
+            }
+            let uses = [(first, true), (first + 1, true), (first + 2, false), (first + 3, true)];
+            let wall = s.faces.iter_mut().find(|f| f.surface == 2).unwrap();
+            wall.loops = vec![Loop::Edges([&uses[..], &[(1, false)]].concat())];
+            (s, uses.to_vec())
+        };
+        let (s, groove) = thread(3.5);
+        let two = without_rims_in_loops(&s);
+        let wall = two.faces.iter().find(|f| f.surface == 2).unwrap();
+        assert_eq!(wall.loops, [Loop::Edges(groove), Loop::Edges(vec![(1, false)])]);
+        // where the groove hardly passes one turn the face is read as it is
+        assert!(matches!(without_rims_in_loops(&thread(1.05).0), Cow::Borrowed(_)));
+    }
+
+    /// An edge's curve that runs far out of the solid is written between its ends.
+    #[test]
+    fn a_curve_that_runs_far_out_is_cut_to_its_edge() {
+        let text = |far: f64| {
+            let mut s = bridged(0.0);
+            let e = s.edges.len() - 1;
+            let (from, to) = (s.points[1], s.points[3]);
+            let step = sub(to, from);
+            let beyond = |t: f64| add(from, mul(step, t));
+            s.curves[s.edges[e].curve] =
+                polyline(vec![beyond(-far), from, beyond(0.5), to, beyond(far)]);
+            write(&s, "far")
+        };
+        let points = |t: &str| {
+            let line = t.lines().find(|l| l.contains("B_SPLINE_CURVE_WITH_KNOTS('',1"));
+            line.map(|l| l.split("),").next().unwrap().matches('#').count() - 1)
+        };
+        assert_eq!(points(&text(1000.0)), Some(3));
+        assert_eq!(points(&text(10.0)), Some(5));
     }
 
     #[test]
