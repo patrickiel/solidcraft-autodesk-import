@@ -20,6 +20,11 @@ undo. An item leaves when it is answered.
   proven, that it changed nothing? Example: `Bottom Bracket.ipt` (5 copies, the one design known to gain) rebuilds
   exactly, but the plugin gives the exact solid because a step is put on the flat pattern. Recommendation: no, the rule
   "only what the stored solid's own history proves" stays. Meanwhile such parts open as their exact solids.
+- May issue #22's reporter get an answer (findings from 70 Fusion designs of their own)? Example: "two of your leads
+  are fixed in the next release (a 45 degree chamfer between faces that are not square, a profile of several
+  outlines); for the others no file of ours shows the case: could you send one through the upload page?".
+  Recommendation: yes, once the release that holds the fixes is out. Meanwhile the leads are kept in
+  `docs/fusion/FORMAT.md` "Open questions" item 4.12.
 
 ### Answered, in force
 
