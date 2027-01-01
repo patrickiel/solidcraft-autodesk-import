@@ -850,6 +850,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
 | fold | `e8ff374c` | `Fold` | 50 in 27 | `06262cc1 90874d28 90874d28 90874d26 90874d26 833d1b91 96058864` |
 | refold | `e9a3cc35` | `Refold` | 36 in 27 | `d5daaa83 509fb5cc 24bcb2f1 90874d28 7e15aa39 0 0` |
 | bend part | `07bf96d3` | `Bend Part` | 43 in 24 | `22947391 * 90874d26 * 90874d28 90874d28 90874d28` |
+| belt tooth | `637d1251` | `iSBeltToothT:1` | 10 in 10 | `d83ef271 90874d26 d83ef271 ce52df3e 90874d18 90874d26 90874d26` |
 | profile cutout | `0d87bd7b` | `IPS40SeriesCutout1` | 45 in 35 | `90874d18 8ef06c89 8ef06c89 8ef06c89 90874d26 90874d26 d83ef271` |
 | pulley flange | `d3ad789a` | `Left flange`, `Right flange`, `Flansch links`, `Flansch rechts` | 32 in 16 | `d83ef271 90874d26 ce52df42 ce52df42 8ef06c89 90874d26 90874d26` |
 | shaft keyway | `e4e0d41d` | `Shaft Keyway` | 24 in 23 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 d83ef271` |
@@ -889,7 +890,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
 - **An iFeature has a class of its own for each definition**: 29 classes on nodes of type
   `c098d3cf` and 18 on ordinary feature nodes, all under the default name
   `iFeature1`. The same holds for what a user or an add-in made from one: `IPS40SeriesCutout`
-  (`0d87bd7b`, **Profile cutout** below), `iSBeltToothT` (`637d1251`, 8 parts). Class `d47bfcde` (6 features in 3 parts, all with
+  (`0d87bd7b`, **Profile cutout** below), `iSBeltToothT` (`637d1251`, **Belt tooth** below). Class `d47bfcde` (6 features in 3 parts, all with
   names of the user's: `Base Coil(Right)`, `Basic Curve(Left)`) has the properties of a coil
   ("Features" below, **Coil**); what sets it apart is not known. The generators
   of Inventor (spur gear, keyways, pulley flange: "Features" below) have fixed
@@ -1032,8 +1033,8 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
 
 - A direction is a `ce52df40` (the copies run along its vector: 19 of 19) or an `a244457b`
   (along `vector`, against it when `reversed` is set: 42 of 42), or an `a5977baa` (a path,
-  below). One pattern has a direction of type `d2d440c0`, not read
-  (`winding_staircase.ipt`: a helix, with a reference to a `603428ae`).
+  below). One pattern has a direction that is a helix, a `d2d440c0` too, not read
+  (`winding_staircase.ipt`).
 - **A path as direction, `a5977baa`** (found 2026-12-31; 9 parts): header A, u32 (from 2018 on
   one u32 more), reference to the boolean *reversed*, reference to the work point `ce52df3e`
   the original stands at, u32 count, then for each curve u16 0, u32 kind and its numbers (f64,
@@ -1043,7 +1044,9 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
   `424eb7d7`, as of a sweep's path. The copies follow the curves in their order from the start
   point, against it when *reversed* (the start point is the path's end then:
   `GalvanisedStairs.ipt`). On a closed path the start point may lie in the middle of a line
-  (the three timing belts, `HTD 5M-15 Belt 670mm.ipt`). A straight path may be shorter than the
+  (the three timing belts, `HTD 5M-15 Belt 670mm.ipt`) or of an arc (the belts of **Belt tooth**).
+  `d2d440c0` is the same node with the same bytes but for its last reference, a `603428ae`
+  instead of the `424eb7d7` (the belts of the belt generator, 10 files). A straight path may be shorter than the
   row: the copies go on along the line (`GalvanisedStairs.ipt`, 9 steps of 324.05 mm on
   2902 mm).
 - First boolean of a direction: 0, the parameter is the distance from one copy to the next;
@@ -1850,6 +1853,30 @@ features with no sketch. 32 in 16 files (2016 and 2020), all with the same 14 pr
 - **Evidence:** in each of the 8 different parts the torus, the cones and the corners of the
   stored solid lie where this puts them, within 1e-4 mm, and all 16 files rebuild exactly.
 
+**Belt tooth** (class `637d1251`, `iSBeltToothT:1`): the tooth of a synchronous belt of the belt
+generator (`Zahnriemen1.ipt`, `Zahnriemen2.ipt` of one robot, 10 files, release 2016). 24
+properties:
+
+| Property | Type | Meaning |
+|---|---|---|
+| 0, 2 | `d83ef271` | tags |
+| 1, 5 to 10 | `90874d26` | `NAME:Ausgabe:d...`, `NAME:da_B` (the belt's width), `da_Beta` (the flanks' angle), `da_Ht` (height), `da_S` (width at the root), `da_a` (from the path to the belt's inner side), `da_ra` (radius at the tip) |
+| 3, 4 | `ce52df3e`, `90874d18` | the point of the path and the plane it is placed by |
+| 11 | `d5daaa83` | the solid |
+| 12, 14 to 22 | `90874d28` | booleans, the same in the one file dumped and not studied |
+| 13 | `92637d29` | 11 |
+| 23 | `4f3dee08` | what its sketch holds: four lines that are no construction, and others that are |
+
+- **Shape:** the closed outline of those four lines, `da_B` / 2 to both sides of the sketch's
+  plane; the two edges at the height `da_Ht` + `da_a` rounded with `da_ra`. Joined, as the first
+  feature it makes the body.
+- The features after it, in the file's order: a pattern along the belt's path
+  (`d2d440c0`), which leaves one loose tooth per step (102 pieces in the stored history); a
+  sweep `Riemen`, the belt, with operation *new body*, after which the stored history has one
+  piece: **a "new body" that touches the pieces of a body joins them all**; and a fillet that
+  names no edge ("Fillet" below).
+- **Evidence:** all 10 files rebuild exactly.
+
 **Profile cutout** (class `0d87bd7b`, `IPS40SeriesCutoutN`): the round pocket an add-in for
 aluminium profiles of 40 mm cuts at the end of a leg or rail (Inventor's samples of 2016). 45
 features in 35 files, 9 in the 7 different parts; all with the same 14 properties:
@@ -2142,6 +2169,12 @@ known. They do not tell which fillets SolidCraft can build: the 114 distinct fil
 A set (`aad64116`) is 38 bytes long in 2519 sets and 46, 50 or 54 in the others: after the
 references `edges` and `radius` come two more references in the short form and more fields in
 the long ones; not decoded. 4277 fillets have one set, 140 two, 9 three.
+**A single set whose reference `edges` is empty names no edge: it rounds all edges of the body
+of one kind** (found 2027-01-01): the concave ones in the 8 belts `Zahnriemen*.ipt` `Rundung1`
+(136 to 252 edges at the teeth's roots; booleans 2, 3, 4, 5, 8: `0,0,1,0,0`), the convex ones in
+`Electrical_Yuasa_Np18-12_Middle.ipt` `Fillet1` (the 12 of a block; `1,1,1,0,0`). Which booleans
+say so is open with these two cases; the stored history shows it. Two such sets in one fillet
+(`MyBox*.ipt`, `bellypan`) are not read.
 Open: two fillets round an edge with the arc's centre on the edge itself, so the step takes
 π/4 · r² of material along the edge and not (1 - π/4) · r²: `Base.ipt` (2023) `Fillet2`,
 10 mm, takes 15707.96 mm³ (an ordinary round: 4292.04); `GT2 60T Pulley Powge.ipt` (2020),

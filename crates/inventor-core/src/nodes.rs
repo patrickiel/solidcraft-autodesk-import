@@ -119,6 +119,8 @@ pub const INT_LINK: &str = "17b3e814";
 pub const EDGE_DIRECTION: &str = "a244457b";
 /// A pattern direction taken from a chain of curves: the path its copies stand along.
 pub const PATTERN_PATH: &str = "a5977baa";
+/// The same path with the bound `603428ae`.
+pub const PATTERN_PATH_BOUND: &str = "d2d440c0";
 pub const PLANE: &str = "ce52df42";
 pub const CYLINDER: &str = "528a064a";
 pub const FACE_SURFACE: &str = "151280f0";
@@ -2478,7 +2480,7 @@ impl<'a> Model<'a> {
     /// The path a pattern's copies stand along (`a5977baa`).
     pub fn pattern_path(&self, number: u32) -> Option<PatternPath> {
         let n = self.raw.get((number as usize).checked_sub(1)?)?;
-        if n.type_id != PATTERN_PATH {
+        if n.type_id != PATTERN_PATH && n.type_id != PATTERN_PATH_BOUND {
             return None;
         }
         // the header is four bytes longer in newer releases: the one that ends at the node's end

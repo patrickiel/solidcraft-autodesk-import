@@ -1437,6 +1437,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                             "path": path,
                             "count": count,
                             "spacing": spacing,
+                            "start": "0 mm",
                             "follow_frame": true,
                         }));
                         if *turned {

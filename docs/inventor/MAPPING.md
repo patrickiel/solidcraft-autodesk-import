@@ -1071,6 +1071,9 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   it is written with operation `new` and the `body_name` (`booth.ipt` `Extrusion14`:
   operation 3, the first to name node 10; the history kept with the stored solid has 12
   bodies before it and 13 after it, and the piece touches five of them).
+- **A "new body" that the stored history shows as a join** (several pieces before it, exactly
+  one after it) is written as a join with every body it touches (`Zahnriemen1.ipt` `Riemen`: 102
+  loose teeth and the belt).
 - A body that a feature brings in whole ("Imported and derived bodies") counts among the
   bodies of the part, and has the name of its import when it is one piece: a feature that
   names it gets it as `targets`, not every imported body it reaches (`00_Joystick_PS2.ipt`
@@ -1442,6 +1445,11 @@ middle of the pulley is a number: a change of the belt's width does not move it.
 lean is a rectangle there, and its angle parameter drives nothing. Not carried over
 (`feature-error`): a rim that ends within its own bend. All 16 files with one are exact on both
 routes (SolidCraft 0.72.1).
+
+**Belt tooth** (FORMAT.md of the same name) → a join extrude `NAME` of the four lines of its own
+sketch, symmetric, its distance the parameter `da_B`, and a fillet `NAME_round` with `da_ra` on
+the two edges of the tip; a pattern of the tooth repeats both. Not carried over
+(`feature-error`): a sketch without exactly four lines, or whose lines do not close.
 
 **Profile cutout** (FORMAT.md of the same name) → a cut extrude `NAME` of the circle of its own
 sketch, against the sketch's normal, its distance the parameter `CutoutDepth`. Not carried over
@@ -2292,10 +2300,12 @@ split in a pattern (`3inch OmniWheel.ipt`).
   expression `length / (count - 1)`. A negative spacing turns `dir` round and is written `-NAME`.
   A path (`a5977baa`) whose copies all stand on the line it starts with is such a direction too.
 - Along a path with bends → `solid.pattern.path {features, path_sketch, path: [curve ids],
-  count, spacing, orientation?: "path", name}`; in the document `"pattern": {"type": "path",
-  "path_sketch", "path", "count", "spacing", "orient"?, "follow_frame": true}`. The path is drawn
+  count, spacing, start: "0 mm", orientation?: "path", name}`; in the document `"pattern": {"type": "path",
+  "path_sketch", "path", "count", "spacing", "start": "0 mm", "orient"?, "follow_frame": true}`.
+  `start` is always written: without it SolidCraft 0.72.1 looks for the original's place on the path
+  itself and was 0.14 mm off on a belt, its copies tilted by 1° where the path's bend changes. The path is drawn
   as the hidden sketch `NAME_path` from the curves the pattern stores, beginning at the start
-  point (a line of a closed path is cut in two there), loss `pattern-path` (degraded: it does
+  point (a line or an arc of a closed path is cut in two there), loss `pattern-path` (degraded: it does
   not follow the sketch it comes from). Copies that share out the whole path: `length / count`
   on a closed one, `length / (count - 1)` on an open one. A second direction beside it, or
   copies on both sides, is refused.
@@ -2628,6 +2638,12 @@ and other orders build other bodies (`xl320_box.ipt` `Fillet2`: the file's order
 file's body, the reverse order 21.7 mm³ less), and one fillet per edge can build another body
 than the file's where the rounds meet (`Bed Slider.ipt`, `Servo_Attachment.ipt`,
 `bottom_frame_2.ipt`, `bar.ipt`): hence the measurement, never the way alone.
+
+**A fillet that names no edge** (one set, FORMAT.md "Fillet") → a fillet on all concave edges of
+the body before it, or on all convex ones: the kind of which none is left after the step and
+for each of which the step made one face, in the stored solid's history. Loss `fillet-way`
+(degraded): the edges are listed one by one, and one that is new after a change is not rounded.
+Where the history shows neither, the fillet is not carried over.
 
 A way that is used is a loss `fillet-way` (degraded): "NAME is built as N fillets, one for each
 edge in the file's order: ..." or "NAME rounds exactly the edges the file names ...". Else
