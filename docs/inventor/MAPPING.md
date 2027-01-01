@@ -3800,16 +3800,17 @@ its own STEP export writes its largest gap as u. So the writer does the same:
   came in as open surfaces, with 5.E-5 to 1.E-4 as a closed body that "needs repair", with
   3.E-5 as with 1.E-5. Also when u reaches a face's narrowest band, the height of a face on a
   cone or the centre radius of a torus (*Thin faces*, below).
-- Where one of these limits holds and d is 0.003 mm or more, u is not 1.E-5 but the most the
-  limits allow: 0.1 mm, half the smallest edge or vertex distance, half the thinnest face, a
-  sliver as below; rounded down to two digits. SolidCraft 0.72.1 does not take such an edge at
-  1.E-5 ("N edges lie off their faces, n of them by 3.33e-3 mm or more, too far for a part
-  accurate to 0.00001 mm") and leaves faces out: Fusion's `474-2110_2` (0.0032 written;
-  open with 1.E-4, whole from 3.E-4) and `472-1111` (whole from 1.E-4). The same for a face on
-  a closed spline surface with a rim whose vertex lies off the start of its curve ("the seams
-  of faces on closed surfaces were not completed"): `Neck` of Fusion's `3-8 Sample File.f3d`
-  is read with every u from 1.E-4 to 0.5 (volume 1053484.936 mm³ with each). `Oil Pan.ipt`,
-  whose sliver u = 0.1 healed away, gets 0.0076 and keeps all its faces.
+- Where one of these limits holds and d is 0.003 mm or more, u is not 1.E-5 but a twentieth of
+  3 · d, at most what the limits allow: 0.1 mm, half the smallest edge or vertex distance, half
+  the thinnest face, a sliver as below; rounded down to two digits. SolidCraft 0.72.1 does not
+  take such an edge at 1.E-5 ("N edges lie off their faces, n of them by 3.33e-3 mm or more, too
+  far for a part accurate to 0.00001 mm") and leaves faces out: `474-2110_2.ipt` (3 · d = 0.0115;
+  open with 1.E-4, whole from 3.E-4) and `472-1111` (whole from 1.E-4). No more than it needs: a
+  body of Fusion's `OOM-B03_Main_Assembly.f3d` (3 · d = 0.051) is whole with every u up to 0.006
+  and open with the 0.0082 its sizes allow. The same rule serves a face on a closed spline
+  surface with a rim whose vertex lies off the start of its curve ("the seams of faces on closed
+  surfaces were not completed"): `Neck` of Fusion's `3-8 Sample File.f3d` is read with every u
+  from 1.E-4 to 0.5 (volume 1053484.936 mm³ with each).
 - Nothing else in the text changes, and a solid whose edges lie on its faces gives the same
   bytes as with 1.E-5 (three exact fixtures read with 1.E-3, 0.1 and 10. measured the same to
   the last digit: an exact body does not depend on u).

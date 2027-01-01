@@ -1317,8 +1317,9 @@ const GAP_PER_UNCERTAINTY: f64 = 100.0;
 /// ([`Solid::edge_off`]), rounded up to two digits, so that SolidCraft counts every edge as
 /// lying on its faces. [`UNCERTAINTY`] when no edge is that far off, or when that length is
 /// above [`UNCERTAINTY_MOST`], not well below the solid's smallest edge or not below a thin
-/// face ([`Solid::band`], [`thinnest_face`]); but the most these allow where an edge is so far
-/// off that SolidCraft does not take it then ([`FAR_EDGE`]). Below a sliver
+/// face ([`Solid::band`], [`thinnest_face`]); but a part of that length, as far as these allow,
+/// where an edge is so far off that SolidCraft does not take it then ([`FAR_EDGE`],
+/// [`FAR_PER_UNCERTAINTY`]). Below a sliver
 /// ([`below_slivers`]). The vertices of faces
 /// written in pieces (`winding.rs`) count as the stored ones do.
 pub fn uncertainty(solid: &Solid) -> f64 {
@@ -1354,6 +1355,7 @@ fn uncertainty_for_gaps(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
             return UNCERTAINTY;
         }
         let most = (smallest / SMALLEST_PER_UNCERTAINTY).min(thinnest * SLIVER_PER_UNCERTAINTY);
+        let most = most.min(gap / FAR_PER_UNCERTAINTY);
         return two_digits_down(most.min(UNCERTAINTY_MOST), UNCERTAINTY);
     }
     up
@@ -1368,6 +1370,11 @@ fn takes_whole(up: f64, smallest: f64, thinnest: f64) -> bool {
 /// for SolidCraft ("too far for a part accurate to 0.00001 mm": from 3.33e-3 on by its own
 /// measure, which finds a little more than the reader's points do).
 const FAR_EDGE: f64 = 3e-3;
+
+/// The gap of a [`FAR_EDGE`] over the uncertainty written for it, where a small size does not allow
+/// the whole gap: 38 and less read `474-2110_2.ipt` whole, 9 and more a body of
+/// `OOM-B03_Main_Assembly.f3d`, which the most its sizes allow (6) opens.
+const FAR_PER_UNCERTAINTY: f64 = 20.0;
 
 /// `most` rounded down to two digits, never below `least`.
 fn two_digits_down(most: f64, least: f64) -> f64 {
@@ -2897,12 +2904,12 @@ mod tests {
                 .filter(|l| !l.contains("UNCERTAINTY_MEASURE"))
                 .collect::<Vec<_>>()
         );
-        // never more than the most
+        // above the most only a twentieth of it
         s.edge_off = 0.0334;
-        assert_eq!(uncertainty(&s), 0.1);
+        assert_eq!(uncertainty(&s), 0.005);
         s.edge_off = 0.0333;
         assert_eq!(uncertainty(&s), 0.1);
-        // a small edge allows not the whole: 1.E-5, but half that edge where an edge is so far
+        // a small edge allows not the whole: 1.E-5, but up to half that edge where an edge is so far
         // off that SolidCraft does not take it at 1.E-5
         s.shortest_edge = 2.17e-4;
         assert_eq!(uncertainty(&s), 1e-4);
@@ -2915,10 +2922,10 @@ mod tests {
     }
 
     /// A solid with a closed rim on a closed spline surface whose vertex is not at the start of
-    /// the rim's curve keeps the most where its gap is above it: with 1e-5 SolidCraft 0.72.1
+    /// the rim's curve gets more than 1e-5 where its gap is above the most: with 1e-5 SolidCraft 0.72.1
     /// did not read such a solid (`Neck` of `3-8 Sample File.f3d`, edges 0.07 mm off their faces).
     #[test]
-    fn uncertainty_with_a_rim_off_its_start_is_the_most() {
+    fn uncertainty_with_a_rim_off_its_start() {
         let mut s = tube(15.5, 10.0, 10.0);
         // the first rim of the face as a closed spline of four lines from its vertex round
         let face = 0;
@@ -2950,13 +2957,13 @@ mod tests {
         s.edge_off = 0.0694;
         let curve = s.edges[edge].curve;
         s.curves[curve] = round(1);
-        assert_eq!(uncertainty(&s), 0.1);
+        assert_eq!(uncertainty(&s), 0.01);
         // its own gap where that is below the most, and nothing near the smallest edge
         s.edge_off = 0.002;
         assert_eq!(uncertainty(&s), 0.006);
         s.edge_off = 0.0694;
-        s.shortest_edge = 0.19;
-        assert_eq!(uncertainty(&s), 0.095);
+        s.shortest_edge = 0.019;
+        assert_eq!(uncertainty(&s), 0.0095);
     }
 
     /// A solid later features change says a hundredth of its largest gap where a small edge
@@ -2970,9 +2977,9 @@ mod tests {
         s.shortest_edge = 1.0;
         assert_eq!(write_operand(&s, "tube"), None);
         s.shortest_edge = 0.02;
-        assert_eq!(wanted_uncertainty(&s, &whole), 0.01);
+        assert_eq!(wanted_uncertainty(&s, &whole), 0.0013);
         assert_eq!(operand_uncertainty(&s, &whole), 2.7e-4);
-        assert!(write(&s, "tube").contains("LENGTH_MEASURE(0.01),"));
+        assert!(write(&s, "tube").contains("LENGTH_MEASURE(0.0013),"));
         assert!(write_operand(&s, "tube").unwrap().contains("LENGTH_MEASURE(0.00027),"));
         // too near a thin face or the small edge, and a gap SolidCraft takes
         s.band = 2e-4;
