@@ -7680,6 +7680,20 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       looked at; the sketches of these designs (2735), which could be carried over as
       sketches without a feature; why 255 of the designs give no placed component with
       solid bodies.
+   12. Leads from outside (a user's designs; none is shown by a sample file, so none is in the
+      code): a Draft `F4163A07` of class version 6 (samples: 2 and 5) as version 5 with six bytes
+      `00 01 00 00 00 00` in place of the two zero bytes behind the two f64; `86133A9B` and
+      `EE0E56E8` as mesh features (tessellate, combine); an extrude of touching profiles that
+      makes one body (21 samples have another number of outlines than of bodies made;
+      SolidCraft 0.72.1 has no way to ask for it). An edge selection with two copies of which the second is
+      not meant: nothing in the bytes tells it, and both are meant in `rocker v10` of
+      `entire assembly v5.f3z` (holder 2677, four selections with two edges 25 mm apart each, the
+      history exact with all eight). A face an extrude goes to whose copy number is kept under
+      another component than the extrude's: `z_joint_lower_x4.f3d` (selection 980, copy 531 under
+      component 160, the extrude in 2402). A loop of an ellipse
+      (`FF23079A`) and its chord that does not chain: no sample; the open loops here are of more pieces. The bodies a join takes part
+      in after a cut has parted one: 8 samples part a body so, none shows a wrong one. Several sets
+      of one radius in one fillet: no sample differs by it.
    Ruled out: the plane frame's u and v as the sketch's axes; the owner's table of kinds
    as a count of features; the u64 of `12D00AC0` as a plain marker position; a piece
    record of 36 bytes with three free u32; `a` = 1 as cut and 2 as join (0 of 16 files by
