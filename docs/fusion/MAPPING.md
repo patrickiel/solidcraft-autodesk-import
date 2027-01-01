@@ -2561,7 +2561,7 @@ bodies the first that fails is its reason in the report):
    - "healed SMLib's check failures: ..." when it ends with 0 failing tests and each step is
      one of: tolerances tightened, curve pieces of no length cut out (both only with "nothing
      moved more than X mm; no tolerance raised", X at most the 0.001 mm of 5), faces split at
-     their seam;
+     their seam, "N seams moved" (a round face's seam turned clear of its other edges);
    - "N faces between two edges that lie within X mm of each other left out, the two edges made
      one ...", X at most 0.00001 mm (`selfcheck::no_width`: a face of no area), and "face #n not
      imported: / N faces not imported: its coincident boundary edges were collapsed within
