@@ -1355,7 +1355,7 @@ pub fn stopped_loss(checked: &Checked) -> Option<Loss> {
 
 /// What is said of the faces that are not in the exact solid because they lie inside its
 /// material.
-pub const INSIDE: &str = "inside the material of the solid: they bound nothing, and the solid is the same without them";
+pub const INSIDE: &str = "inside the material of the solid or have no area: they bound nothing, and the solid is the same without them";
 
 /// The report item for an exact solid that lacks the `walls` faces the file stores inside its
 /// material (code `faces-inside-solid`, info), when there are any.

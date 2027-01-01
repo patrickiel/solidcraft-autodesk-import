@@ -3235,6 +3235,16 @@ the solid is refused ("tvertex-vertex (off its edge, no tolerance)"). SolidCraft
 all but two of the solids so read as closed bodies; of `217-2428-001 Rev1.ipt` and
 `276-2194-NONE-42108.ipt` it leaves faces out.
 
+### Bodies without extent
+
+A body can be a lump of two plane faces whose loops each run along a straight edge and back
+(two line edges between the same two vertices): no area, no volume (`MFF101_M_FlipMirror.ipt`,
+its `_SinglePart` and `MFF102_M.ipt`, one such body each beside 45 to 47 real ones). It holds
+nothing, and SolidCraft leaves that solid out ("loop encloses no (u, v) area"); the reader
+leaves a solid out when straight edges on one line (1e-6 mm) bound every one of its faces and
+another solid stays (`brep::without_empty`), and its faces are named with the item
+`faces-inside-solid`.
+
 ### Edges where the body touches itself
 
 In 115 parts of the corpus (66 distinct names, releases 2014 to 2026) a solid body has edges

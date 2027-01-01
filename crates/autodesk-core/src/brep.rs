@@ -859,6 +859,8 @@ const BAND_SAMPLES: usize = 64;
 /// ([`crate::step::UNCERTAINTY_MOST`]).
 const BAND_REACH: f64 = 0.1;
 
+/// How far (mm) the vertices of a face without area lie at most from one line.
+const ON_LINE: f64 = 1e-6;
 /// Of how many knot spans of a spline edge points are taken to measure how far it lies off a
 /// face given by numbers ([`Reader::edge_span_points`]).
 const SPANS_MOST: usize = 32;
@@ -946,7 +948,8 @@ pub struct Solid {
     /// they are left out.
     pub other_bodies: usize,
     /// Faces left out because they lie inside the material of a solid and bound nothing
-    /// ([`Reader::inner_walls`]).
+    /// ([`Reader::inner_walls`]), or with a solid whose every face is without area
+    /// ([`without_empty`]).
     pub walls: usize,
     /// The largest tolerance (mm) of the tolerant vertices and edges used: how far an edge may
     /// end from its vertex or run from its faces. 0 when the model has none.
@@ -972,6 +975,10 @@ pub struct Solid {
     /// is measured for a solid whose edges lie on their faces; docs/inventor/MAPPING.md "The
     /// uncertainty written").
     pub band: f64,
+    /// The width (mm) of the narrowest sliver: a face of one loop whose every edge runs beside
+    /// the others, at its widest place. Looked for up to the uncertainty the
+    /// STEP writer may give, which is never less than `step::UNCERTAINTY`; 0 without one.
+    pub sliver: f64,
 }
 
 impl Solid {
@@ -2513,9 +2520,11 @@ impl<'a> Reader<'a> {
 
     /// [`Solid::band`] of the faces read, looked for only up to the uncertainty the STEP
     /// writer may give for the edges' distance from their faces (`step::uncertainty`, at most
-    /// [`BAND_REACH`]): with edges on their faces nothing is measured.
+    /// [`BAND_REACH`]): with edges on their faces only the slivers narrower than the least one
+    /// are ([`Solid::sliver`]).
     fn bands(&mut self) {
         let reach = (crate::step::GAP_PER_DISTANCE * self.out.edge_off * 1.1).min(BAND_REACH);
+        self.slivers(reach.max(crate::step::UNCERTAINTY));
         if !(reach > crate::step::UNCERTAINTY) {
             return;
         }
@@ -2582,6 +2591,92 @@ impl<'a> Reader<'a> {
         if best <= reach && (self.out.band == 0.0 || best < self.out.band) {
             self.out.band = best;
         }
+    }
+
+    /// [`Solid::sliver`] of the faces read, up to `reach`.
+    fn slivers(&mut self, reach: f64) {
+        let mut sliver = f64::INFINITY;
+        for f in &self.out.faces {
+            if let [Loop::Edges(uses)] = f.loops.as_slice() {
+                let uses: Vec<usize> = uses.iter().map(|u| u.0).collect();
+                sliver = sliver.min(self.sliver_width(&uses, reach));
+            }
+        }
+        if sliver <= reach && (self.out.sliver == 0.0 || sliver < self.out.sliver) {
+            self.out.sliver = sliver;
+        }
+    }
+
+    /// How far the points of the edges `uses`, one loop, lie from the loop's other edges at the
+    /// most (mm; [`Solid::sliver`]). Infinite when that is more than `reach`.
+    fn sliver_width(&self, uses: &[usize], reach: f64) -> f64 {
+        let mut widest = 0.0f64;
+        // the middle first: of nearly every face it says that it is no sliver
+        for pieces in [2, 16] {
+            for &e in uses {
+                for p in self.edge_points_in(e, pieces).0 {
+                    let others = uses.iter().filter(|o| **o != e);
+                    let off = others.map(|o| self.off_edge(*o, p));
+                    widest = widest.max(off.fold(f64::INFINITY, f64::min));
+                    if widest > reach {
+                        return f64::INFINITY;
+                    }
+                }
+            }
+        }
+        widest
+    }
+
+    /// How far `p` is from edge `e` (mm), where it runs beside it.
+    fn off_edge(&self, e: usize, p: V3) -> f64 {
+        let edge = &self.out.edges[e];
+        let curve = &self.out.curves[edge.curve];
+        if !matches!(curve, Curve::Spline { .. }) {
+            // the arc beside `p`, not the one across: no nearer than the edge's points say
+            let mut along = vec![self.out.points[edge.start]];
+            along.extend(self.edge_points_in(e, BAND_SAMPLES).0);
+            along.push(self.out.points[edge.end]);
+            let pieces = along.windows(2).map(|w| segment_distance(p, w[0], w[1]));
+            let pieces = pieces.fold(f64::INFINITY, f64::min);
+            return distance_from_curve(curve, p).max(pieces - band_sag(&along, curve));
+        }
+        let (from, to) = self.spans[e];
+        let off = |s: f64| {
+            let q = self.edge_point(curve, from + (to - from) * s.clamp(0.0, 1.0));
+            q.map_or(f64::INFINITY, |q| {
+                let d = sub(p, q);
+                dot(d, d).sqrt()
+            })
+        };
+        let step = 1.0 / BAND_SAMPLES as f64;
+        let nearest = (0..=BAND_SAMPLES)
+            .map(|i| i as f64 * step)
+            .min_by(|s, t| off(*s).total_cmp(&off(*t)))
+            .unwrap_or(0.0);
+        let (mut low, mut high) = (nearest - step, nearest + step);
+        for _ in 0..40 {
+            let third = (high - low) / 3.0;
+            if off(low + third) <= off(high - third) {
+                high -= third;
+            } else {
+                low += third;
+            }
+        }
+        off((low + high) / 2.0)
+    }
+
+    /// The point of a spline at the parameter `t` of an edge on it, which on a closed one may
+    /// lie past the knots.
+    fn edge_point(&self, curve: &Curve, t: f64) -> Option<V3> {
+        let Curve::Spline { knots, closed, .. } = curve else {
+            return None;
+        };
+        let (first, last) = (knots[0], knots[knots.len() - 1]);
+        curve.spline_point(if *closed {
+            first + (t - first).rem_euclid(last - first)
+        } else {
+            t
+        })
     }
 
     /// Points of edge `e` inside the knot spans of its spline curve (a quarter, half and three
@@ -5719,12 +5814,75 @@ fn reader_of(stream: Stream<'_>, other_bodies: usize) -> Reader<'_> {
     }
 }
 
+/// Whether a face has no area: straight edges bound it, all on one line.
+fn on_a_line(solid: &Solid, face: &Face) -> bool {
+    let mut points: Vec<V3> = Vec::new();
+    for l in &face.loops {
+        let Loop::Edges(uses) = l else { return false };
+        for &(e, _) in uses {
+            let edge = &solid.edges[e];
+            if !matches!(solid.curves[edge.curve], Curve::Line { .. }) {
+                return false;
+            }
+            points.extend([edge.start, edge.end].map(|v| solid.points[v]));
+        }
+    }
+    let Some(&from) = points.first() else {
+        return false;
+    };
+    let size = |v: V3| dot(v, v).sqrt();
+    let far = points
+        .iter()
+        .map(|p| sub(*p, from))
+        .fold([0.0; 3], |a, b| if size(b) > size(a) { b } else { a });
+    let along = mul(far, 1.0 / size(far).max(f64::MIN_POSITIVE));
+    points
+        .iter()
+        .all(|p| size(crate::geom::cross(sub(*p, from), along)) <= ON_LINE)
+}
+
+/// Takes out the solids whose every face is without area: they hold nothing
+/// (docs/inventor/FORMAT.md "Bodies without extent"). A model of nothing else keeps them.
+fn without_empty(solid: &mut Solid) {
+    let empty: Vec<bool> = solid
+        .solids
+        .iter()
+        .zip(&solid.voids)
+        .map(|(outer, voids)| {
+            voids.is_empty() && outer.iter().all(|&f| on_a_line(solid, &solid.faces[f]))
+        })
+        .collect();
+    if !empty.contains(&true) || !empty.contains(&false) {
+        return;
+    }
+    let gone: HashSet<usize> = (solid.solids.iter().zip(&empty))
+        .filter(|(_, &e)| e)
+        .flat_map(|(faces, _)| faces.iter().copied())
+        .collect();
+    solid.walls += gone.len();
+    let mut place = Vec::with_capacity(solid.faces.len());
+    let mut kept = 0;
+    for f in 0..solid.faces.len() {
+        place.push(kept);
+        kept += usize::from(!gone.contains(&f));
+    }
+    let mut keep = empty.iter().map(|e| !e);
+    solid.solids.retain(|_| keep.next().unwrap_or(true));
+    let mut keep = empty.iter().map(|e| !e);
+    solid.voids.retain(|_| keep.next().unwrap_or(true));
+    let mut f = 0..;
+    solid.faces.retain(|_| f.next().is_some_and(|f| !gone.contains(&f)));
+    let shells = solid.solids.iter_mut().chain(solid.voids.iter_mut().flatten());
+    shells.flatten().for_each(|f| *f = place[*f]);
+}
+
 /// The bodies at the record numbers `bodies` as the model.
 fn model(stream: Stream<'_>, bodies: &[usize], other_bodies: usize) -> Result<Solid, Blocked> {
     let mut reader = reader_of(stream, other_bodies);
     for &b in bodies {
         reader.body(b);
     }
+    without_empty(&mut reader.out);
     reader.bands();
     if !reader.reasons.is_empty() {
         return Err(Blocked {
@@ -8457,6 +8615,40 @@ mod tests {
         at
     }
 
+    /// The width of a sliver: a line and an arc of 0.004 mm rise between the same two ends, the
+    /// same with the line in two pieces, and a rise beyond the reach, which is no sliver.
+    #[test]
+    fn sliver_between_its_edges() {
+        let node = stream(&touching_boxes(&[[0.0; 3]], [0, 1, 2, 3]));
+        let parsed = Parsed::of(&node).unwrap();
+        let mut reader = reader_of(parsed.stream(&node), 0);
+        reader.out.points = vec![[-5.0, 0.0, 0.0], [5.0, 0.0, 0.0], [4.0, 0.0, 0.0]];
+        let edge = |start, end, curve| Edge { start, end, curve, forward: true };
+        reader.out.edges = vec![edge(0, 1, 0), edge(0, 1, 1), edge(0, 2, 0), edge(2, 1, 0)];
+        let half_pi = std::f64::consts::FRAC_PI_2;
+        for (rise, width) in [(0.004, 0.004), (0.2, f64::INFINITY)] {
+            let radius = (25.0 + rise * rise) / (2.0 * rise);
+            reader.out.curves = vec![
+                Curve::Line { origin: [-5.0, 0.0, 0.0], direction: [1.0, 0.0, 0.0] },
+                Curve::Ellipse {
+                    centre: [0.0, rise - radius, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    major: [1.0, 0.0, 0.0],
+                    radius,
+                    ratio: 1.0,
+                },
+            ];
+            let half = (5.0 / radius).asin();
+            reader.spans = vec![(0.0, 10.0), (half_pi + half, half_pi - half), (0.0, 9.0), (9.0, 10.0)];
+            for uses in [&[0, 1][..], &[2, 3, 1]] {
+                let found = reader.sliver_width(uses, 0.1);
+                assert!(found == width || (found - width).abs() < 1e-5, "{uses:?} {found} {width}");
+            }
+        }
+        // one edge there and back
+        assert_eq!(reader.sliver_width(&[0, 0], 0.1), f64::INFINITY);
+    }
+
     /// How far the edges lie off their faces: nothing in a box, and the 0.002 mm by which one
     /// of its planes is stored off its four edges.
     /// The band between two edges: two circles of a thin ring, a circle that touches a line
@@ -9273,5 +9465,30 @@ mod effect_tests {
             .iter()
             .filter(|(k, _)| shared(k))
             .all(|(k, runs)| of.get(k) == Some(runs)));
+    }
+
+    /// Two faces between a straight edge and the same edge back hold nothing: that solid goes,
+    /// the block after it stays, its faces renumbered.
+    #[test]
+    fn a_solid_whose_faces_have_no_area_is_left_out() {
+        let block = flat(&corners(30.0, 20.0, 10.0), &SIDES.each_ref().map(|s| (s.0, &s.1[..])));
+        let mut both = block.clone();
+        let face = |s: &Solid| Face {
+            loops: vec![Loop::Edges(vec![(0, true), (0, false)])],
+            ..s.faces[0].clone()
+        };
+        both.faces.splice(0..0, [face(&block), face(&block)]);
+        both.solids = vec![vec![0, 1], (2..both.faces.len()).collect()];
+        both.voids = vec![Vec::new(); 2];
+        let mut cleaned = both.clone();
+        without_empty(&mut cleaned);
+        assert!(same_records(&cleaned, &block));
+        assert_eq!(cleaned.walls, 2);
+        // a model of nothing else is left for the caller to refuse
+        both.solids.pop();
+        both.voids.pop();
+        both.faces.truncate(2);
+        without_empty(&mut both);
+        assert_eq!(both.solids.len(), 1);
     }
 }

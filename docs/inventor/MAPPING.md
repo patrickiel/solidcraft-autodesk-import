@@ -3758,6 +3758,13 @@ says "needs repair before it can be modelled" of such a bearing (`SmShell::Test 
 its rings and balls are one shell in several pieces; with every piece a solid of its own the
 remark is gone. Not done: it changes the body counts of the check.
 
+**Bridges in a face** (measured on 0.72.1; `step::without_bridges`). One loop of a face can take
+in two closed runs of edges joined by an edge it uses there and back: the edge bounds nothing.
+SolidCraft reads such a face, but not when the edge's curve starts away from the edge's vertex ("a
+degenerate edge on a spline": `Component244.ipt`, 0.25 mm). Then, and only then (more than
+0.01 mm and more than u), the loop is written as the two loops without the edge. The edge must
+have no other use. `Component244` and `245`: whole, 70.1759 mm³.
+
 **Torus faces that hold both tips** (measured on 0.68.0; `step::tip_seam`). A ball's seat
 revolved a little off its axis lies on a lemon (|minor| > |major|), and the face can be the
 whole lemon but for a hole: its loops are the hole and the two tips, each a loop of one vertex.
@@ -3775,6 +3782,24 @@ integral each seat holds 38.8769 mm³ and the cap on the other side of the plane
 4800 − 4 · 38.8769 = 4644.492 mm³ is the part, and what the seam gives (area 3076.235 mm²);
 4860.354 = 4800 + 4 · 15.0884 mm³, four bumps, is what the vertex loops gave.
 
+**Torus faces whose tube ends on the axis** (measured on 0.72.1; `step::HORN`). Two equal radii
+can differ in the last digits (5.399999999999148 and 5.4): written so, the torus is a lemon
+(`DEGENERATE_TOROIDAL_SURFACE`) with a lens of no size, and SolidCraft leaves the face out. Radii
+equal within 1e-11 of themselves are written equal, as a `TOROIDAL_SURFACE`.
+
+**The smallest lines** (measured on 0.72.1; `step::short_line`). A line edge shorter than 5e-5 mm on
+a face given by numbers is refused when its `VECTOR` has magnitude 1 ("a UV trim on [0, 0.99…],
+its edge on [0, 4.95e-5] ... more than a rounding"; 4.955E-5 mm refused, 4.984E-5 read). The
+same line with its length as the magnitude, its parameter from 0 to 1, is read. A higher u does
+not help.
+
+**Curves that run far out** (measured on 0.72.1; `Topology::near_part`). The stored curve between a
+plane and a cone can run on for 10 to 40 m past an edge of less than a millimetre, along an open
+conic. SolidCraft refuses the face ("invalid B-rep record: flat arrays"). A spline with a point
+farther from the middle of the solid's vertices than 100 times the solid's longest side is
+written as its part between the edge's ends, the same curve (`winding::spline_between`), when
+both vertices lie on it within u.
+
 **Torus faces that keep the handle** (measured on 0.52.0; `step::torus_seams`). A face on a
 ring torus (`TOROIDAL_SURFACE`) can be the whole torus but for some holes: none of its loops
 goes round the axis or round the tube, and the face lies outside each of them (the ring of an
@@ -3789,6 +3814,10 @@ circles as a bound of its own reads right, so the writer adds it:
   signed area there has the sign of a hole (a loop runs counter-clockwise about the face's
   normal; the torus's own normal, away from the tube's centre line, is ∂/∂u × ∂/∂v, so a hole
   has a negative area when the face's normal is that one and a positive area otherwise).
+- A lone vertex of the face (a vertex loop) is no boundary: it does not decide, and it is not
+  written beside the seams. With it SolidCraft 0.72.1 leaves the face out; without the seams it
+  closes the body on the wrong side (`Lefthand screw M24`: 12509.7 mm³ less, the ring of
+  2π² · 15 · 6.5²).
 - A point on the axis (a torus with minor = major: its tube reaches the axis) has no angle
   round the axis; `atan2` gives rounding noise there, and another in the plugin (WebAssembly)
   than on the command line. Such a point takes the angle of the point before it (the loop's
@@ -3846,17 +3875,17 @@ its own STEP export writes its largest gap as u. So the writer does the same:
   came in as open surfaces, with 5.E-5 to 1.E-4 as a closed body that "needs repair", with
   3.E-5 as with 1.E-5. Also when u reaches a face's narrowest band, the height of a face on a
   cone or the centre radius of a torus (*Thin faces*, below).
-- u = 0.1 mm where 3 · d is above it and a face on a closed spline surface has a rim (one
-  closed spline edge) whose vertex lies more than 0.1 mm from the start of the rim's curve; the
-  limits by the smallest edge and face hold as above. SolidCraft completes the seam of such a
-  face from the rim, and with 1.E-5 it can refuse the solid: "not imported: the seams of faces
-  on closed surfaces were not completed (... pcurve start lifts off its edge's curve ...)".
-  `Neck` of Fusion's `3-8 Sample File.f3d` (three such faces, edges up to 0.07 mm off the
-  stored approximations) is refused with 1.E-5 and read as a closed solid with every u tried
-  from 1.E-4 to 0.5 (0.72.1; volume 1053484.936 mm³ with each; from 7.E-2 the seams are split
-  in, one test of SMLib's check is left, "needs repair"). Not for every solid above the limit:
-  with 0.1 a sliver face of Inventor's `Oil Pan.ipt` is healed away, and the stored solid is no
-  reference any more ("leaves faces of the stored solid out").
+- Where one of these limits holds and d is 0.003 mm or more, u is not 1.E-5 but a twentieth of
+  3 · d, at most what the limits allow: 0.1 mm, half the smallest edge or vertex distance, half
+  the thinnest face, a sliver as below; rounded down to two digits. SolidCraft 0.72.1 does not
+  take such an edge at 1.E-5 ("N edges lie off their faces, n of them by 3.33e-3 mm or more, too
+  far for a part accurate to 0.00001 mm") and leaves faces out: `474-2110_2.ipt` (3 · d = 0.0115;
+  open with 1.E-4, whole from 3.E-4) and `472-1111` (whole from 1.E-4). No more than it needs: a
+  body of Fusion's `OOM-B03_Main_Assembly.f3d` (3 · d = 0.051) is whole with every u up to 0.006
+  and open with the 0.0082 its sizes allow. The same rule serves a face on a closed spline
+  surface with a rim whose vertex lies off the start of its curve ("the seams of faces on closed
+  surfaces were not completed"): `Neck` of Fusion's `3-8 Sample File.f3d` is read with every u
+  from 1.E-4 to 0.5 (volume 1053484.936 mm³ with each).
 - Nothing else in the text changes, and a solid whose edges lie on its faces gives the same
   bytes as with 1.E-5 (three exact fixtures read with 1.E-3, 0.1 and 10. measured the same to
   the last digit: an exact body does not depend on u).
@@ -3924,7 +3953,8 @@ and are written as stored.
 **Thin faces** (measured on 0.49.1). With a raised u SolidCraft read 7 corpus stored solids
 open ("left out: face #N") and moved the volume of one (`Tapa de botones.ipt`, +0.0018 %);
 each read right with the same text and 1.E-5. Read with u stepped from 2.E-5 upwards, each
-broke at a u near one size of one face, so u is also kept at 1.E-5 when u reaches:
+broke at a u near one size of one face, so u is also held (at 1.E-5, or at half the size where
+an edge is 0.003 mm off, above) when u reaches:
 
 - the narrowest **band** of a face (`Solid::band`): the smallest distance two edges of one
   face that share no vertex keep over three points in a row of 64 even pieces of the one,
@@ -3932,34 +3962,72 @@ broke at a u near one size of one face, so u is also kept at 1.E-5 when u reache
   or from its pieces (a spline). A cylinder face between a circle and an arc 0.001 mm apart
   broke at u = 0.0015 (0.001 kept), one between two circles 0.002 apart at u = 0.002 (0.0015
   kept). A touch at one point (a hole's circle tangent to a line, 5e-5 mm) is no band and did
-  no harm up to 3.E-4; a sliver between two edges that meet at its ends neither (a cylinder
-  strip 0.001 mm high read right with u = 0.0016, 2.3e-5 high with 2.4E-4: those parts read
-  open with 1.E-5). Measured by the reader after the bodies (`bands`),
+  no harm up to 3.E-4. Measured by the reader after the bodies (`bands`),
   only up to 3.3 · d, so a solid whose edges lie on their faces costs nothing;
 - the height along the axis of a face on a **cone** (not a cylinder): a cone of 89.99°
   rising 4.1e-4 mm over its face read with another volume from u = 6.E-4 (3.E-4 kept);
 - the radius of the centre circle of a **torus** (`DEGENERATE_TOROIDAL_SURFACE` 0.0023 mm, 7
   mm tube): broken from u = 0.003 (0.002 kept).
 
-The factor is 1 (u < size), not the 2 of the edges: of the 71 corpus parts that read right
+A **sliver** (`Solid::sliver`) takes u down only as far as it must. It is a face of one loop
+whose every edge runs beside the others: two arcs, a line and an arc or two splines between
+the same two ends, or a triangle with two sides as good as one. SolidCraft 0.72.1 leaves such
+a face out when its edges lie within u of each other ("N faces between two edges that lie
+within U mm of each other left out, the two edges made one", "its coincident boundary edges
+were collapsed within tolerance", or healed away after the import); the body stays closed with
+the same volume, a face short of the file's. Its width: over 16 even pieces of each edge the
+largest distance from the nearest other edge, looked for up to 3.3 · d as the band is, and up
+to 1.E-5 in every solid. When
+u is more than half of it, u is the half rounded **down** to two digits, not below 1.E-5: with
+u at the width or a little below some are still folded, and with 1.E-5 some solids "need
+repair" that come in clean with the half (`NONE_1.ipt`: a disc's rim 0.001 mm high, 0.0016 →
+0.00049). Only for a sliver narrower than 1.E-5 mm u goes further down, to 1.E-6 (a member of
+`OpenHornet Canopy Bow.f3z`, 225 solids: 1.5E-6, whole). One narrower than 2.E-6 gets
+1.E-5: two edges that are one (`robot.f3z`) stay no face at 1.E-6, and more edges are then "too far".
+
+The factor of the other sizes is 1 (u < size), not the 2 of the edges: of the 71 corpus parts that read right
 only with a raised u the closest are a band 3.4 times u and a cone 3.2 times u; the sizes in
 the parts that broke are 0.15 to 0.83 times u.
 
 Not separated: a face on a **spline surface closed in one
 direction** that SolidCraft "imported as surfaces" ("the imported face's seam edit left a
-trim crossing the base period", or a pcurve "off the spline's knot range") with u: a spring
-(`PiezoPusher-CounterPusher-Spring.ipt`, broke between u = 0.006 and 0.01; written 0.022), a
-collar (between 1.E-4 and 1.5E-4; written 7.3E-4), a lofted arm (between 5.E-4 and 7.E-4;
+trim crossing the base period", or a pcurve "off the spline's knot range") with u: a collar (between 1.E-4 and 1.5E-4; written 7.3E-4), a lofted arm (between 5.E-4 and 7.E-4;
 written 0.0083), and the camera mount (between 0.008 and 0.01; it is kept at 1.E-5 anyway by
 a band of 2.3e-4 between two spline edges, a band it survived up to 0.008, so there the rule
 is safe but not the cause). One part with such faces is exact only with its raised u
 (`5P.00.01.02-IB-VTP-Rudder-DEPRECATED.ipt`: a loft on its imported base body, whose two
 closed spline faces get u = 0.028) and loses that with a guard on closed spline faces; neither the loops (one loop of 4 to 11 edges in all), the closed direction nor the
 vertices' distance from the seam (2.2e-5 to 7 mm in the losers, 8e-6 in the winner) tell them
-apart. So that guard is not written: it would return 3 parts' references and 3 assemblies
-(two with the spring, one with the collar) and cost the one EXACT. A part with a thin face
+apart. So that guard is not written. A spring that broke so
+(`PiezoPusher-CounterPusher-Spring.ipt`, u = 0.022) reads whole on 0.72.1. A part with a thin face
 that none of these sizes catches (a sliver between two faces, not between two edges) is not
 covered either; the full corpus run is the check.
+
+**The seam of a closed spline surface** (`reseam.rs`). SolidCraft 0.72.1 cuts a face on a net
+closed in one direction where its edges cross the net's seam, and refuses some of them ("the
+imported face's seam edit left a trim crossing the base period, though the seam classification
+split its boundary"; "the seams of faces on closed surfaces were not completed"). Where an edge
+runs across the seam (more than a thousandth of the way round on both sides) and no loop goes
+round, the net is written from another parameter on: the middle of the widest part the loops
+leave free, on a knot when one is near. It is the same surface: the knot there is inserted
+until the net passes through it, the two parts are joined at the stored seam with a knot of the
+net's degree. A face that goes round, one that leaves less than 2 % free, and a net closed in
+both directions stay as stored. `Spring Bracket L.ipt` and `R` (an arm's round, half way about)
+and Fusion's `OpenHornet Canopy Bow.f3z` come in whole.
+
+**The rims of a bend** (measured on 0.72.1; `reseam::rims_turned`). A face round the tube of a
+torus (two rims round the tube, windows between them) gets its seam from a rim's vertex along
+the bar. When a window lies in the way from every vertex of both rims, SolidCraft refuses the
+face ("seam edit left a trim crossing the base period"). Then, and only then, the vertex of a
+rim that is one whole circle goes to the middle of the widest angle round the tube that no
+window takes: the same circle, begun elsewhere. No other edge may end in that vertex.
+`REV-11-2158_10.ipt` whole; the 225 solids of a member of `OpenHornet Canopy Bow.f3z` closed.
+
+**Round the tip of a lens** (measured on 0.72.1; `winding::lens_turned`). A face on the inner part
+of a self-cutting torus with its tip, one rim and windows is cut by SolidCraft on the ruling half
+a turn from the surface's reference direction, wherever the rim's vertex lies; a window across
+that ruling gives the same refusal. The surface is then written with the reference direction
+opposite the middle of the widest free angle (`Gas Sensor Robot v2.f3z`: 13715.7126 mm³).
 
 **Winding faces in half turns** (decided 2026-11-23; `winding.rs`, written by `step.rs`). A
 face on a circular cylinder or cone whose boundary reaches round the axis more than one turn (a
@@ -3973,13 +4041,22 @@ second. The rule:
   reaches round more than 2π (with a hair of 1e-9 for rounding). Faces with a vertex loop,
   elliptical cylinders and cones and spline surfaces stay as they are, and so does every
   face of exactly one turn or less that is no band of the next kind.
+- A thread that runs out into the end of its cylinder: one loop runs down the groove, back up
+  and once round the whole rim circle from the vertex where the groove starts. The circle is
+  taken as a loop of its own (`step::without_rims_in_loops`), which makes the face a band; only
+  where that band is cut, and written so only then (SolidCraft 0.72.1 on the whole loop: "a loop
+  winding around a surface more than once or in v"; `Motor.ipt`).
 - And a **band with no free ruling** (`winding::free_ruling`), on a cylinder, cone, sphere or
   torus: two loops go round the axis (the rims), and the other loops (holes, windows, slots)
   between them and the angles where a rim turns back (a ruling meets it more than once)
   take every angle, so that no ruling runs from rim to rim meeting each once and nothing else
   (the angles, followed as above, cover the turn but for less than 1e-6 rad). SolidCraft 0.52.0 has to add a seam to a
   band and refuses this one ("not supported yet: a band whose other loops leave its seam no
-  angle"; with a ruling free in 0.001° it reads). Such a band is cut on two lines, a and a + π,
+  angle"; with a ruling free in 0.001° it reads). So does a band
+  on a cylinder or cone, a ruling free or not, whose rim reaches round more than 1.1 turns
+  (`RUNS_OUT`): a thread that runs out into the rim. SolidCraft 0.72.1 leaves some of them out
+  (a cone of `EnderWire-Open-Initial.f3z`, rim 1.15 turns), and reads those that turn back by
+  less as they are. Such a band is cut on two lines, a and a + π,
   taken modulo a turn: two pieces, or more where a loop reaches from one line to the other.
   Its rims may be closed edges (a whole circle or closed spline on one vertex): a closed edge
   is followed from its vertex round to it, a closed spline also from a vertex inside its knot
