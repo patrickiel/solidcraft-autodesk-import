@@ -766,6 +766,10 @@ fn walk(curves: &[Shape], loops: &[Loop], strips: bool) -> Result<(Vec<V2>, usiz
         let step = ring.len().div_ceil(24);
         let mut best: Option<(f64, V2)> = None;
         let mut within = None;
+        // a curve that near the piece is taken for the piece itself, drawn twice, and passed by;
+        // beside a point where the two touch it is the region's other side, and the point found
+        // lies beyond it: such a candidate counts only while there is no other
+        let mut sure = false;
         for &h in ring.iter().step_by(step) {
             let piece = half(h);
             for t in [0.5, 0.21, 0.79] {
@@ -784,6 +788,10 @@ fn walk(curves: &[Shape], loops: &[Loop], strips: bool) -> Result<(Vec<V2>, usiz
                             hit.0 = f64::NEG_INFINITY;
                         }
                     }
+                }
+                let plain = !hits.iter().any(|(t, _)| *t > 0.01 * tol && *t <= 16.0 * tol);
+                if sure && !plain {
+                    continue;
                 }
                 let Some(far) = hits
                     .iter()
@@ -808,17 +816,20 @@ fn walk(curves: &[Shape], loops: &[Loop], strips: bool) -> Result<(Vec<V2>, usiz
                 if clear <= 8.0 * tol {
                     continue;
                 }
+                if plain && !sure {
+                    (sure, best, within) = (true, None, None);
+                }
                 if within.is_none() {
                     within = Some(in_profile(&sized, p));
                 }
-                if within == Some(false) {
+                if sure && within == Some(false) {
                     break;
                 }
                 if best.is_none_or(|(c, _)| clear > c) {
                     best = Some((clear, p));
                 }
             }
-            if within == Some(false) {
+            if sure && within == Some(false) {
                 break;
             }
         }
@@ -987,6 +998,24 @@ mod tests {
         curves.push(Shape::Circle([5.0, 3.0], 3.0));
         let got = picks(&curves, &[ring(&curves[..4], true)]).unwrap();
         assert_eq!(got.len(), 2);
+    }
+
+    #[test]
+    fn a_line_touching_a_circle_from_outside_keeps_the_point_on_its_side() {
+        // the floor of a belt pulley's tooth on the root circle: a little beside the touching
+        // point the gap is smaller than what tells two curves apart
+        let circle = |r| Shape::Circle([0.0, 0.0], r);
+        let (r, top) = (64.003526668, 65.253526668_f64);
+        let side = |x: f64| [x, (top * top - x * x).sqrt()];
+        let mut curves = vec![
+            Shape::Segment(side(-1.475108825), [-0.9, r]),
+            Shape::Segment([-0.9, r], [0.9, r]),
+            Shape::Segment([0.9, r], side(1.475108825)),
+        ];
+        curves.extend([circle(top), circle(r)]);
+        let got = picks(&curves, &[ring(&curves[3..4], true)]).unwrap();
+        let inside = got.iter().filter(|p| p[0].hypot(p[1]) < r).count();
+        assert_eq!((got.len(), inside), (3, 1), "{got:?}");
     }
 
     #[test]

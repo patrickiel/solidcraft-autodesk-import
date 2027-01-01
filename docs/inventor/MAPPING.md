@@ -828,7 +828,11 @@ gets that are not construction geometry, in the stored coordinates:
    group of curves, not a region.
 3. The point of a region: from points on its boundary pieces (at 0.5, 0.21 and 0.79 of up to 24
    of them) straight into the region, half-way to the first curve met; of these the one that
-   keeps the most distance from all curves. A region where no such point keeps more than 8e-7
+   keeps the most distance from all curves. A curve met within 1.6e-6 of the size is taken for
+   the piece itself and passed by, so beside a point where a line touches a circle the point
+   found can lie beyond the circle, in another region: such a point counts only when the region
+   gives no other (the ring of `Synchrone Riemenscheibe11.ipt`, whose tooth's floor touches the
+   root circle). A region where no such point keeps more than 8e-7
    of the size from the curves is left out (a sliver from rounding). A walk of less area than 1e-7
    of the size squared is no region. That leaves out long strips some micrometres wide, beside
    a line that misses the profile's side: Fusion's reader picks those too (`docs/fusion/MAPPING.md`
