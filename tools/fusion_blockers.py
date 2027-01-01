@@ -43,7 +43,7 @@ names everything that keeps it from that, in three classes:
      each feature), builds as other solids (by the numbers that differ) or was not asked about;
      these are the report's, or those of --checked;
   3. no chain: bodies moved, joined, mirrored or patterned that no feature of their component
-     makes (NO_CHAIN): no step listed reads these.
+     makes (NO_CHAIN), and the forms that stay refused for good (FOR_GOOD): no step listed reads these.
 Then each step with the files it alone holds back, and the order: again and again the step
 that makes the most files whole for its size, looking up to three steps ahead. Upper bounds:
 a history read since the report counts as passing the check.
@@ -232,6 +232,9 @@ STEPS = [
 # (docs/fusion/MAPPING.md "History": it stays refused for good).
 NO_CHAIN = ('move-body', 'combine-body', 'remove-body', 'mirror-body', 'pattern-body', 'circular-body', 'bodies-of-another-component',
             'base-feature-body', 'move-kind', 'no-features', 'combine-kind', 'feature-kind: PCBExtrude')
+# Forms of a step that stay refused for good: SolidCraft's fillet has no such section, and no
+# imitation is wanted (docs/fusion/MAPPING.md "More forms of fillets and chamfers").
+FOR_GOOD = ('fillet-kind: tangency weight', 'fillet-kind: chord length')
 # The sizes of the reasons no step names: estimates.
 ESTIMATES = (('streams', 'large'), ('feature-kind: ComponentFromBodies', 'large'), ('feature-kind: ', 'medium'), ('', 'small'))
 READ, CHECK, NONE = 'reading', 'check', 'no chain'
@@ -244,6 +247,8 @@ REFUSALS = ('larger than the faces beside', 'SMLib fillet', 'SMLib chamfer', 'SM
 
 def step(reason):
     """(class, name, size, whether the plan lists it) of a reason of the reading."""
+    if reason.startswith(FOR_GOOD):
+        return NONE, reason, None, False
     for name, size, starts in STEPS:
         if reason.startswith(starts):
             return READ, name, size, True
