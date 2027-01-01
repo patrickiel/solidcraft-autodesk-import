@@ -2,6 +2,8 @@
 //! language of Inventor called it (docs/inventor/FORMAT.md "The kinds that are not carried
 //! over").
 
+use crate::shaft::Form;
+
 /// `Surface`: brings in a surface body.
 pub fn is_surface(class: &str) -> bool {
     class == "798f4de3"
@@ -90,6 +92,15 @@ const CLASSES: &[(&str, &str)] = &[
     ("d3ad789a", PULLEY_FLANGE),
     ("0d87bd7b", PROFILE_CUTOUT),
     ("637d1251", BELT_TOOTH),
+    ("8f02efd5", SHAFT_FLATS),
+    ("f21423b1", SHAFT_GROOVE),
+    ("721eaab2", SHAFT_ROUND_GROOVE),
+    ("1271f71e", SHAFT_POLYGON),
+    ("ffc9b2c7", SHAFT_CONE),
+    ("773208fc", SHAFT_SLOT),
+    ("0ebe7050", SHAFT_SLOT),
+    ("2f9f853c", SHAFT_SLOT),
+    ("557fe885", SHAFT_HOLE),
 ];
 const SCALE: &str = "direct edit, scale";
 const SPUR_GEAR: &str = "spur gear";
@@ -98,6 +109,13 @@ const HUB_KEYWAY: &str = "hub keyway";
 const PULLEY_FLANGE: &str = "pulley flange";
 const PROFILE_CUTOUT: &str = "profile cutout";
 const BELT_TOOTH: &str = "belt tooth";
+const SHAFT_FLATS: &str = "wrench flats of a shaft";
+const SHAFT_GROOVE: &str = "groove of a shaft";
+const SHAFT_ROUND_GROOVE: &str = "round groove of a shaft";
+const SHAFT_POLYGON: &str = "polygon of a shaft";
+const SHAFT_CONE: &str = "cone of a shaft";
+const SHAFT_SLOT: &str = "slot of a shaft";
+const SHAFT_HOLE: &str = "cross hole of a shaft";
 const COIL: &str = "da1419b4";
 const FACE_DRAFT: &str = "0009faf4";
 const SPLIT: &str = "baa87183";
@@ -199,6 +217,20 @@ pub fn is_belt_tooth(class: &str) -> bool {
     look(CLASSES, class) == Some(BELT_TOOTH)
 }
 
+/// Which cut of the shaft generator the class is, if it is one.
+pub fn shaft_cut(class: &str) -> Option<Form> {
+    Some(match look(CLASSES, class)? {
+        SHAFT_FLATS => Form::Flats,
+        SHAFT_GROOVE => Form::Groove,
+        SHAFT_ROUND_GROOVE => Form::RoundGroove,
+        SHAFT_POLYGON => Form::Polygon,
+        SHAFT_CONE => Form::Cone,
+        SHAFT_SLOT => Form::Slot,
+        SHAFT_HOLE => Form::Hole,
+        _ => return None,
+    })
+}
+
 /// Whether the class is that of `IPS40SeriesCutout`, the round pocket of an add-in for
 /// aluminium profiles.
 pub fn is_profile_cutout(class: &str) -> bool {
@@ -249,6 +281,16 @@ mod tests {
         assert_eq!(name(NONE, feature, &coil[..3]), "node type 90874d91");
         assert_eq!(name("0d87bd7b", feature, &coil), "profile cutout");
         assert_eq!(name("637d1252", feature, &coil), "class 637d1252");
+        assert_eq!(name("637d1251", feature, &coil), "belt tooth");
+    }
+
+    #[test]
+    fn a_cut_of_the_shaft_generator_has_its_form() {
+        assert_eq!(shaft_cut("f21423b1"), Some(Form::Groove));
+        assert_eq!(shaft_cut("2f9f853c"), Some(Form::Slot));
+        // an undercut is not read
+        assert_eq!(shaft_cut("114eb16e"), None);
+        assert_eq!(shaft_cut("637d1251"), None);
     }
 
     #[test]

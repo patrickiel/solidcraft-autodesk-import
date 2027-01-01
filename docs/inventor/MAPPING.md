@@ -1446,6 +1446,18 @@ lean is a rectangle there, and its angle parameter drives nothing. Not carried o
 (`feature-error`): a rim that ends within its own bend. All 16 files with one are exact on both
 routes (SolidCraft 0.72.1).
 
+**Cuts of the shaft generator** (FORMAT.md of the same name) → cuts driven by the generator's
+parameters, each from a sketch `NAME_sketch` whose x axis runs along the shaft:
+
+- flats and polygon: a strip over one flat, from the flat to `DA_DIAM` off the axis, extruded to
+  both sides, and a circular pattern `NAME_all` about the shaft (2, or `DA_N`); `cos(180 deg / N)`
+  gives the polygon's flats their distance;
+- grooves and cone: a revolve about the shaft; the keyway: the slot of a shaft keyway; the
+  hole: a circle extruded through to both sides.
+
+Not carried over (`feature-error`): a cut turned about the shaft and several keyways (no file
+shows them), numbers that give no cut.
+
 **Belt tooth** (FORMAT.md of the same name) → a join extrude `NAME` of the four lines of its own
 sketch, symmetric, its distance the parameter `da_B`, and a fillet `NAME_round` with `da_ra` on
 the two edges of the tip; a pattern of the tooth repeats both. Not carried over

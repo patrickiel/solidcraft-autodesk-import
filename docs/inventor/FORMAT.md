@@ -1899,7 +1899,36 @@ features in 35 files, 9 in the 7 different parts; all with the same 14 propertie
   depth, and all 35 files rebuild exactly.
 - `4f3dee08` stands in other iFeatures too (`a12c11f5`, `7ac595fc`, `637d1251`, `95adaaca`, the
   punches of `c098d3cf`), with the sketch each is drawn with: the way to their profiles. Those of
-  the shaft generator (`f21423b1`, `8f02efd5`, `1271f71e`, ...) have none, only parameters `DA_...`.
+  the shaft generator have none, only parameters ("Cuts of the shaft generator").
+
+**Cuts of the shaft generator** (labelled `iFeature...`, each a class of its own, no sketch; 10
+files, releases 2014 to 2021). Properties: tags and the generator's own numbers
+`NAME:Output:dN`, a plane `ce52df42`, a work point `ce52df3e` in its origin, the parameters
+`NAME:DA_...`, booleans, the solid `d5daaa83`.
+
+- **Placement:** the plane stands square to the shaft where the shaft starts. Its normal u × v is
+  the shaft's direction, u points at the keyway or the first flat.
+- **The section** of the shaft the cut belongs to starts `DA_DIST` from the plane, is `DA_LEN`
+  long and has the diameter `DA_DIAM` (`DA_Dout`). The cut stands `DA_DIST_X` off the section's
+  near end, or off its far end with `DA_DIRECTION` 1.
+
+| Class | Cut | Own parameters |
+|---|---|---|
+| `8f02efd5` | wrench flats | `DA_L` long; two flats `DA_W` apart, square to v |
+| `f21423b1` | groove for a ring | `DA_M` wide, floor of diameter `DA_D1` |
+| `721eaab2` | round groove | radius `DA_R`, `DA_H` deep: its centre stands `DA_DIAM` / 2 - `DA_H` + `DA_R` off the axis, in the middle of the groove |
+| `1271f71e` | polygon over the whole section | `DA_N` sides, its corners on the diameter `DA_Dout`, one side square to u; no `DA_DIRECTION`, no `DA_DIST_X` |
+| `ffc9b2c7` | cone at the end of the section | `DA_Z1` long, `DA_A` between its side and the end's plane; no `DA_DIST_X` |
+| `773208fc`, `0ebe7050`, `2f9f853c` | keyway with two round ends | `DA_L` long with its ends, `DA_B` wide, `DA_T` deep from the wall; `DA_N` keyways, `DA_Beta` between them |
+| `557fe885` | hole across the shaft along u | diameter `DA_D` |
+
+- `DA_ANG` (`DA_A` of the polygon) turns the cut about the shaft; 0 in every file, as `DA_N` of a
+  keyway is 1, so their sense is open.
+- **Evidence:** the faces in the stored solids have these places and sizes, and 8 files
+  rebuild exactly (`Fan Shaft1.ipt`, `Shaft2.ipt`, `Shaft3.ipt`, `Welle2.ipt`,
+  `CB-900 02.00.00.01.ipt`, ...).
+- **Not read:** the undercuts `114eb16e` and `3320c0ee` (`01-Bolzen.ipt`: `DA_A`, `DA_Add`, `DA_B`,
+  `DA_H`, `DA_R`) and `48d9ac07` (`Welle1.ipt`: the same with `DA_A1`, `DA_H1`).
 
 **Move body, direct edit** (2026-12-25; all 109 features of the corpus that move, turn or scale
 whole bodies, in 53 different parts: `Move Body…`, `Körper verschieben…`,

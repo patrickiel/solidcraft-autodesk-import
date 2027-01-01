@@ -27,6 +27,7 @@ use crate::nodes::{self as n, Body, Model, Placed, Record};
 use crate::placing::{self, Amount};
 use crate::regions::{self, Piece};
 use crate::sculpt::{self, Tool};
+use crate::shaft::{self, Form};
 use std::f64::consts::{PI, TAU};
 
 /// Why a feature or sketch cannot be converted, in words fit for the loss report.
@@ -454,6 +455,8 @@ enum Kind {
     PulleyFlange,
     /// The tooth of a synchronous belt (`iSBeltToothT`).
     BeltTooth,
+    /// A cut of the shaft generator.
+    ShaftCut(shaft::Form),
     /// The round pocket of an add-in for aluminium profiles (`IPS40SeriesCutout`).
     ProfileCutout,
     /// whole bodies turned and moved
@@ -6585,6 +6588,9 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_belt_tooth) {
             return Some(Kind::BeltTooth);
         }
+        if let Some(form) = class.and_then(kinds::shaft_cut) {
+            return Some(Kind::ShaftCut(form));
+        }
         if class.is_some_and(kinds::is_profile_cutout) {
             return Some(Kind::ProfileCutout);
         }
@@ -7000,6 +7006,7 @@ impl<'a> Converter<'a> {
                 Kind::PulleyFlange => "pulley flange",
                 Kind::ProfileCutout => "profile cutout",
                 Kind::BeltTooth => "belt tooth",
+                Kind::ShaftCut(_) => "cut of the shaft generator",
                 Kind::Move => "move",
                 Kind::Scale => "scale",
                 Kind::DeleteFaces => "delete face",
@@ -7104,6 +7111,10 @@ impl<'a> Converter<'a> {
                 (Kind::BeltTooth, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.belt_tooth(f.number, properties, &name)
+                }
+                (Kind::ShaftCut(form), Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.shaft_cut(f.number, properties, &name, form)
                 }
                 (Kind::ProfileCutout, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
@@ -17052,6 +17063,203 @@ impl<'a> Converter<'a> {
                 kind: PatternKind::Circular {
                     origin: vec3(centre),
                     direction: vec3(normal),
+                    count,
+                    angle: None,
+                    reversed: false,
+                    centred: false,
+                },
+                skip: Vec::new(),
+            }));
+            b.more.push(own);
+        }
+        b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
+        Ok(())
+    }
+
+    /// What the shaft generator cuts into a section of its shaft
+    /// (docs/inventor/MAPPING.md "Cuts of the shaft generator").
+    fn shaft_cut(&mut self, number: u32, properties: &[u32], name: &str, form: Form) -> R<()> {
+        let mm = |own: &str| -> R<shaft::Number> {
+            let (parameter, value) = self.generated(properties, own)?;
+            Ok((parameter, value * 10.0))
+        };
+        let bare = |own: &str| Ok::<_, String>(self.generated(properties, own)?.1);
+        let angle = match form {
+            Form::Flats | Form::Slot | Form::Hole => bare("DA_ANG")?,
+            Form::Polygon => bare("DA_A")?,
+            _ => 0.0,
+        };
+        if angle.abs() > 1e-9 {
+            return Err("it is turned about the shaft, which is not carried over yet".into());
+        }
+        if form == Form::Slot && bare("DA_N")? != 1.0 {
+            return Err("it has several keyways, which are not carried over yet".into());
+        }
+        let back = match form {
+            Form::Polygon => false,
+            _ => match bare("DA_DIRECTION")? {
+                d if d == 0.0 => false,
+                d if d == 1.0 => true,
+                _ => return Err("the end it counts from could not be read".into()),
+            },
+        };
+        let (from, length) = (mm("DA_DIST")?, mm("DA_LEN")?);
+        let diameter = mm(if form == Form::Polygon { "DA_Dout" } else { "DA_DIAM" })?;
+        let gap = match form {
+            Form::Polygon | Form::Cone => None,
+            _ => Some(mm("DA_DIST_X")?),
+        };
+        let &(at, u, v) =
+            (self.planes_of(properties).first()).ok_or("the plane it is placed by could not be read")?;
+        if let Some(point) = properties.iter().find_map(|&p| self.m.work_point(p)) {
+            if (0..3).any(|k| (point[k] - at[k]).abs() > 1e-6) {
+                return Err("the point it is placed by does not lie in its plane's origin".into());
+            }
+        }
+        // the plane stands square to the shaft
+        let (x, out) = (unit(cross(u, v))?, unit(u)?);
+        let normal = cross(x, out);
+        let centre = mul(at, 10.0);
+        let sketched = |wide: &shaft::Number| shaft::start(&from, &length, gap.as_ref(), wide, back);
+        let half = (format!("{} / 2", diameter.0), diameter.1 / 2.0);
+        // the cut reaches past the shaft's wall
+        let past = diameter.clone();
+        let none = "its numbers do not give a cut";
+        let (mut frame, mut turns, mut copies) = (
+            Frame { origin: centre, x, y: out, normal },
+            false,
+            None,
+        );
+        let mut through = diameter.0.clone();
+        let (items, inside) = match form {
+            Form::Flats => {
+                let (long, wide) = (mm("DA_L")?, mm("DA_W")?);
+                // the flats lie along the plane, one on either side of it
+                frame = Frame { y: normal, normal: cross(x, normal), ..frame };
+                copies = Some("2".to_string());
+                let low = (format!("{} / 2", wide.0), wide.1 / 2.0);
+                shaft::strip(&sketched(&long), &long, &low, &past)
+            }
+            Form::Polygon => {
+                let (count, sides) = self.generated(properties, "DA_N")?;
+                if !(3.0..=1000.0).contains(&sides) || sides.fract() != 0.0 {
+                    return Err(format!("its number of sides {sides} is not a whole number"));
+                }
+                let low = (
+                    format!("{} * cos(180 deg / {count})", half.0),
+                    half.1 * (PI / sides).cos(),
+                );
+                copies = Some(count);
+                shaft::strip(&from, &length, &low, &past)
+            }
+            Form::Groove => {
+                let (wide, floor) = (mm("DA_M")?, mm("DA_D1")?);
+                turns = true;
+                let low = (format!("{} / 2", floor.0), floor.1 / 2.0);
+                shaft::strip(&sketched(&wide), &wide, &low, &past)
+            }
+            Form::RoundGroove => {
+                let (radius, depth) = (mm("DA_R")?, mm("DA_H")?);
+                turns = true;
+                let high = (
+                    format!("{} - {} + {}", half.0, depth.0, radius.0),
+                    half.1 - depth.1 + radius.1,
+                );
+                if high.1 - radius.1 < 1e-6 {
+                    return Err(none.into());
+                }
+                let round = (format!("2 * {}", radius.0), 2.0 * radius.1);
+                shaft::round(&sketched(&("0 mm".into(), 0.0)), &high, &round)
+            }
+            Form::Cone => {
+                let (long, (lean, angle)) = (mm("DA_Z1")?, self.generated(properties, "DA_A")?);
+                turns = true;
+                let end = shaft::start(&from, &length, None, &("0 mm".into(), 0.0), back);
+                let sign = if back { -1.0 } else { 1.0 };
+                let near = (
+                    format!("{} {} {}", end.0, if back { '-' } else { '+' }, long.0),
+                    end.1 + sign * long.1,
+                );
+                let low = (
+                    format!("{} - {} / tan({lean})", half.0, long.0),
+                    half.1 - long.1 / angle.tan(),
+                );
+                shaft::wedge(&near, &end, &low, &half)
+            }
+            Form::Slot => {
+                let (long, wide, depth) = (mm("DA_L")?, mm("DA_B")?, mm("DA_T")?);
+                let offset = sketched(&long);
+                frame = Frame {
+                    origin: add(centre, mul(out, half.1)),
+                    x,
+                    y: cross(out, x),
+                    normal: out,
+                };
+                through = depth.0;
+                keyway::Slot {
+                    width: (&wide.0, wide.1),
+                    length: (&long.0, long.1),
+                    offset: (&offset.0, offset.1),
+                }
+                .outline()
+            }
+            Form::Hole => {
+                let wide = mm("DA_D")?;
+                frame = Frame { y: cross(out, x), normal: out, ..frame };
+                through = format!("2 * {}", diameter.0);
+                let zero = ("0 mm".to_string(), 0.0);
+                shaft::round(&sketched(&zero), &zero, &wide)
+            }
+        }
+        .ok_or(none)?;
+        let sketch = format!("{name}_sketch");
+        self.out.steps.push(Step::Sketch(Sketch {
+            name: sketch.clone(),
+            plane: SketchPlane::Free,
+            frame,
+            items,
+            wires: Vec::new(),
+            shown: Some(false),
+        }));
+        let (name, profiles) = (name.to_string(), vec![inside]);
+        let slot = form == Form::Slot;
+        self.out.steps.push(if turns {
+            Step::Revolve(Revolve {
+                name: name.clone(),
+                sketch,
+                profiles,
+                operation: Operation::Cut,
+                axis: RevolveAxis::Free { origin: vec3(centre), direction: x },
+                angle: None,
+                direction: Direction::Positive,
+            })
+        } else {
+            Step::Extrude(Extrude {
+                extend: false,
+                tilted: Default::default(),
+                name: name.clone(),
+                sketch,
+                profiles,
+                operation: Operation::Cut,
+                direction: if slot { Direction::Negative } else { Direction::Symmetric },
+                distance2: slot.then(|| through.clone()),
+                distance: Some(through),
+                to: None,
+                from: None,
+                taper: None,
+            })
+        });
+        let mut b = Built::new(&name, Kind::ShaftCut(form));
+        if let Some(count) = copies {
+            let own = format!("{name}_all");
+            self.out.steps.push(Step::Pattern(Pattern {
+                name: own.clone(),
+                features: vec![name],
+                solids: None,
+                kind: PatternKind::Circular {
+                    origin: vec3(centre),
+                    direction: vec3(x),
                     count,
                     angle: None,
                     reversed: false,
