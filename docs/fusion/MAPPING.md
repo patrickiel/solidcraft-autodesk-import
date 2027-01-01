@@ -1283,7 +1283,8 @@ component stays its solids):
   copies of the picked faces told ("**Fillet**" below; `fillet-selection` with `face not read`,
   `face not stored`, `no copy of the face alone`, `several copies of the face`, `fewer copies
   than picks`, `face with an edge not read`, `face without edges`).
-- Every chamfer has the header that is read (`chamfer-header`), and each of its sets has the
+- Every chamfer has the header that is read (`chamfer-header`; with `blended corner` for a header of 3 where
+  three picked edges meet in a point, or that is not told: a set with picked faces, an edge not read), and each of its sets has the
   sizes of its kind, each above 0 (`chamfer-kind` with `other parameters` or `no distance`),
   their parameters read under the roles of FORMAT.md "Chamfer" (`chamfer-set`), and where two
   sizes differ the face of the first told ("**Chamfer**" below; `chamfer-kind` with `face of the
@@ -1800,7 +1801,8 @@ component stays its solids):
     distance only: with two, or an angle, it meets in its mitre, and a history with such a
     corner is not the stored solid. Version 0 and header 2 do not tell the corner: with one distance
     they are asked for with the mitre, and with the flat face when that gives another solid; loss
-    `chamfer-corner-assumed` (degraded; with 2 always).
+    `chamfer-corner-assumed` (degraded; with 2 always). Header 3, a blend SolidCraft does not have, is read
+    where no three picked edges of all its sets meet: no corner exists, no key and no loss.
     - The key never costs a history: where SolidCraft refuses a chamfer with it, that chamfer is asked
       for without, before it is asked for another way (the way the mitre builds with is then tried
       with the key); and a history that does not give the stored solids with it is asked for once
@@ -3017,7 +3019,7 @@ every one of these, as ever.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
 or a fillet that names no size (`no radius`, `fillet-header`), a full round of other faces, a
-chamfer whose header has 2 or 3 where the others have 1 (`chamfer-header`), a pick that keeps
+chamfer whose header has 3 and whose edges meet in a corner (`chamfer-header: blended corner`), a pick that keeps
 no edge (`edge not stored`).
 What SolidCraft 0.72.1 can take of them (own blocks and stadiums; how each is written:
 `docs/WORKING-NOTES.md` "Fillets"):
@@ -3040,7 +3042,7 @@ What SolidCraft 0.72.1 can take of them (own blocks and stadiums; how each is wr
   `Prusawire.2026.R1_Modeled_Belts.f3z` has both and nothing else. Read by way of trial (the normal of an elliptical
   cylinder, names matched without a later step's mark, FORMAT.md "Chamfer"; either face at the level
   edge) its history is written whole, and SolidCraft refuses 11 of its fillets, from Fillet1 on, and Chamfer3.
-- **A chamfer's header of 3:** the choices of `solid.chamfer` are `mitre` and `chamfer`, the
+- **A chamfer's header of 3 with a corner:** the choices of `solid.chamfer` are `mitre` and `chamfer`, the
   flat face header 1 stands for (`docs/WORKING-NOTES.md` "Chamfers at a corner"); neither is a blend. `Case` of
-  `EnderWire-Open-Initial.f3z` is the one component 3 alone holds back; its stored body has a
+  `EnderWire-Open-Initial.f3z` is the one component it holds back; its stored body has a
   surface that is not carried over, so nothing would confirm its history.
