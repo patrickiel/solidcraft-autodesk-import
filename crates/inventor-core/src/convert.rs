@@ -18,6 +18,7 @@ use crate::gear::Teeth;
 use crate::chained;
 use crate::joining;
 use crate::keyway;
+use crate::rim;
 use crate::kinds;
 use crate::lean;
 use crate::model::*;
@@ -449,6 +450,10 @@ enum Kind {
     /// what the generators of keyways in shafts and in hubs cut
     ShaftKeyway,
     HubKeyway,
+    /// a side flange of a belt pulley, by its generator
+    PulleyFlange,
+    /// The round pocket of an add-in for aluminium profiles (`IPS40SeriesCutout`).
+    ProfileCutout,
     /// whole bodies turned and moved
     Move,
     /// whole bodies scaled
@@ -6552,6 +6557,12 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_hub_keyway) {
             return Some(Kind::HubKeyway);
         }
+        if class.is_some_and(kinds::is_pulley_flange) {
+            return Some(Kind::PulleyFlange);
+        }
+        if class.is_some_and(kinds::is_profile_cutout) {
+            return Some(Kind::ProfileCutout);
+        }
         if class.is_some_and(kinds::is_fold) {
             return Some(Kind::Fold);
         }
@@ -6961,6 +6972,8 @@ impl<'a> Converter<'a> {
                 Kind::SpurGear => "spur gear",
                 Kind::ShaftKeyway => "shaft keyway",
                 Kind::HubKeyway => "hub keyway",
+                Kind::PulleyFlange => "pulley flange",
+                Kind::ProfileCutout => "profile cutout",
                 Kind::Move => "move",
                 Kind::Scale => "scale",
                 Kind::DeleteFaces => "delete face",
@@ -7061,6 +7074,14 @@ impl<'a> Converter<'a> {
                 (kind @ (Kind::ShaftKeyway | Kind::HubKeyway), Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.keyway(f.number, properties, &name, kind)
+                }
+                (Kind::ProfileCutout, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.profile_cutout(f.number, properties, &name)
+                }
+                (Kind::PulleyFlange, Body::Feature { properties }) => {
+                    self.out.counts.revolve += 1;
+                    self.pulley_flange(f.number, properties, &name)
                 }
                 (Kind::Move, Body::Feature { properties }) => {
                     self.out.counts.moved += 1;
@@ -16902,6 +16923,133 @@ impl<'a> Converter<'a> {
             b.more.push(own);
         }
         b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
+        Ok(())
+    }
+
+    /// The round pocket of the feature `IPS40SeriesCutout`: the full circle of its sketch, cut
+    /// against the sketch's normal (docs/inventor/MAPPING.md "Profile cutout").
+    fn profile_cutout(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let (distance, depth) = self.generated(properties, "CutoutDepth")?;
+        let d = depth * 10.0;
+        if d <= 0.0 {
+            return Err("its depth is not above 0".into());
+        }
+        let items = properties
+            .iter()
+            .find_map(|&p| match &m.get_as(p, n::SKETCH_ITEMS)?.body {
+                Body::SketchItems { items } => Some(items.as_slice()),
+                _ => None,
+            })
+            .ok_or("the curves of its sketch could not be read")?;
+        let mut circles = items.iter().filter_map(|&i| match m.get(i)?.body {
+            Body::Circle { sketch, closed: true, construction: false, .. } => Some((i, sketch)),
+            _ => None,
+        });
+        let (Some((circle, sketch)), None) = (circles.next(), circles.next()) else {
+            return Err("its sketch does not hold one full circle".into());
+        };
+        let slot = self.need_sketch(sketch)?;
+        let st = &self.sketches[slot];
+        let shape = st.ids.get(&circle).and_then(|id| st.shapes.iter().find(|s| s.0 == *id));
+        let Some((_, Shape::Circle(c, r))) = shape else {
+            return Err("the circle of its sketch was not carried over".into());
+        };
+        let pieces = vec![Piece::Arc { c: *c, r: *r, from: 0.0, sweep: TAU }];
+        let (frame, flip, drawn) = (st.frame(), st.flip, st.name.clone());
+        let mut b = Built::new(name, Kind::Extrude);
+        b.sketch = sketch;
+        b.frame = Some(frame);
+        let mut st = std::mem::take(&mut self.sketches[slot]);
+        let given = std::mem::replace(&mut st.given, vec![regions::Loop { pieces, outer: true }]);
+        let profiles = self.profiles(&st, &[], &mut b);
+        st.given = given;
+        self.sketches[slot] = st;
+        let profiles = profiles?;
+        b.operation = Some(Operation::Cut);
+        b.sign = -1;
+        b.exact_range = true;
+        (b.low, b.high) = (-d, 0.0);
+        self.out.steps.push(Step::Extrude(Extrude {
+            extend: false,
+            tilted: Default::default(),
+            name: name.to_string(),
+            sketch: drawn,
+            profiles,
+            operation: Operation::Cut,
+            direction: if flip { Direction::Positive } else { Direction::Negative },
+            distance: Some(distance),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        self.keep_extrude(number, b, &frame, Operation::Cut);
+        Ok(())
+    }
+
+    /// A flange the generator of belt pulleys puts on a side of the pulley
+    /// (docs/inventor/MAPPING.md "Pulley flange").
+    fn pulley_flange(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let given = |own: &str| -> R<(String, f64)> {
+            let (parameter, value) = self.generated(properties, own)?;
+            Ok((parameter, value * 10.0))
+        };
+        let (width, height, base) = (given("da_wf")?, given("da_hf")?, given("da_D0")?);
+        let lean = self.generated(properties, "da_BendAng")?;
+        let Some((origin, direction)) = properties.iter().find_map(|&p| {
+            match self.m.get_as(p, n::AXIS)?.body {
+                Body::Axis { origin, direction } => Some((origin, direction)),
+                _ => None,
+            }
+        }) else {
+            return Err("its axis could not be read".into());
+        };
+        let planes = self.planes_of(properties);
+        let &(at, u, v) = planes.first().ok_or("the side it stands on could not be read")?;
+        let (normal, axis) = (unit(cross(u, v))?, unit(direction)?);
+        if (dot(normal, axis).abs() - 1.0).abs() > 1e-9 {
+            return Err("the side it stands on is not square to its axis".into());
+        }
+        let centre = mul(add(origin, mul(normal, dot(sub(at, origin), normal))), 10.0);
+        let (items, inside) = rim::Rim {
+            width: (&width.0, width.1),
+            height: (&height.0, height.1),
+            base: (&base.0, base.1),
+            lean: (&lean.0, lean.1),
+        }
+        .outline()
+        .ok_or("its numbers do not give a flange")?;
+        let x = unit(u)?;
+        let sketch = format!("{name}_sketch");
+        self.out.steps.push(Step::Sketch(Sketch {
+            name: sketch.clone(),
+            plane: SketchPlane::Free,
+            frame: Frame {
+                origin: centre,
+                x,
+                y: normal,
+                normal: cross(x, normal),
+            },
+            items,
+            wires: Vec::new(),
+            shown: Some(false),
+        }));
+        self.out.steps.push(Step::Revolve(Revolve {
+            name: name.to_string(),
+            sketch,
+            profiles: vec![inside],
+            operation: Operation::Join,
+            axis: RevolveAxis::Free {
+                origin: vec3(centre),
+                direction: normal,
+            },
+            angle: None,
+            direction: Direction::Positive,
+        }));
+        let mut b = Built::new(name, Kind::PulleyFlange);
+        b.operation = Some(Operation::Join);
         self.built.push((number, b));
         Ok(())
     }

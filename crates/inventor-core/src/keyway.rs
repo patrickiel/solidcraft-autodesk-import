@@ -8,11 +8,11 @@ use crate::model::{Constraint, Item, Measure, Place};
 /// A parameter by its name with its value in mm.
 pub type Given<'a> = (&'a str, f64);
 
-fn id(s: &str) -> Place {
+pub(crate) fn id(s: &str) -> Place {
     Place::Id(s.to_string())
 }
 
-fn line(name: &str, a: Place, b: Place, ends: [V2; 2], construction: bool) -> Item {
+pub(crate) fn line(name: &str, a: Place, b: Place, ends: [V2; 2], construction: bool) -> Item {
     Item::Line {
         id: name.into(),
         a,
@@ -23,7 +23,7 @@ fn line(name: &str, a: Place, b: Place, ends: [V2; 2], construction: bool) -> It
 }
 
 /// An arc run through against the clock.
-fn arc(name: &str, center_at: V2, start: (Place, V2), end: (Place, V2)) -> Item {
+pub(crate) fn arc(name: &str, center_at: V2, start: (Place, V2), end: (Place, V2)) -> Item {
     Item::Arc {
         id: name.into(),
         center: Place::At(center_at),
@@ -37,7 +37,7 @@ fn arc(name: &str, center_at: V2, start: (Place, V2), end: (Place, V2)) -> Item 
     }
 }
 
-fn distance(a: &str, b: &str, parameter: String, value: f64) -> Item {
+pub(crate) fn distance(a: &str, b: &str, parameter: String, value: f64) -> Item {
     Item::Constraint(Constraint::Dimension {
         entities: vec![a.into(), b.into()],
         measure: Some(Measure::Distance),
@@ -46,7 +46,7 @@ fn distance(a: &str, b: &str, parameter: String, value: f64) -> Item {
     })
 }
 
-fn along(line: &str, vertical: bool) -> Item {
+pub(crate) fn along(line: &str, vertical: bool) -> Item {
     Item::Constraint(Constraint::LineDirection {
         line: line.into(),
         vertical,

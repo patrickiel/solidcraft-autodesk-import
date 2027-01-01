@@ -48,6 +48,7 @@ pub mod part_work;
 mod path;
 pub mod pick;
 pub mod placing;
+pub mod rim;
 pub mod script;
 pub mod sculpt;
 pub mod selfcheck;
