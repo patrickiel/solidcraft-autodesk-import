@@ -1040,6 +1040,8 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         params.insert("path".into(), json!(path));
                         params.insert("count".into(), json!(count));
                         params.insert("spacing".into(), json!(spacing));
+                        // without it SolidCraft looks for the original's place on the path
+                        params.insert("start".into(), json!("0 mm"));
                         if *turned {
                             params.insert("orientation".into(), json!("path"));
                         }

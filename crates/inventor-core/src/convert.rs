@@ -27,6 +27,7 @@ use crate::nodes::{self as n, Body, Model, Placed, Record};
 use crate::placing::{self, Amount};
 use crate::regions::{self, Piece};
 use crate::sculpt::{self, Tool};
+use crate::shaft::{self, Form};
 use std::f64::consts::{PI, TAU};
 
 /// Why a feature or sketch cannot be converted, in words fit for the loss report.
@@ -452,6 +453,10 @@ enum Kind {
     HubKeyway,
     /// a side flange of a belt pulley, by its generator
     PulleyFlange,
+    /// The tooth of a synchronous belt (`iSBeltToothT`).
+    BeltTooth,
+    /// A cut of the shaft generator.
+    ShaftCut(shaft::Form),
     /// The round pocket of an add-in for aluminium profiles (`IPS40SeriesCutout`).
     ProfileCutout,
     /// whole bodies turned and moved
@@ -897,19 +902,11 @@ impl PatternWay {
         // from the start point on: on a closed path that may be in the middle of a line
         let start = ten(path.start);
         if !near(edges[0].ends.0, start, NEAR_PATH) {
-            let on = edges.iter().position(|e| {
-                let (a, z) = e.ends;
-                let way = sub(z, a);
-                let t = dot(sub(start, a), way) / dot(way, way);
-                matches!(e.curve, Curve::Line { .. })
-                    && (0.0..1.0).contains(&t)
-                    && near(add(a, mul(way, t)), start, NEAR_PATH)
-            });
-            let at = on.filter(|_| closed).ok_or(strange)?;
+            let on = edges.iter().enumerate().find_map(|(i, e)| Some((i, cut_at(e, start)?)));
+            let (at, (mut rest, first)) = on.filter(|_| closed).ok_or(strange)?;
             edges.rotate_left(at);
-            let mut rest = edges[0].clone();
+            edges[0] = first;
             rest.ends.1 = start;
-            edges[0].ends.0 = start;
             if !near(rest.ends.0, start, NEAR_PATH) {
                 edges.push(rest);
             }
@@ -980,6 +977,34 @@ impl PatternWay {
 
 /// How far apart (mm) two curves of a pattern's path may meet.
 const NEAR_PATH: f64 = 1e-4;
+
+/// The two parts of a line or an arc that holds `p` between its ends.
+fn cut_at(e: &LoneEdge, p: V3) -> Option<(LoneEdge, LoneEdge)> {
+    let (mut before, mut after) = (e.clone(), e.clone());
+    (before.ends.1, after.ends.0) = (p, p);
+    match e.curve {
+        Curve::Line { .. } => {
+            let (a, z) = e.ends;
+            let way = sub(z, a);
+            let t = dot(sub(p, a), way) / dot(way, way);
+            ((0.0..1.0).contains(&t) && near(add(a, mul(way, t)), p, NEAR_PATH))
+                .then_some((before, after))
+        }
+        Curve::Ellipse { centre, normal, major, radius, ratio } if ratio == 1.0 => {
+            let (from, to) = e.range?;
+            let r = sub(p, centre);
+            let (x, y) = (dot(r, major), dot(r, cross(normal, major)));
+            let on = add(centre, mul(add(mul(major, x), mul(cross(normal, major), y)),
+                radius / hypot(x, y)));
+            // the turn of its angle that is the first from the arc's lower end on
+            let low = from.min(to);
+            let t = low + (y.atan2(x) - low).rem_euclid(std::f64::consts::TAU);
+            (before.range, after.range) = (Some((from, t)), Some((t, to)));
+            (t < from.max(to) && near(on, p, NEAR_PATH)).then_some((before, after))
+        }
+        _ => None,
+    }
+}
 
 fn turned_round(e: &LoneEdge) -> LoneEdge {
     let mut e = e.clone();
@@ -6560,6 +6585,12 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_pulley_flange) {
             return Some(Kind::PulleyFlange);
         }
+        if class.is_some_and(kinds::is_belt_tooth) {
+            return Some(Kind::BeltTooth);
+        }
+        if let Some(form) = class.and_then(kinds::shaft_cut) {
+            return Some(Kind::ShaftCut(form));
+        }
         if class.is_some_and(kinds::is_profile_cutout) {
             return Some(Kind::ProfileCutout);
         }
@@ -6974,6 +7005,8 @@ impl<'a> Converter<'a> {
                 Kind::HubKeyway => "hub keyway",
                 Kind::PulleyFlange => "pulley flange",
                 Kind::ProfileCutout => "profile cutout",
+                Kind::BeltTooth => "belt tooth",
+                Kind::ShaftCut(_) => "cut of the shaft generator",
                 Kind::Move => "move",
                 Kind::Scale => "scale",
                 Kind::DeleteFaces => "delete face",
@@ -7074,6 +7107,14 @@ impl<'a> Converter<'a> {
                 (kind @ (Kind::ShaftKeyway | Kind::HubKeyway), Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.keyway(f.number, properties, &name, kind)
+                }
+                (Kind::BeltTooth, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.belt_tooth(f.number, properties, &name)
+                }
+                (Kind::ShaftCut(form), Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.shaft_cut(f.number, properties, &name, form)
                 }
                 (Kind::ProfileCutout, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
@@ -7316,6 +7357,9 @@ impl<'a> Converter<'a> {
         name: &str,
         unseen: &[u32],
     ) {
+        if self.joined_all(number) && self.as_join(number, mark) {
+            return;
+        }
         if !self.several_bodies {
             self.name_for_split(number, properties, mark);
             return;
@@ -7492,6 +7536,45 @@ impl<'a> Converter<'a> {
         if let Some((_, b)) = self.built.iter_mut().rev().find(|(n, _)| *n == number) {
             b.operation = Some(Operation::New);
         }
+    }
+
+    /// Makes the one step written from `mark` on, which makes a new body, a join with every
+    /// body it touches; `false` when there is no such step.
+    fn as_join(&mut self, number: u32, mark: usize) -> bool {
+        let mut made: Vec<&mut Operation> = self.out.steps[mark..]
+            .iter_mut()
+            .filter_map(|step| match step {
+                Step::Extrude(x) => Some(&mut x.operation),
+                Step::Revolve(x) => Some(&mut x.operation),
+                Step::Coil(x) => Some(&mut x.operation),
+                Step::Sweep(x) => Some(&mut x.operation),
+                Step::Loft(x) => Some(&mut x.operation),
+                _ => None,
+            })
+            .collect();
+        let [operation] = &mut made[..] else {
+            return false;
+        };
+        if **operation != Operation::New {
+            return false;
+        }
+        **operation = Operation::Join;
+        if let Some((_, b)) = self.built.iter_mut().rev().find(|(n, _)| *n == number) {
+            b.operation = Some(Operation::Join);
+        }
+        true
+    }
+
+    /// Whether the step of the feature at `number` left one piece of the several there were,
+    /// as the stored solid's history shows: a new body would have added to them.
+    fn joined_all(&self, number: u32) -> bool {
+        let Some(index) = self.m.get(number).and_then(|r| r.index) else {
+            return false;
+        };
+        let pieces = |solids: &[Solid]| solids.iter().map(loose_pieces).sum::<usize>();
+        (self.around)(index).is_ok_and(|a| {
+            a.left_out.is_empty() && pieces(&a.before) > 1 && pieces(&a.after) == 1
+        })
     }
 
     /// Whether the join at `number`, whose profile is one piece, touched none of the bodies
@@ -14483,6 +14566,13 @@ impl<'a> Converter<'a> {
             }
         }
         self.works_on_the_solid(number, &named)?;
+        if let [set] = sets[..] {
+            if let Some(Body::FilletSet { edges: 0, radius }) =
+                m.get_as(set, n::FILLET_SET).map(|r| &r.body)
+            {
+                return self.fillet_all(number, *radius, name);
+            }
+        }
         for &sn in sets {
             let set = match m.get_as(sn, n::FILLET_SET).map(|r| &r.body) {
                 Some(Body::FilletSet { edges, radius }) => Some((*edges, *radius)),
@@ -14664,6 +14754,63 @@ impl<'a> Converter<'a> {
         }
         self.built.push((number, Built::new(name, Kind::Fillet)));
         Ok(())
+    }
+
+    /// A fillet that names no edge: it rounds all inner edges of the body, or all outer ones,
+    /// whichever the stored solid's history shows (docs/inventor/MAPPING.md "Fillet").
+    fn fillet_all(&mut self, number: u32, radius: u32, name: &str) -> R<()> {
+        let radius =
+            self.parameter(radius).map(String::from).ok_or("its edge set has no radius parameter")?;
+        let feature = self.m.get(number).and_then(|r| r.index);
+        let (edges, inner) = self
+            .all_rounded(feature)
+            .ok_or("it names no edge, and the stored history does not show which it rounds")?;
+        let which = if inner { "inner" } else { "outer" };
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} rounds all {which} edges of the body; they are listed here one by one \
+                 ({}), and an edge that is new after a change is not rounded",
+                edges.len()
+            ),
+            "fillet-way",
+        );
+        self.out.steps.push(Step::Fillet(Fillet {
+            name: name.to_string(),
+            edges: edges.into_iter().map(vec3).collect(),
+            radius,
+            tangent_chain: false,
+            feature,
+        }));
+        self.built.push((number, Built::new(name, Kind::Fillet)));
+        Ok(())
+    }
+
+    /// The edges of the one kind (inner: `true`) that the step of `feature` rounded whole:
+    /// none of them is left after it, and it made one round face for each.
+    fn all_rounded(&self, feature: Option<u32>) -> Option<(Vec<V3>, bool)> {
+        let index = feature?;
+        let around = (self.around)(index).ok().filter(|a| a.left_out.is_empty())?;
+        let made = around
+            .after
+            .iter()
+            .flat_map(|a| &a.faces)
+            .filter(|f| f.blends.iter().any(|b| b.0 == index))
+            .count();
+        let same = |a: V3, b: V3| (0..3).all(|i| (a[i] - b[i]).abs() <= 1e-9);
+        let left = |p: V3| {
+            around.after.iter().any(|a| a.inner.iter().any(|m| same(m[1], p)))
+        };
+        [true, false].into_iter().find_map(|inner| {
+            let edges: Vec<V3> = around
+                .before
+                .iter()
+                .flat_map(|solid| crate::blend::all_edges(solid, inner))
+                .collect();
+            (made > 0 && edges.len() == made && !edges.iter().any(|&p| left(p)))
+                .then_some((edges, inner))
+        })
     }
 
     /// Whether SolidCraft's tangent chain is left on for a fillet set whose edges are all
@@ -16204,7 +16351,10 @@ impl<'a> Converter<'a> {
             let Some(k) = (0..tail.len()).find(|&i| {
                 type_at(i) == Some(n::INT_PARAMETER)
                     && (type_at(i + 2) == Some(n::PARAMETER)
-                        || type_at(i + 4) == Some(n::PATTERN_PATH))
+                        || matches!(
+                            type_at(i + 4),
+                            Some(n::PATTERN_PATH | n::PATTERN_PATH_BOUND)
+                        ))
             }) else {
                 return Err("its counts and spacings were not found".into());
             };
@@ -16924,6 +17074,302 @@ impl<'a> Converter<'a> {
         }
         b.operation = Some(Operation::Cut);
         self.built.push((number, b));
+        Ok(())
+    }
+
+    /// What the shaft generator cuts into a section of its shaft
+    /// (docs/inventor/MAPPING.md "Cuts of the shaft generator").
+    fn shaft_cut(&mut self, number: u32, properties: &[u32], name: &str, form: Form) -> R<()> {
+        let mm = |own: &str| -> R<shaft::Number> {
+            let (parameter, value) = self.generated(properties, own)?;
+            Ok((parameter, value * 10.0))
+        };
+        let bare = |own: &str| Ok::<_, String>(self.generated(properties, own)?.1);
+        let angle = match form {
+            Form::Flats | Form::Slot | Form::Hole => bare("DA_ANG")?,
+            Form::Polygon => bare("DA_A")?,
+            _ => 0.0,
+        };
+        if angle.abs() > 1e-9 {
+            return Err("it is turned about the shaft, which is not carried over yet".into());
+        }
+        if form == Form::Slot && bare("DA_N")? != 1.0 {
+            return Err("it has several keyways, which are not carried over yet".into());
+        }
+        let back = match form {
+            Form::Polygon => false,
+            _ => match bare("DA_DIRECTION")? {
+                d if d == 0.0 => false,
+                d if d == 1.0 => true,
+                _ => return Err("the end it counts from could not be read".into()),
+            },
+        };
+        let (from, length) = (mm("DA_DIST")?, mm("DA_LEN")?);
+        let diameter = mm(if form == Form::Polygon { "DA_Dout" } else { "DA_DIAM" })?;
+        let gap = match form {
+            Form::Polygon | Form::Cone => None,
+            _ => Some(mm("DA_DIST_X")?),
+        };
+        let &(at, u, v) =
+            (self.planes_of(properties).first()).ok_or("the plane it is placed by could not be read")?;
+        if let Some(point) = properties.iter().find_map(|&p| self.m.work_point(p)) {
+            if (0..3).any(|k| (point[k] - at[k]).abs() > 1e-6) {
+                return Err("the point it is placed by does not lie in its plane's origin".into());
+            }
+        }
+        // the plane stands square to the shaft
+        let (x, out) = (unit(cross(u, v))?, unit(u)?);
+        let normal = cross(x, out);
+        let centre = mul(at, 10.0);
+        let sketched = |wide: &shaft::Number| shaft::start(&from, &length, gap.as_ref(), wide, back);
+        let half = (format!("{} / 2", diameter.0), diameter.1 / 2.0);
+        // the cut reaches past the shaft's wall
+        let past = diameter.clone();
+        let none = "its numbers do not give a cut";
+        let (mut frame, mut turns, mut copies) = (
+            Frame { origin: centre, x, y: out, normal },
+            false,
+            None,
+        );
+        let mut through = diameter.0.clone();
+        let (items, inside) = match form {
+            Form::Flats => {
+                let (long, wide) = (mm("DA_L")?, mm("DA_W")?);
+                // the flats lie along the plane, one on either side of it
+                frame = Frame { y: normal, normal: cross(x, normal), ..frame };
+                copies = Some("2".to_string());
+                let low = (format!("{} / 2", wide.0), wide.1 / 2.0);
+                shaft::strip(&sketched(&long), &long, &low, &past)
+            }
+            Form::Polygon => {
+                let (count, sides) = self.generated(properties, "DA_N")?;
+                if !(3.0..=1000.0).contains(&sides) || sides.fract() != 0.0 {
+                    return Err(format!("its number of sides {sides} is not a whole number"));
+                }
+                let low = (
+                    format!("{} * cos(180 deg / {count})", half.0),
+                    half.1 * (PI / sides).cos(),
+                );
+                copies = Some(count);
+                shaft::strip(&from, &length, &low, &past)
+            }
+            Form::Groove => {
+                let (wide, floor) = (mm("DA_M")?, mm("DA_D1")?);
+                turns = true;
+                let low = (format!("{} / 2", floor.0), floor.1 / 2.0);
+                shaft::strip(&sketched(&wide), &wide, &low, &past)
+            }
+            Form::RoundGroove => {
+                let (radius, depth) = (mm("DA_R")?, mm("DA_H")?);
+                turns = true;
+                let high = (
+                    format!("{} - {} + {}", half.0, depth.0, radius.0),
+                    half.1 - depth.1 + radius.1,
+                );
+                if high.1 - radius.1 < 1e-6 {
+                    return Err(none.into());
+                }
+                let round = (format!("2 * {}", radius.0), 2.0 * radius.1);
+                shaft::round(&sketched(&("0 mm".into(), 0.0)), &high, &round)
+            }
+            Form::Cone => {
+                let (long, (lean, angle)) = (mm("DA_Z1")?, self.generated(properties, "DA_A")?);
+                turns = true;
+                let end = shaft::start(&from, &length, None, &("0 mm".into(), 0.0), back);
+                let sign = if back { -1.0 } else { 1.0 };
+                let near = (
+                    format!("{} {} {}", end.0, if back { '-' } else { '+' }, long.0),
+                    end.1 + sign * long.1,
+                );
+                let low = (
+                    format!("{} - {} / tan({lean})", half.0, long.0),
+                    half.1 - long.1 / angle.tan(),
+                );
+                shaft::wedge(&near, &end, &low, &half)
+            }
+            Form::Slot => {
+                let (long, wide, depth) = (mm("DA_L")?, mm("DA_B")?, mm("DA_T")?);
+                let offset = sketched(&long);
+                frame = Frame {
+                    origin: add(centre, mul(out, half.1)),
+                    x,
+                    y: cross(out, x),
+                    normal: out,
+                };
+                through = depth.0;
+                keyway::Slot {
+                    width: (&wide.0, wide.1),
+                    length: (&long.0, long.1),
+                    offset: (&offset.0, offset.1),
+                }
+                .outline()
+            }
+            Form::Hole => {
+                let wide = mm("DA_D")?;
+                frame = Frame { y: cross(out, x), normal: out, ..frame };
+                through = format!("2 * {}", diameter.0);
+                let zero = ("0 mm".to_string(), 0.0);
+                shaft::round(&sketched(&zero), &zero, &wide)
+            }
+        }
+        .ok_or(none)?;
+        let sketch = format!("{name}_sketch");
+        self.out.steps.push(Step::Sketch(Sketch {
+            name: sketch.clone(),
+            plane: SketchPlane::Free,
+            frame,
+            items,
+            wires: Vec::new(),
+            shown: Some(false),
+        }));
+        let (name, profiles) = (name.to_string(), vec![inside]);
+        let slot = form == Form::Slot;
+        self.out.steps.push(if turns {
+            Step::Revolve(Revolve {
+                name: name.clone(),
+                sketch,
+                profiles,
+                operation: Operation::Cut,
+                axis: RevolveAxis::Free { origin: vec3(centre), direction: x },
+                angle: None,
+                direction: Direction::Positive,
+            })
+        } else {
+            Step::Extrude(Extrude {
+                extend: false,
+                tilted: Default::default(),
+                name: name.clone(),
+                sketch,
+                profiles,
+                operation: Operation::Cut,
+                direction: if slot { Direction::Negative } else { Direction::Symmetric },
+                distance2: slot.then(|| through.clone()),
+                distance: Some(through),
+                to: None,
+                from: None,
+                taper: None,
+            })
+        });
+        let mut b = Built::new(&name, Kind::ShaftCut(form));
+        if let Some(count) = copies {
+            let own = format!("{name}_all");
+            self.out.steps.push(Step::Pattern(Pattern {
+                name: own.clone(),
+                features: vec![name],
+                solids: None,
+                kind: PatternKind::Circular {
+                    origin: vec3(centre),
+                    direction: vec3(x),
+                    count,
+                    angle: None,
+                    reversed: false,
+                    centred: false,
+                },
+                skip: Vec::new(),
+            }));
+            b.more.push(own);
+        }
+        b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
+        Ok(())
+    }
+
+    /// The tooth of a synchronous belt, `iSBeltToothT`: the outline of its sketch drawn out by
+    /// the belt's width to both sides, and the two edges of its tip rounded
+    /// (docs/inventor/MAPPING.md "Belt tooth").
+    fn belt_tooth(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let (width, across) = self.generated(properties, "da_B")?;
+        let (radius, round) = self.generated(properties, "da_ra")?;
+        let height = self.generated(properties, "da_Ht")?.1 + self.generated(properties, "da_a")?.1;
+        let (d, height) = (across * 10.0, height * 10.0);
+        if d <= 0.0 {
+            return Err("its width is not above 0".into());
+        }
+        let items = properties
+            .iter()
+            .find_map(|&p| match &m.get_as(p, n::SKETCH_ITEMS)?.body {
+                Body::SketchItems { items } => Some(items.as_slice()),
+                _ => None,
+            })
+            .ok_or("the curves of its sketch could not be read")?;
+        let sides: Vec<(u32, u32)> = items
+            .iter()
+            .filter_map(|&i| match m.get(i)?.body {
+                Body::Line { sketch, construction: false, .. } => Some((i, sketch)),
+                _ => None,
+            })
+            .collect();
+        let [(_, sketch), _, _, _] = sides[..] else {
+            return Err("its sketch does not hold four lines".into());
+        };
+        let slot = self.need_sketch(sketch)?;
+        let st = &self.sketches[slot];
+        let mut left = Vec::new();
+        for (side, _) in &sides {
+            let shape = st.ids.get(side).and_then(|id| st.shapes.iter().find(|s| s.0 == *id));
+            let Some((_, Shape::Segment(a, b))) = shape else {
+                return Err("a line of its sketch was not carried over".into());
+            };
+            left.push((*a, *b));
+        }
+        let near = |a: V2, b: V2| hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+        let (start, mut end) = left.remove(0);
+        let mut corners = vec![start];
+        while let Some(i) = left.iter().position(|s| near(s.0, end) || near(s.1, end)) {
+            let (a, b) = left.remove(i);
+            corners.push(end);
+            end = if near(a, end) { b } else { a };
+        }
+        if !left.is_empty() || !near(end, start) {
+            return Err("the lines of its sketch do not close".into());
+        }
+        let tip: Vec<V2> =
+            corners.iter().copied().filter(|c| (c[1].abs() - height).abs() < 1e-6).collect();
+        if tip.len() != 2 {
+            return Err("the tip of the tooth was not found in its sketch".into());
+        }
+        let next = corners.iter().cycle().skip(1);
+        let pieces = corners.iter().zip(next).map(|(a, b)| Piece::Line(*a, *b)).collect();
+        let (frame, drawn) = (st.frame(), st.name.clone());
+        let mut b = Built::new(name, Kind::Extrude);
+        b.sketch = sketch;
+        b.frame = Some(frame);
+        let mut st = std::mem::take(&mut self.sketches[slot]);
+        let given = std::mem::replace(&mut st.given, vec![regions::Loop { pieces, outer: true }]);
+        let profiles = self.profiles(&st, &[], &mut b);
+        st.given = given;
+        self.sketches[slot] = st;
+        let profiles = profiles?;
+        b.operation = Some(Operation::Join);
+        b.exact_range = true;
+        (b.low, b.high) = (-d / 2.0, d / 2.0);
+        self.out.steps.push(Step::Extrude(Extrude {
+            extend: false,
+            tilted: Default::default(),
+            name: name.to_string(),
+            sketch: drawn,
+            profiles,
+            operation: Operation::Join,
+            direction: Direction::Symmetric,
+            distance: Some(width),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        if round > 1e-6 {
+            let rounded = format!("{name}_round");
+            self.out.steps.push(Step::Fillet(Fillet {
+                name: rounded.clone(),
+                edges: tip.iter().map(|c| frame.world(c[0], c[1], 0.0)).collect(),
+                radius,
+                tangent_chain: false,
+                feature: None,
+            }));
+            b.more.push(rounded);
+        }
+        self.keep_extrude(number, b, &frame, Operation::Join);
         Ok(())
     }
 
@@ -18464,6 +18910,36 @@ mod tests {
         assert!(near(back.tangent, [-1.0, 0.0, 0.0], 1e-12));
         let quarter = back.carried(20.0 + 5.0 * PI, true);
         assert!(near(quarter([20.0, -13.0, 0.0]), [-13.0, 0.0, 0.0], 1e-9));
+    }
+
+    /// A closed path may start in the middle of an arc, whichever way it runs.
+    #[test]
+    fn an_arc_is_cut_where_its_path_starts() {
+        let arc = |from: f64, to: f64| {
+            let at = |t: f64| [3.0 * t.cos(), 3.0 * t.sin(), 0.0];
+            LoneEdge {
+                curve: Curve::Ellipse {
+                    centre: [0.0; 3],
+                    normal: [0.0, 0.0, 1.0],
+                    major: [1.0, 0.0, 0.0],
+                    radius: 3.0,
+                    ratio: 1.0,
+                },
+                range: Some((from, to)),
+                ends: (at(from), at(to)),
+            }
+        };
+        let p = [0.0, -3.0, 0.0];
+        // it runs over the angle where a turn begins again
+        for (from, to, middle) in [(PI, 1.9 * PI, 1.5 * PI), (-0.1 * PI, -PI, -0.5 * PI)] {
+            let (before, after) = cut_at(&arc(from, to), p).unwrap();
+            let ((a, b), (c, d)) = (before.range.unwrap(), after.range.unwrap());
+            assert_eq!((a, d), (from, to));
+            assert!((b - middle).abs() < 1e-12 && (c - middle).abs() < 1e-12);
+            assert!(near(before.ends.1, p, 1e-12) && near(after.ends.0, p, 1e-12));
+        }
+        assert!(cut_at(&arc(0.0, PI), p).is_none());
+        assert!(cut_at(&arc(PI, 2.0 * PI), [0.0, -3.1, 0.0]).is_none());
     }
 
     #[test]

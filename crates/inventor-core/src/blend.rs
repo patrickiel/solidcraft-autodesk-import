@@ -841,6 +841,15 @@ fn bend(solid: &Solid, at: V3) -> Option<f64> {
     Some(-dot(into, outward(solid, other, at)?))
 }
 
+/// The middles of all edges of `solid` a round can take that bend one way: the inner ones
+/// (concave), or the outer ones (convex).
+pub fn all_edges(solid: &Solid, inner: bool) -> Vec<V3> {
+    let sharp = |at: V3| {
+        bend(solid, at).is_some_and(|b| b.abs() > SHARP && (b < 0.0) == inner)
+    };
+    solid.inner.iter().map(|m| m[1]).filter(|&at| sharp(at)).collect()
+}
+
 /// The least sine of the angle between two faces for their edge to be one a round can take:
 /// about 1 degree.
 const SHARP: f64 = 0.02;
@@ -1226,6 +1235,17 @@ mod tests {
         assert!(!rounds_on(&solid([false, true]), &[up], down));
         // not from an edge that is not picked
         assert!(!rounds_on(&solid([true, true]), &[], down));
+    }
+
+    /// A block with one step has one inner edge.
+    #[test]
+    fn all_edges_of_one_kind() {
+        let block = crate::drill::tests::stepped();
+        let inner = all_edges(&block, true);
+        assert_eq!(inner.len(), 1, "{inner:?}");
+        let outer = all_edges(&block, false);
+        assert_eq!(outer.len() + 1, block.inner.len());
+        assert!(!outer.contains(&inner[0]));
     }
 
     #[test]
