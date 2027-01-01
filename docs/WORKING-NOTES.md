@@ -483,6 +483,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     was drawn, so on XZ and YZ the point across the axis decides (profile above the axis: the end
     face is first; below: the wall). Drawn on XY both normals are level there and rounding
     decides: always the wall on plain shafts, now and then the end face on stepped ones.
+  - Between flat faces `distance` and `distance2` are laid along the two faces at any angle
+    between them (prisms of 60, 85, 120 and 140°, 0.72.1); `angle` is the true angle between the
+    chamfer and the first face.
   - `model.faces` gives the cut exactly: `plane_normal` and `point`, or `cone` with `apex`,
     `axis` and `half_angle_deg`.
   - A closed round edge starts at the seam of its cylinder, so its middle lies across the axis
