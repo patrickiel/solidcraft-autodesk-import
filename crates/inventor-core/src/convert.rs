@@ -8077,33 +8077,38 @@ impl<'a> Converter<'a> {
     /// The corners of the piece of a split that keeps the body's name, and those of the other
     /// piece where the file has it, as the stored solid's own history has them (mm). `made`:
     /// the two bodies it makes; none for a trim, where the corners are those of the solid
-    /// before it that the solid after it still has.
-    fn split_corners(&self, number: u32, made: Option<(u32, u32)>) -> R<(Vec<V3>, Vec<V3>)> {
+    /// before it that the solid after it still has. The third: whether the corners are known
+    /// to be of the body the split cuts: a trim's are those of the one solid after it that has
+    /// a corner the solids before it lack; with none or several such solids they are those of
+    /// all of them, known only when the part has one solid.
+    fn split_corners(&self, number: u32, made: Option<(u32, u32)>) -> R<(Vec<V3>, Vec<V3>, bool)> {
         let index = |n: u32| self.m.index_of(n).ok_or("it could not be read");
         match made {
             Some((first, second)) => {
                 let points = |body: u32| -> R<Vec<V3>> { Ok((self.as_made)(index(body)?, None)?.points) };
-                Ok((points(first)?, points(second)?))
+                Ok((points(first)?, points(second)?, true))
             }
             None => {
                 let around = (self.around)(index(number)?)?;
-                let points = |solids: &[Solid]| -> Vec<V3> {
-                    solids.iter().flat_map(|s| s.points.clone()).collect()
-                };
-                let (before, after) = (points(&around.before), points(&around.after));
+                let before: Vec<V3> = around.before.iter().flat_map(|s| s.points.clone()).collect();
                 let there = |p: &V3| before.iter().any(|q| near(*p, *q, 1e-5));
-                Ok((after.into_iter().filter(there).collect(), Vec::new()))
+                let cut: Vec<&Solid> = around.after.iter().filter(|s| !s.points.iter().all(there)).collect();
+                let known = cut.len() == 1 || around.after.len() == 1;
+                let of: Vec<&Solid> = if cut.is_empty() { around.after.iter().collect() } else { cut };
+                let stays = of.iter().flat_map(|s| s.points.iter().copied()).filter(there).collect();
+                Ok((stays, Vec::new(), known))
             }
         }
     }
 
     /// A corner of the piece that keeps the body's name at a split by a plane, the one
     /// farthest from the plane on the side `normal` points to (MAPPING.md "Split"); none when
-    /// the stored solid's history does not give one.
+    /// the stored solid's history does not give one of the body the split cuts.
     fn split_keeps(&self, number: u32, made: Option<(u32, u32)>, origin: V3, normal: V3) -> Option<V3> {
-        let (stays, other) = self.split_corners(number, made).ok()?;
+        let (stays, other, known) = self.split_corners(number, made).ok()?;
         stays
             .into_iter()
+            .filter(|_| known)
             .filter(|p| !other.iter().any(|q| near(*p, *q, 1e-5)))
             .map(|p| (dot(sub(p, origin), normal), p))
             .max_by(|a, b| a.0.total_cmp(&b.0))
@@ -8146,7 +8151,7 @@ impl<'a> Converter<'a> {
         let curves = self.whole_curves(ps, items, &pieces, "chain")?;
         let frame = ps.frame();
 
-        let (stays, other) = self.split_corners(number, made)?;
+        let (stays, other, _) = self.split_corners(number, made)?;
         let drawn: Vec<V2> = pieces
             .iter()
             .flat_map(|p| (0..=16).map(|k| p.at(f64::from(k) / 16.0)))

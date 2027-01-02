@@ -2240,8 +2240,12 @@ document):
   0. The command gives the name to the largest piece, so it gets `keep_name_at` too: the
   corner of the piece that stays which is farthest from the plane on the normal's side, of
   the solid before the feature and the solid after it as the stored solid's history has them
-  (of the first body's for two bodies; `convert::split_keeps`). Where that history gives no
-  corner the command has no point, and its largest piece keeps the name.
+  (of the first body's for two bodies; `convert::split_keeps`). In a part of several solids
+  the corner is one of the solid the trim cuts: the one solid after the feature with a
+  corner no solid before it has. A corner of another solid is off every piece and the
+  command is refused (`Switch Mold_AGN 66-3.5-0.ipt`, `NEMA17 pancake top.ipt`: two
+  solids). Where that history gives no corner, or does not say which solid is cut (none or
+  several with a new corner), the command has no point, and its largest piece keeps the name.
 - `solid.remove {bodies: ["NAME (removed)"], name: "NAME_2"}` (document: `{"type": "remove",
   "bodies": [...]}`): the piece that was cut off. It is a step built from the split
   (`Step::needs`): whoever leaves the split out leaves it out too (the script route's
