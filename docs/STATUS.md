@@ -16,18 +16,16 @@ cut"); the import report names each one, and the check counts them apart.
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-- May an Inventor sheet's flat pattern be passed over when the order of the stored steps only makes it likely, not
-  proven, that it changed nothing? Example: `Bottom Bracket.ipt` (5 copies, the one design known to gain) rebuilds
-  exactly, but the plugin gives the exact solid because a step is put on the flat pattern. Recommendation: no, the rule
-  "only what the stored solid's own history proves" stays. Meanwhile such parts open as their exact solids.
-- May issue #22's reporter get an answer (findings from 70 Fusion designs of their own)? Example: "two of your leads
-  are fixed in the next release (a 45 degree chamfer between faces that are not square, a profile of several
-  outlines); for the others no file of ours shows the case: could you send one through the upload page?".
-  Recommendation: yes, once the release that holds the fixes is out. Meanwhile the leads are kept in
-  `docs/fusion/FORMAT.md` "Open questions" item 4.12.
+Nothing is open.
 
 ### Answered, in force
 
+- An Inventor sheet's flat pattern is not passed over when that is only likely (owner, 2027-01-02): only what the stored
+  solid's own history proves counts. Example: `Bottom Bracket.ipt` (5 copies) stays its exact solid.
+- Issue #22's reporter gets one answer once the release that holds the fixes is out (owner, 2027-01-02): two of the leads
+  are fixed in it (a 45 degree chamfer between faces that are not square, a profile of several outlines); for the others
+  no file of ours shows the case, so the answer asks for one through the upload page. The leads are in
+  `docs/fusion/FORMAT.md` "Open questions" item 4.12.
 - The two reports the owner allowed on 2026-12-30 are posted (2027-01-02, seen on SolidCraft 0.80.0, each with a small
   design of our own): #46551, "unknown profile" where a conic runs a few nanometres inside a circle before it ends on it
   (Extrude11 of `Minolta 2006-3309-2 v9.f3d`), and #46552, copies of an extrude that starts on a cylinder start level when
