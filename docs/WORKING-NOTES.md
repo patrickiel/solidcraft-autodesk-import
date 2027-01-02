@@ -1207,9 +1207,10 @@ GitHub releases.
   `Fan Cover Mold_BB-100-1-8` parts removed the piece that stays.
 - Split Body's own plane trim (`solid.split_body {body, trim_planes: [{origin, normal}],
   trim_piece: {sides: [true]}}`, true = the normal's side) cuts a one-lump body to that side
-  in one step and leaves its name. On a body whose kept side is several lumps it is refused
-  ("the selected trim piece can no longer be identified"), so the importer keeps the split
-  and the remove.
+  in one step and leaves its name (a bar from STEP, cut across). On the body of
+  `docs/fusion/refusals/pattern-of-a-tooth-on-a-cylinder.wider.json` cut at half its height
+  it is refused ("the selected trim piece can no longer be identified"; why is not looked
+  into), where the plain split gives both halves. The importer keeps the split and the remove.
 - Of the designs of `docs/fusion/refusals/`, `round-wider-than-the-face-above` is built; the
   others are refused and built as on 0.72.1, in the same words.
 - The notes name, among much else: a cut that would lose a whole piece stops with an error;
