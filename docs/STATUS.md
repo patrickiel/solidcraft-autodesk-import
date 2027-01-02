@@ -82,6 +82,18 @@ the solids that assembly features changed, the weld beads, the assembly's own wo
 
 ## Now
 
+Falls of the full run on SolidCraft 0.80.0 (Inventor parts, 2027-01-02), to be fixed after the release of this round:
+
+- `474-5521-2.ipt` (nhtsa-thor-05f) lost its reference: our STEP gives it an uncertainty of 0.0031 mm, at which SolidCraft
+  (0.72.1 and 0.80.0) reads 181 of its 182 faces; at 1.E-4 and below it reads all. The rule for an edge far off its face
+  has to stay below the solid's slivers.
+- `KM200.ipt` (4Pi-Oxford) lost its reference: of the same STEP 0.72.1 reads all 417 faces, 0.80.0 leaves face #15600 out
+  and brings the solid in as surfaces ("the imported face's seam edit left a trim crossing the base period").
+- The command script's splits at a plane of the `IB-VTP-Body-Final` parts (blood-transport-uav) have no `keep_name_at`,
+  or one of the mirrored side, so their largest piece stays; the plugin's document gives them within tolerance.
+- Refused by 0.80.0, built by 0.72.1: Empalme10 of `rosca.ipt`, Chamfer1 of `472-3571.ipt`, a fillet of the two
+  `Rod End ... Clavicle Assy.ipt`; they open as their exact solids.
+
 The milestone "Fusion designs (.f3d, .f3z)" of `docs/roadmap.json`: a design opens as its
 exact solids, and a component as its feature history when SolidCraft builds exactly its stored
 solids from it (sketches with lines, arcs, circles, splines and ellipses; extrudes, also of two
