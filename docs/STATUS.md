@@ -5,8 +5,9 @@ Replaced after every full corpus run, except its first section. The numbers of e
 [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-29: Inventor's run 80 and Fusion's run 17 on SolidCraft 0.72.1 (design
-document `solidcraft/101`), one run each, on the code of 0.6.1.
+Last update: 2027-01-02: Inventor's run 81 on SolidCraft 0.80.0 (design document
+`solidcraft/110`). Fusion's numbers are still those of its run 17 on SolidCraft 0.72.1 (the code
+of 0.6.1); its run on 0.80.0 is under way.
 **Known wrong**: 252 solids a join used up still come in beside the body that holds them, in
 62 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a join or
 cut"); the import report names each one, and the check counts them apart.
@@ -45,10 +46,10 @@ Nothing is open.
 
 | | Files | Result |
 |---|---|---|
-| Inventor parts (`.ipt`) | 17716 | 8212 exact, 124 within tolerance, 5229 import only, 3187 differ, 135 no reference, 768 no solid, 3 rebuild failed, 20 timeout, 38 error |
-| The plugin would give | | 8338 history, 5224 import only, 3187 exact body, 901 history unchecked, 66 not known |
-| Inventor assemblies (`.iam`) | 8304 | 6163 exact, 1056 incomplete, 5 differ, 1009 no reference, 28 timeout, 43 error |
-| Of them with a solid to place | 7454 | 4539 fully imported, 1613 shape only, 1302 not yet |
+| Inventor parts (`.ipt`) | 17716 | 9424 exact, 275 within tolerance, 5324 import only, 1758 differ, 84 no reference, 768 no solid, 4 rebuild failed, 41 timeout, 38 error |
+| The plugin would give | | 9673 history, 5315 import only, 1761 exact body, 854 history unchecked, 113 not known |
+| Inventor assemblies (`.iam`) | 8304 | 6204 exact, 1021 incomplete, 5 differ, 1008 no reference, 23 timeout, 43 error |
+| Of them with a solid to place | 7454 | 4925 fully imported, 1269 shape only, 1260 not yet |
 
 | Fusion designs (`.f3d`, `.f3z`) | 2433 in 694 files | 2278 solids, 14 incomplete, 49 no reference, 91 no solid, 1 error |
 | Fusion files opened as designs | 694 | 590 exact, 78 incomplete, 0 differ, 7 no reference, 7 no solid, 11 timeout, 1 error |
@@ -361,25 +362,24 @@ sketches on faces".
 
 The current lists are at the top of `out/check-report.md` and `out/fusion/check-fusion.md`:
 
-- **Parts that are not exact** (loss codes by parts): `projection` 2476, `sketch-face` 2435,
-  `constraint-kind` 2307, `feature-error` 2145, `feature-kind` 1774 (sheet metal, surface features,
-  loft kinds, rib: stage 6), `feature-refused` 985 (SolidCraft's limits on fillets and
-  chamfers), `sketch-entity` 853, `constraint-mismatch` 768, `extrude-extent` 754,
-  `feature-aside` 707, `constraint-ref` 647.
-- **No reference** (why the stored solid is not carried over): SolidCraft leaves faces out 44,
-  reads it as an open body 16 or turns faces over 11 (worked on since that run; the next full
-  run counts again. What stays is mostly the files' own: `docs/WORKING-NOTES.md` "Stored solids
-  that no way of writing makes whole"; turned over is not looked at); `VBL_SURF` 22;
-  solid body not in the stream 12; `comp_int_cur` 7.
-- **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 738, `part-not-found`
-  524, `occurrence-no-document` 89, part not measured by SolidCraft 58 (not compared),
-  `part-solid-refused` 13.
+- **Parts that are not exact** (loss codes by parts neither exact nor import only):
+  `projection` 1638, `sketch-face` 1498, `feature-refused` 1022 (SolidCraft's limits on fillets
+  and chamfers), `constraint-kind` 894, `feature-error` 845, `feature-kind` 839 (stage 6),
+  `extrude-extent` 598, `sketch-entity` 565, `feature-aside` 492, `constraint-mismatch` 420,
+  `constraint-ref` 404, `body-import` 352, `sketch3d` 317.
+- **No reference** (why the stored solid is not carried over): `VBL_SURF` 22; SolidCraft leaves
+  faces out 12, turns faces over 10 (not looked at), reads it as loose surfaces 9 or as an
+  open body 8 (mostly the files' own: `docs/WORKING-NOTES.md` "Stored solids that no way of
+  writing makes whole"); solid body not in the stream 12; `comp_int_cur` 6.
+- **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 737, `part-not-found`
+  526, `occurrence-no-document` 88, part not measured by SolidCraft 30 (not compared),
+  `occurrence-no-placement` 15, `weld-beads-not-placed` 15, `document-inside` 13.
 - **Fusion designs whose solids do not all come over** (by designs): SolidCraft leaves faces
   out 42, reads an open body 20 (both as for Inventor); edge shared by more than two faces 2, body not closed 1,
   vertex off an intcurve 5, "pcurves failed" 3, malformed coedge 2, `VBL_SURF` 2. Of the files
   opened as designs, 25 hold occurrences that are not read. The body reasons are Inventor's
   too: one fix in the shared reader moves both.
-- **Time and memory**: no result in 300 s for 28 assemblies and 20 parts, none in 900 s for 11
+- **Time and memory**: no result in 300 s for 23 assemblies and 41 parts, none in 900 s for 11
   Fusion files opened as designs and 18 through the plugin. Assemblies and plugin stages run
   with `--jobs 4`, Fusion's plugin stage with 2. The 5 assemblies that differ are designs larger
   than SolidCraft's 256 MB limit for a design file.

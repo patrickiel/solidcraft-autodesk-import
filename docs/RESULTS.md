@@ -4,9 +4,9 @@
 How the importer does on the test corpus, measured after every full run: Inventor's parts and
 assemblies first, Fusion's designs after them. Each system has its own files, runs and numbers.
 
-## Latest: run 80, 29 December 2026
+## Latest: run 81, 2 January 2027
 
-SolidCraft 0.72.1: the same results, asked again with the code of 0.6.1.
+SolidCraft 0.80.0: sheet metal plates and bends, edges of fillets and chamfers, mirrors, projected curves, surfaces and splits.
 
 ### Parts (.ipt)
 
@@ -14,17 +14,17 @@ SolidCraft 0.72.1: the same results, asked again with the code of 0.6.1.
 
 | Result | Parts | Share |
 |---|---:|---:|
-| **Correct** | **14333** | **80.9 %** |
-| &emsp;Exact | 8212 | 46.4 % |
-| &emsp;Within tolerance | 124 | 0.7 % |
-| &emsp;Import only | 5229 | 29.5 % |
+| **Correct** | **15791** | **89.1 %** |
+| &emsp;Exact | 9424 | 53.2 % |
+| &emsp;Within tolerance | 275 | 1.6 % |
+| &emsp;Import only | 5324 | 30.1 % |
 | &emsp;No solid in the file | 768 | 4.3 % |
-| **Differs (exact solid, no history)** | **3187** | **18.0 %** |
-| **Unchecked or failed** | **196** | **1.1 %** |
-| &emsp;No reference | 135 | 0.8 % |
-| &emsp;Other | 61 | 0.3 % |
+| **Differs (exact solid, no history)** | **1758** | **9.9 %** |
+| **Unchecked or failed** | **167** | **0.9 %** |
+| &emsp;No reference | 84 | 0.5 % |
+| &emsp;Other | 83 | 0.5 % |
 
-Counted by file name instead (11978 distinct parts, each exact only when every copy is): 5174 exact (43.2 %).
+Counted by file name instead (11978 distinct parts, each exact only when every copy is): 6012 exact (50.2 %).
 
 ### Assemblies (.iam)
 
@@ -32,21 +32,21 @@ Counted by file name instead (11978 distinct parts, each exact only when every c
 
 | Result | Assemblies | Share |
 |---|---:|---:|
-| **Exact** | **6163** | **74.2 %** |
-| **Incomplete (occurrences left out)** | **1056** | **12.7 %** |
+| **Exact** | **6204** | **74.7 %** |
+| **Incomplete (occurrences left out)** | **1021** | **12.3 %** |
 | **Differs** | **5** | **0.1 %** |
-| **Unchecked or failed** | **1080** | **13.0 %** |
-| &emsp;No reference | 1009 | 12.2 % |
-| &emsp;Timeout | 28 | 0.3 % |
+| **Unchecked or failed** | **1074** | **12.9 %** |
+| &emsp;No reference | 1008 | 12.1 % |
+| &emsp;Timeout | 23 | 0.3 % |
 | &emsp;Error | 43 | 0.5 % |
 
-Occurrences: 242829 read, 217071 placed, 146 suppressed (not placed, as Inventor shows them), 25184 left out; the most by reason: `part-no-solid` 13058, `part-not-found` 9682, `occurrence-no-document` 2346, `part-solid-refused` 40, `document-inside` 25, `occurrence-no-placement` 18, `weld-beads-not-placed` 15.
+Occurrences: 256265 read, 229849 placed, 146 suppressed (not placed, as Inventor shows them), 25842 left out; the most by reason: `part-no-solid` 13317, `part-not-found` 10126, `occurrence-no-document` 2341, `document-inside` 25, `occurrence-no-placement` 18, `weld-beads-not-placed` 15.
 
-Placed bodies: 338106; 282200 measured, 55479 placement only, 429 not compared.
+Placed bodies: 343873; 293404 measured, 50107 placement only, 364 not compared.
 
-Constraints: 232525 read, 71636 written, 6058 refused by SolidCraft, 154831 not imported.
+Constraints: 236312 read, 72470 written, 5498 refused by SolidCraft, 158344 not imported.
 
-Fully imported (every part in place and itself fully imported): 4539 of the 7454 that hold a solid (60.9 %); shape only 1613, not yet 1302 (of them 11 exact with a part whose answer is not known).
+Fully imported (every part in place and itself fully imported): 4925 of the 7454 that hold a solid (66.1 %); shape only 1269, not yet 1260 (of them 10 exact with a part whose answer is not known).
 
 ## All runs
 
@@ -56,6 +56,7 @@ Newest first. Shares of all parts in that run.
 
 | Run | Date | Parts | Correct | Exact | Import only | Differs | No reference | No solid | Other | Plugin gives history |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 81 | 2027-01-02 | 17716 | **89.1 %** | 53.2 % | 30.1 % | 9.9 % | 0.5 % | 4.3 % | 0.5 % | 54.6 % |
 | 80 | 2026-12-29 | 17716 | **80.9 %** | 46.4 % | 29.5 % | 18.0 % | 0.8 % | 4.3 % | 0.3 % | 47.1 % |
 | 79 | 2026-12-29 | 17716 | **80.9 %** | 46.4 % | 29.5 % | 18.0 % | 0.8 % | 4.3 % | 0.3 % | 47.1 % |
 | 78 | 2026-12-27 | 17716 | **75.7 %** | 41.9 % | 29.1 % | 21.4 % | 2.5 % | 4.3 % | 0.4 % | 42.2 % |
@@ -145,6 +146,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 | Run | Date | Assemblies | Exact | Incomplete | Differs | No reference | Timeout | Error | Occurrences placed | Bodies measured | Constraints written | Plugin exact |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 81 | 2027-01-02 | 8304 | **74.7 %** | 12.3 % | 0.1 % | 12.1 % | 0.3 % | 0.5 % | 229849 of 256265 | 293404 of 343873 | 72470 of 236312 | – |
 | 80 | 2026-12-29 | 8304 | **74.2 %** | 12.7 % | 0.1 % | 12.2 % | 0.3 % | 0.5 % | 217071 of 242829 | 282200 of 338106 | 71636 of 232525 | – |
 | 79 | 2026-12-29 | 8304 | **74.2 %** | 12.7 % | 0.1 % | 12.2 % | 0.3 % | 0.5 % | 217341 of 243102 | 282200 of 338106 | 71636 of 232825 | – |
 | 78 | 2026-12-27 | 8304 | **71.4 %** | 15.3 % | 0.1 % | 12.5 % | 0.3 % | 0.5 % | 226785 of 253752 | 281878 of 336535 | 67775 of 234623 | – |
@@ -187,6 +189,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 ## What changed
 
+- **Run 81** (`7e43432`): SolidCraft 0.80.0: sheet metal plates and bends, edges of fillets and chamfers, mirrors, projected curves, surfaces and splits
 - **Run 80** (`d94f879`): SolidCraft 0.72.1: the same results, asked again with the code of 0.6.1
 - **Run 79** (`8dfbc47`): SolidCraft 0.72.1: more sketches, patterns, revolves and moved stored solids read
 - **Run 78** (`788cc0f`): SolidCraft 0.72.1: fillet chains and constraint picks written as it reads them

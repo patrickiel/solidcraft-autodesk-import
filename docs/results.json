@@ -4581,5 +4581,222 @@
    },
    "seconds": 730
   }
+ },
+ {
+  "run": 81,
+  "date": "2027-01-02",
+  "time": "14:04",
+  "commit": "7e43432",
+  "change": "SolidCraft 0.80.0: sheet metal plates and bends, edges of fillets and chamfers, mirrors, projected curves, surfaces and splits",
+  "parts": 17716,
+  "exact": 9424,
+  "within_tolerance": 275,
+  "import_only": 5324,
+  "differs": 1758,
+  "no_reference": 84,
+  "no_solid": 768,
+  "other": 83,
+  "distinct_parts": 11978,
+  "distinct_exact": 6012,
+  "percent": {
+   "exact": 53.19,
+   "within_tolerance": 1.55,
+   "import_only": 30.05,
+   "differs": 9.92,
+   "no_reference": 0.47,
+   "no_solid": 4.34,
+   "other": 0.47,
+   "distinct_exact": 50.19,
+   "plugin_history": 54.6
+  },
+  "plugin": {
+   "history": 9673,
+   "import_only": 5315,
+   "exact_body": 1761,
+   "history_unchecked": 854,
+   "not_known": 113,
+   "exact_but_exact_body": 41
+  },
+  "seconds": 14280,
+  "new_timeouts": [
+   {
+    "file": "Passive Roller Spring.ipt",
+    "before": "EXACT",
+    "distinct": true
+   },
+   {
+    "file": "cartridge seat.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Rear Compression Fan.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Rear Compression Structure.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Support.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Rim.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Support.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Rim.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Engine Case Side.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Support.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Rim.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Support.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Rim.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Support.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Rim.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "48x96ix8in-OpticalTable.ipt",
+    "before": "IMPORT ONLY"
+   },
+   {
+    "file": "Synchrone Riemenscheibe21.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "SFU1605-400.ipt",
+    "before": "IMPORT ONLY",
+    "ended": true
+   },
+   {
+    "file": "Gameboy.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "ND Motor Right.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "hand.ipt",
+    "before": "NO REFERENCE"
+   },
+   {
+    "file": "474-3559.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "474-4520.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "T1HDM111.ipt",
+    "before": "NO REFERENCE"
+   },
+   {
+    "file": "T1HDS021-SOLID.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Part4.ipt",
+    "before": "IMPORT ONLY"
+   }
+  ],
+  "solidcraft": "0.80.0",
+  "assemblies": {
+   "assemblies": 8304,
+   "exact": 6204,
+   "incomplete": 1021,
+   "differs": 5,
+   "no_reference": 1008,
+   "timeout": 23,
+   "error": 43,
+   "percent": {
+    "exact": 74.71,
+    "incomplete": 12.3,
+    "differs": 0.06,
+    "no_reference": 12.14,
+    "timeout": 0.28,
+    "error": 0.52
+   },
+   "occurrences": {
+    "read": 256265,
+    "placed": 229849,
+    "suppressed": 146,
+    "left_out": 25842,
+    "left_out_by_reason": {
+     "part-no-solid": 13317,
+     "part-not-found": 10126,
+     "occurrence-no-document": 2341,
+     "document-inside": 25,
+     "occurrence-no-placement": 18,
+     "weld-beads-not-placed": 15
+    }
+   },
+   "bodies": {
+    "expected": 343873,
+    "measured": 293404,
+    "placement_only": 50107,
+    "not_compared": 364
+   },
+   "constraints": {
+    "read": 236312,
+    "written": 72470,
+    "refused": 5498,
+    "not_imported": 158344
+   },
+   "imported": {
+    "full": 4925,
+    "shape": 1269,
+    "not_yet": 1260,
+    "unknown": 10,
+    "nothing_to_place": 850
+   },
+   "seconds": 12420,
+   "new_timeouts": [
+    {
+     "file": "Inkjet Printer Prototype.iam",
+     "before": "ASSEMBLY INCOMPLETE"
+    },
+    {
+     "file": "Ensamblaje FINAL V1.iam",
+     "before": "ASSEMBLY EXACT",
+     "ended": true
+    },
+    {
+     "file": "SFU1605 Assem.iam",
+     "before": "ASSEMBLY EXACT",
+     "ended": true
+    },
+    {
+     "file": "SD.00.00.00.00.iam",
+     "before": "ASSEMBLY INCOMPLETE"
+    }
+   ]
+  }
  }
 ]
